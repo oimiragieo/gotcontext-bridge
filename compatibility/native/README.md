@@ -51,6 +51,7 @@ Also in the reference: [Git marketplace install](docs/REFERENCE.md#git-marketpla
 
 Known limits:
 
+- **Do not use Node.js 24.15.0 on Windows.** A [bug in that version](https://github.com/nodejs/node/pull/62561) can crash the bridge. 24.16.0 and later are fine.
 - **Linux and WSL are not supported.** The installer says so and stops.
 - **Codex on macOS** works only through a configured SSH host, not with local chats.
 - **`agy` windows** must run a small host process to receive messages. A [shell function](docs/REFERENCE.md#start-the-host-with-agy) starts it for you. On macOS a chat that was ever shown in a window can be reached only through its own host.
@@ -88,7 +89,7 @@ Known limits:
 
 - **Start with `bridge_doctor`:** run it once in the affected conversation for setup, caller, or transport failures (never sends messages).
 - **Codex Desktop unreachable:** open a Codex Desktop task with the bridge enabled and run `bridge_doctor` there to refresh registration.
-- **Antigravity unreachable or CLI missing:** in Antigravity App enable `gotcontext-bridge-host` under `"sidecars"` in `~/.gemini/config/config.json` and restart, or start `node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs` as a background daemon from an Antigravity chat shell; set `GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN` if `agy`/`agentapi` is not on `PATH`.
+- **Antigravity unreachable or CLI missing:** in Antigravity App enable `gotcontext-bridge-host` under `"sidecars"` in `~/.gemini/config/config.json` and restart, or start `node $HOME/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs` as a background daemon from an Antigravity chat shell; set `GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN` if `agy`/`agentapi` is not on `PATH`.
 - **OpenCode unreachable or incompatible:** requires OpenCode v2 (`@opencode/cli` >= 2.0) running with its shared local service (`~/.local/state/opencode/service.json`). Start OpenCode without `--standalone` (or run `opencode service restart`); if `bridge_doctor` reports `protocol_incompatible`, upgrade from OpenCode 1.x to v2.
 - **Claude blocks `send`:** allow `mcp__plugin_gotcontext-bridge_gotcontext-bridge__send` in `permissions.allow` and verify `/mcp` and `Peer address` in `/status`.
 

@@ -900,7 +900,7 @@ test('Claude can discover and address a Codex chat before receiving any bridge m
   const olderThreadId = 'codex-older-than-recent-list';
   assert.ok(!chats.some(chat => chat.id === olderThreadId));
   const older = await callTool(peer, 'send', { app: 'codex', target_id: olderThreadId, message: 'Desktop cannot say what this chat is.', message_id: 'claude-older' });
-  assert.ok(isToolFailure(older)); assert.match(JSON.stringify(older), /newest 50 chats.*Start the daemon/);
+  assert.ok(isToolFailure(older)); assert.match(JSON.stringify(older), /newest 50 chats.*(?:Start the daemon|cannot be used)/);
   assert.equal(setup.notifications.length, 1);
   // Codex's own index of chat names settles it without the daemon.
   const env = claudeEnv(setup), codexDir = path.join(setup.stateDir, 'codex-home'); fs.mkdirSync(codexDir);

@@ -5,10 +5,12 @@ const PIPE_ROOT = '\\\\.\\pipe\\';
 
 /** A checker telling whether a local IPC endpoint still exists, or undefined when it cannot tell.
  * It never connects: a connect, and even a stat, takes one of a Windows pipe server's instances,
- * so Windows reads the pipe directory instead, once per checker.
+ * so Windows reads the pipe directory instead. One read can skip a live pipe while others open and
+ * close, so a pipe is absent only when three reads miss it.
  */
 export function localSocketPresence() {
-  let pipes;
+  const pipes = new Set();
+  let reads = 0;
   return socketPath => {
     const canonical = canonicalLocalSocket(socketPath);
     if (!canonical) return undefined;
@@ -18,7 +20,10 @@ export function localSocketPresence() {
       // LOCAL\ pipes are not listed at the root, and Windows folds non-ASCII case by rules
       // canonicalLocalSocket does not apply, so a live pipe could look absent.
       if (name.includes('\\') || /[^\x20-\x7e]/.test(name)) return undefined;
-      pipes ??= pipeNames();
+      while (!pipes.has(name) && reads < 3) {
+        for (const found of pipeNames()) pipes.add(found);
+        reads++;
+      }
       return pipes.has(name);
     } catch (error) {
       return process.platform !== 'win32' && error.code === 'ENOENT' ? false : undefined;

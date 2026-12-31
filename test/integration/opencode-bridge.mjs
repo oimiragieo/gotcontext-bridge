@@ -1476,11 +1476,14 @@ test('Scenario 4: Protocol incompatibility (v1 404), HTTP_PROXY bypass, and stal
   assert.deepEqual(pingAfterListCancel.result, {});
 
   // (b) Cancel stalled POST /api/session/:id/prompt body via notifications/cancelled -> socket closes promptly & delivery settles as uncertain!
+  // The recipient check needs a listing that answers; only the prompt stalls from here.
+  stallServer.state.stallList = false;
   const stalledSendReq = stallMcp.startRequest('tools/call', {
     name: 'send',
     arguments: {
       app: 'opencode',
       target_id: stallSesId,
+      target_hint: 'Stall Target',
       message: 'Stalled prompt body test',
       message_id: 's4-stalled-prompt',
     },

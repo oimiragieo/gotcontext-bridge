@@ -888,19 +888,24 @@ export async function list(args, context, config) {
   return result;
 }
 
+const FIND_BUDGET_MS = 10_000;
 /** One conversation by its exact ID, for a target the bounded listing did not reach. */
 export async function find(threadId, context, config) {
   if (sshHost(config)) return undefined;
   let thread;
   try {
     thread = await daemonInquiry(config, context.signal, (connection, attempt) =>
-      readTerminalThread(connection, threadId, { signal: attempt.signal, timeoutMs: attempt.timeoutMs }));
+      readTerminalThread(connection, threadId, { signal: attempt.signal, timeoutMs: attempt.timeoutMs }), { budgetMs: FIND_BUDGET_MS });
   } catch (error) {
-    if (error.reason !== 'route_unavailable') throw error;
-    // Without the daemon, Codex's own index of chat names still says what this one is.
+    throwIfStopped(context.signal);
+    if (error.reason !== 'route_unavailable' && error.code !== 'DAEMON_TIMEOUT') throw error;
+    // Without an answer from the daemon, Codex's own index of chat names still says what this one is.
     const title = readSavedIndex(path.join(codexHome({ env: config.env }), 'session_index.jsonl'), 'id', 'thread_name').get(threadId);
     if (title) return publicThread({ thread_id: threadId, title: sanitizeSingleLine(title, 200, ''), status: 'notLoaded', source: 'desktop', open: threadIsOpen(threadId, config) });
-    throw failure(`Codex Desktop lists only its newest ${MAX_CODEX_CHAT_LIMIT} chats, this one is not among them, and the Codex daemon that could look it up is not available. Start the daemon (codex app-server daemon start), or ask the user to write in that chat first.`, 'recipient_unconfirmed');
+    if (error.reason !== 'route_unavailable') throw error;
+    throw failure(`Codex Desktop lists only its newest ${MAX_CODEX_CHAT_LIMIT} chats, and this one is not among those it returned. ${error.terminalUnavailable
+      ? `The Codex daemon could look it up, but cannot be used: ${error.message} Or ask`
+      : 'The Codex daemon could look it up, but is not available. Start the daemon (codex app-server daemon start), or ask'} the user to write in that chat first.`, 'recipient_unconfirmed');
   }
   return thread ? publicThread(summarize(thread)) : undefined;
 }

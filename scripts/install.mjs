@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { defaultStateDir, withStateLock } from '../lib/store.mjs';
 import { isDeepStrictEqual } from 'node:util';
-import { hasUnsafeNodeDebug, UNSAFE_NODE_DEBUG_ADVICE } from '../lib/node-debug.mjs';
+import { crashingNodeWarning, hasUnsafeNodeDebug, UNSAFE_NODE_DEBUG_ADVICE } from '../lib/node-debug.mjs';
 import { validateSshHostAlias } from '../lib/providers/codex/ssh.mjs';
 import { waitForSharingRetry } from '../lib/state-files.mjs';
 import { isLocalAbsolutePath, pinnedPowerShellPath, scrubChildEnv } from '../lib/child-env.mjs';
@@ -4083,6 +4083,8 @@ function installSelected(args, { homeDir, env, execute, log, selection, liveUpgr
         throw error;
       }
     }
+    const crashing = crashingNodeWarning();
+    if (crashing) log(crashing);
     const upstream = upstreamRemoval({ homeDir, env });
     if (upstream.length) log(`${UPSTREAM} is also installed, so agents will see two sets of bridge tools. When no open chat uses it, remove it: ${upstream.join('; ')}.`);
     if (prepared.claude) log('In Claude CLI, run /reload-plugins and check /mcp. If it warns that the conversation would be re-read, the reload is held: run /reload-plugins --force. In Claude Desktop, fully quit and reopen the app when convenient so its MCP process loads this version.');

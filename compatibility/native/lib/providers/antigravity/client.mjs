@@ -989,7 +989,7 @@ async function connectRpc({ lsAddress, csrfToken, method, payload, signal, timeo
             return finish(null, NOT_FOUND_SENTINEL);
           }
           span.annotate({ detail: 'ls_not_found' });
-          return finish(failure('The selected Antigravity conversation was not found.', 'target_unavailable', { notFound: true, rpcCode: 'not_found' }));
+          return finish(failure('The selected Antigravity conversation was not found. Use find_conversations to get its ID.', 'target_unavailable', { notFound: true, rpcCode: 'not_found' }));
         }
         if (parsed.code === 'unauthenticated' || parsed.code === 'permission_denied') {
           span.annotate({ detail: 'ls_access_denied' });
@@ -1082,7 +1082,7 @@ async function connectRpc({ lsAddress, csrfToken, method, payload, signal, timeo
     else req.on('socket', onSocket);
   }));
   if (result === NOT_FOUND_SENTINEL) {
-    throw failure('The selected Antigravity conversation was not found.', 'target_unavailable', { notFound: true, rpcCode: 'not_found' });
+    throw failure('The selected Antigravity conversation was not found. Use find_conversations to get its ID.', 'target_unavailable', { notFound: true, rpcCode: 'not_found' });
   }
   return result;
 }
@@ -2099,7 +2099,7 @@ export async function getAntigravityConversationRecord({
     candidate.annotations?.updatedAt,
   ].some(value => (typeof value === 'string' && value.trim().length > 0) || (typeof value === 'number' && Number.isFinite(value)));
   if (reportedId !== validId && !hasRunState && !hasTitleOrSummary && !hasTimestamp) {
-    throw failure('The selected Antigravity conversation was not found.', 'target_unavailable', { notFound: true });
+    throw failure('The selected Antigravity conversation was not found. Use find_conversations to get its ID.', 'target_unavailable', { notFound: true });
   }
   const normalized = normalizeConversationRecord(candidate, validId);
   if (!normalized) {
@@ -2374,7 +2374,7 @@ async function sendViaConnectRpc({
         if (parsed.code === 'not_found') {
           wrote = false;
           span.annotate({ detail: 'ls_not_found' });
-          return finish(failure('The selected Antigravity conversation was not found.', 'target_unavailable', { deliveryUnknown: false, notFound: true }));
+          return finish(failure('The selected Antigravity conversation was not found. Use find_conversations to get its ID.', 'target_unavailable', { deliveryUnknown: false, notFound: true }));
         }
         if (parsed.code === 'unauthenticated' || parsed.code === 'permission_denied') {
           wrote = false;

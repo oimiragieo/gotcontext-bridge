@@ -7,7 +7,7 @@ import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import { CallDeadlineError, beforeWrite, callPhaseOf, deadlineOf, inquire, remainingMs, setCallPhase, startCall, stopError, throwIfStopped } from '../lib/call-time.mjs';
 import { currentTraceId, readDiagnosticEvents, runWithDiagContext } from '../lib/diagnostics.mjs';
-import { canonicalLocalSocket } from '../lib/local-socket.mjs';
+import { canonicalLocalSocket, localSocketPresence } from '../lib/local-socket.mjs';
 import { errorOutcome, sendErrorText } from '../lib/outcome.mjs';
 import { sanitizeSingleLine } from '../lib/peer-framing.mjs';
 import { sendToClaude } from '../lib/providers/claude/sessions.mjs';
@@ -2544,4 +2544,17 @@ test('R13 C3-P2-4: selectDesktopHost does not double-count report.incompatible w
   const listEvent = events.find(e => e.counts && typeof e.counts.incompatible === 'number');
   assert.ok(listEvent, `expected diag event with counts.incompatible; saw ${JSON.stringify(events)}`);
   assert.equal(listEvent.counts.incompatible, 1, 'report.incompatible must be 1, not 2');
+});
+
+test('a live pipe that one directory read skipped is not reported as gone', { skip: process.platform !== 'win32' }, t => {
+  let reads = 0;
+  t.mock.method(fs, 'opendirSync', () => {
+    const names = ++reads === 1 ? ['other'] : ['other', 'live'];
+    return { readSync: () => names.length ? { name: names.shift() } : null, closeSync() {} };
+  });
+  const present = localSocketPresence();
+  assert.equal(present('\\\\.\\pipe\\live'), true);
+  assert.equal(present('\\\\.\\pipe\\gone'), false);
+  assert.equal(present('\\\\.\\pipe\\gone-too'), false);
+  assert.equal(reads, 3, 'one checker never reads more than three times');
 });
