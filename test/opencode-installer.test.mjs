@@ -291,6 +291,7 @@ test('install.mjs --opencode preserves v1/v2 MCP entries and user keys, migrates
     assert.equal(updated.mcp.servers[PLUGIN_NAME].codemode, false);
     assert.equal(updated.mcp.servers[PLUGIN_NAME].protocol, 'legacy');
     assert.match(logs.join('\n'), /opencode service restart/);
+    assert.match(logs.join('\n'), /resumes unfinished OpenCode background jobs/);
   }
 
   // Case 2: Existing opencode.json without $schema must not have $schema injected
