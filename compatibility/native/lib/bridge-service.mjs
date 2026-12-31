@@ -948,7 +948,7 @@ async function sendMessage(args, context, config, who) {
         try { found = await provider.find?.(target.to.id, { ...context, who }, config); }
         catch (error) {
           throwIfStopped(signal);
-          throw issue && issue.reason !== 'route_unavailable' ? unlisted() : error;
+          throw issue && issue.reason !== 'route_unavailable' && error.reason !== 'target_unavailable' ? unlisted() : error;
         }
         if (found) known = [...known, found];
         else if (issue) throw unlisted();
@@ -956,9 +956,9 @@ async function sendMessage(args, context, config, who) {
     } catch (error) {
       throwIfStopped(signal);
       // Only the bridge's own failures carry a reason; a raw one may name local paths.
-      const classified = transportReason(error, signal, provider), reason = classified === 'internal_error' ? 'state_unavailable' : classified;
+      const classified = error.code === 'ATTEMPT_TIMEOUT' ? 'route_unverified' : transportReason(error, signal, provider), reason = classified === 'internal_error' ? 'state_unavailable' : classified;
       throw failure(`Nothing was sent. The recipient could not be checked: ${error.reason ? error.message
-        : reason === 'route_unverified' ? 'its app did not answer in time.' : 'the list of conversations could not be read. Run bridge_doctor.'}`, reason);
+        : ['route_unverified', 'cancelled', 'deadline'].includes(reason) ? 'its app did not answer in time.' : 'the list of conversations could not be read. Run bridge_doctor.'}`, reason);
     }
     recipient = checkRecipient(known, config.stateDir, { id: target.to.id, hint: args.target_hint });
   }
