@@ -363,9 +363,10 @@ export function antigravityPluginFiles(manifest, mcp, { stateDir, installRoot, e
         ],
       },
       'gotcontext-bridge-activity': {
+        SessionStart: [{ type: 'command', command: 'node ./hooks/activity.mjs --event=SessionStart antigravity', timeout: 10 }],
         PreInvocation: [{ type: 'command', command: 'node ./hooks/activity.mjs --event=PreInvocation antigravity', timeout: 10 }],
-        PreToolUse: [{ matcher: 'write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content',
-          hooks: [{ type: 'command', command: 'node ./hooks/activity.mjs --event=PreToolUse antigravity', timeout: 10 }] }],
+        PostToolUse: [{ matcher: 'write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|invoke_subagent',
+          hooks: [{ type: 'command', command: 'node ./hooks/activity.mjs --event=PostToolUse antigravity', timeout: 10 }] }],
         Stop: [{ type: 'command', command: 'node ./hooks/activity.mjs --event=Stop antigravity', timeout: 10 }],
       },
     },
