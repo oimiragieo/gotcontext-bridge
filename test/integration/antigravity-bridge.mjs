@@ -13,6 +13,7 @@ import { readProcessStart, stopProcessProbe } from '../../lib/providers/claude/p
 import { canonicalClaudeSocket } from '../../lib/providers/claude/sessions.mjs';
 import { encodeFrame, messageTool, mockPipe, nativeFixture } from '../native-helpers.mjs';
 import { cleanBaseEnv } from '../fixture-env.mjs';
+import { confirmRecipient } from './confirm-recipient.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const hostScript = path.join(repoRoot, 'scripts', 'antigravity-host.mjs');
@@ -206,7 +207,7 @@ async function spawnMcpClient(t, { env, cwd = repoRoot, clientInfo = { name: 'in
   assert.ok(initReply.error === undefined, 'MCP initialization failed');
   notify('notifications/initialized', {});
 
-  return { pid: child.pid, request, initReply, close };
+  return { pid: child.pid, request: confirmRecipient(request), initReply, close };
 }
 
 function runHookSubprocess(payload, { env, cwd = repoRoot, args = [] }) {
@@ -527,6 +528,7 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
   const agSendClaudeArgs = {
     app: 'claude',
     target_id: claudeSessionId,
+    target_hint: 'Real Mock Claude',
     message: 'Hello Claude from Antigravity via hook!',
     message_id: 'int-ag-claude-hook',
   };
@@ -589,6 +591,7 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
     const agSendCodexArgs = {
       app: 'codex',
       target_id: codexThreadId,
+      target_hint: 'Mock Codex Desktop',
       message: 'Hello Codex from Antigravity!',
       message_id: 'int-ag-codex-1',
     };

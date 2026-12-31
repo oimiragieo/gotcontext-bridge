@@ -77,7 +77,8 @@ export function checkRecipient(conversations, stateDir, { id, hint }) {
   if (hint === undefined) {
     throw failure(`Nothing was sent. This would be the first message to it, so confirm the recipient: ${who} If that is who you mean, send again with target_hint naming its folder, title or task. If not, use find_conversations.`, 'recipient_unconfirmed');
   }
-  const wanted = meaningful(hint), has = cardWords(target);
+  // Repeating the ID describes nothing: a wrong ID would confirm itself.
+  const wanted = meaningful(hint), has = cardWords({ ...target, id: '' });
   const missing = wanted.filter(word => !has.has(word));
   if (missing.length || !wanted.length) {
     throw failure(`Nothing was sent. target_hint ${quoted(hint)} does not describe this recipient${missing.length ? ` (no match for ${missing.map(quoted).join(', ')})` : ''}: ${who} Use find_conversations to get the right ID, or correct the hint.`, 'recipient_mismatch');

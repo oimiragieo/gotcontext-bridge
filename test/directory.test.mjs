@@ -84,3 +84,10 @@ test('a list marks and leads with the open conversations, and says nothing when 
     .map(entry => [entry.id, entry.open]), [['c', true], ['a', undefined], ['b', false]]);
   assert.deepEqual(openFirst([row('opencode', 'idle', 'idle'), row('opencode', 'busy', 'running')]).map(entry => [entry.id, entry.open]), [['busy', true], ['idle', undefined]]);
 });
+
+test('repeating the ID does not confirm it', t => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-id-hint-')); t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
+  const target = { app: 'antigravity', id: 'a1b2c3d4-wrong', title: 'Run codebase audit', status: 'idle', cwd: '' };
+  assert.throws(() => checkRecipient([target], stateDir, { id: target.id, hint: target.id }), error => error.reason === 'recipient_mismatch');
+  assert.equal(checkRecipient([target], stateDir, { id: target.id, hint: 'codebase audit' }).id, target.id);
+});

@@ -260,3 +260,8 @@ A state is the sender's claim, not proof. A finished task cannot be reopened: st
 App hooks write one small record per conversation under `activity/` in the state directory; `list_activity` and `find_conversations` read it. Claude Code reports everything below. Codex reports requests, patches and subagents once you trust its hooks. Antigravity reports its folder, state and file writes, but not requests or subagents. OpenCode has no hooks and does not appear.
 
 A record holds the first 160 characters of the user's latest request with recognizable credentials removed, the folder, model, skill name, plan path and hash, the last 20 changed file paths, and the last 10 subagents. It never holds file contents or replies. Records leave the board after 24 hours and are deleted after 7 days, or when Claude Code closes the conversation. Set `GOTCONTEXT_BRIDGE_ACTIVITY=off` in the apps' environment to record nothing.
+
+## Known issues
+
+- **Codex Desktop on Windows:** with Node 24, the bridge process that serves Codex Desktop sometimes crashes inside Node (exit code `0xC0000409`, no error text). It happened in about 1 of 10 runs of one integration scenario, and equally often in the project this one is forked from. Codex terminals were not affected in testing. If a send ends without a result, check the recipient or `list_deliveries` before sending again.
+- **Codex hooks:** Codex asks you to review new hooks before it runs them. Until you accept, messaging works, but the status board stays empty for Codex.

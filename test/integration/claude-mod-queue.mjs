@@ -118,7 +118,7 @@ test('a busy mod delivers accepted messages after their Codex sender processes e
     await mod.start();
     await receiverReady(window, mod);
     const sends = ['first', 'second', 'late'].map(message => ({ threadId: randomUUID(),
-      args: { app: 'claude', target_id: sessionId, message_id: randomUUID(), message } }));
+      args: { app: 'claude', target_id: sessionId, target_hint: 'project with spaces', message_id: randomUUID(), message } }));
     for (const [index, { threadId, args }] of sends.slice(0, 2).entries()) {
       const result = await fromCodex(threadId, 'send', args);
       assert.equal(result.outcome.reason, 'submitted');
@@ -164,7 +164,7 @@ test('an interrupted chat keeps its queue; an inbound hold then hands it to the 
     await mod.start();
     await receiverReady(window, mod);
     const sends = ['first', 'second', 'after the hand-off'].map(message => ({ threadId: randomUUID(),
-      args: { app: 'claude', target_id: sessionId, message_id: randomUUID(), message } }));
+      args: { app: 'claude', target_id: sessionId, target_hint: 'project with spaces', message_id: randomUUID(), message } }));
     for (const { threadId, args } of sends.slice(0, 2)) {
       assert.equal((await fromCodex(threadId, 'send', args)).delivery.accepted_into_queue, true);
     }
@@ -193,7 +193,7 @@ test('a settings read failure after take preserves the unseen message when the n
   const window = await claudeWindow(t);
   const { native, receiver, fromCodex, sessionId } = window;
   const sends = ['A', 'B', 'C'].map(message => ({ threadId: randomUUID(),
-    args: { app: 'claude', target_id: sessionId, message_id: randomUUID(), message } }));
+    args: { app: 'claude', target_id: sessionId, target_hint: 'project with spaces', message_id: randomUUID(), message } }));
   let taken = false, failedCheck = false, submissions = 0, finishSending;
   const allQueued = new Promise(resolve => { finishSending = resolve; });
   const mod = modHost(window, {

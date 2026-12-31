@@ -13,6 +13,7 @@ import { readProcessStart, stopProcessProbe } from '../../lib/providers/claude/p
 import { canonicalClaudeSocket } from '../../lib/providers/claude/sessions.mjs';
 import { encodeFrame, messageTool, mockPipe, runHookStreams } from '../native-helpers.mjs';
 import { cleanBaseEnv } from '../fixture-env.mjs';
+import { confirmRecipient } from './confirm-recipient.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const testRoot = path.join(repoRoot, 'work', 'real-world-scenarios');
@@ -368,7 +369,7 @@ async function spawnMcpClient(h, {
     notify('notifications/initialized', {});
   }
 
-  return { pid: child.pid, request, notify, initReply, close };
+  return { pid: child.pid, request: confirmRecipient(request), notify, initReply, close };
 }
 
 function runHookSubprocess(payload, { env, cwd = repoRoot, args = [] }) {
@@ -751,11 +752,11 @@ test('Scenario 2: 3 simultaneous parallel Antigravity conversations sharing one 
   assert.deepEqual(snapshotCallersDir(), beforeUnrelated, 'unrelated MCP server hook must not touch antigravity-callers/');
 
   // Conv A -> Claude, Conv B -> Codex (Windows) / Claude (macOS), Conv C -> Claude through ONE shared MCP process
-  const argsA = { app: 'claude', target_id: claude.sessionId, message: 'Message from Conv A', message_id: 's2-from-A' };
+  const argsA = { app: 'claude', target_id: claude.sessionId, target_hint: 'Target S2', message: 'Message from Conv A', message_id: 's2-from-A' };
   const argsB = process.platform === 'win32'
-    ? { app: 'codex', target_id: codex.threadId, message: 'Message from Conv B', message_id: 's2-from-B' }
-    : { app: 'claude', target_id: claude.sessionId, message: 'Message from Conv B', message_id: 's2-from-B' };
-  const argsC = { app: 'claude', target_id: claude.sessionId, message: 'Message from Conv C', message_id: 's2-from-C' };
+    ? { app: 'codex', target_id: codex.threadId, target_hint: 'Desktop Thread', message: 'Message from Conv B', message_id: 's2-from-B' }
+    : { app: 'claude', target_id: claude.sessionId, target_hint: 'Target S2', message: 'Message from Conv B', message_id: 's2-from-B' };
+  const argsC = { app: 'claude', target_id: claude.sessionId, target_hint: 'Target S2', message: 'Message from Conv C', message_id: 's2-from-C' };
 
   await fireCallMcpToolHook(h, { conversationId: convA, toolName: 'send', argumentsObj: argsA });
   const sendA = await agMcp.request('tools/call', { name: 'send', arguments: argsA });
@@ -1077,7 +1078,7 @@ test('Scenario 5: 3 simultaneous Antigravity surfaces (App + IDE + CLI) merge ne
   assert.equal(listBefore.result.isError, undefined, JSON.stringify(listBefore.result));
   const idsBefore = listBefore.result.structuredContent.conversations.map(c => c.id);
   assert.equal(idsBefore.length, 20);
-  assert.deepEqual(idsBefore.slice(0, 5), ['cli-conv-2', 'cli-conv-1', 'ide-conv-3', 'ide-conv-2', 'ide-conv-1']);
+  assert.deepEqual(idsBefore.slice(0, 5), ['ide-conv-2', 'cli-conv-2', 'cli-conv-1', 'ide-conv-3', 'ide-conv-1'], 'the running one leads');
   assert.equal(idsBefore[5], 'app-conv-20');
 
   // Send to an IDE conversation (running -> accepted_into_queue: true) and a CLI conversation across 404 failover from App LS
@@ -1107,7 +1108,7 @@ test('Scenario 5: 3 simultaneous Antigravity surfaces (App + IDE + CLI) merge ne
   assert.equal(listAfter.result.isError, undefined, JSON.stringify(listAfter.result));
   const idsAfter = listAfter.result.structuredContent.conversations.map(c => c.id);
   assert.equal(idsAfter.length, 20);
-  assert.deepEqual(idsAfter.slice(0, 3), ['ide-conv-3', 'ide-conv-2', 'ide-conv-1']);
+  assert.deepEqual(idsAfter.slice(0, 3), ['ide-conv-2', 'ide-conv-3', 'ide-conv-1']);
   assert.equal(idsAfter.some(id => id.startsWith('cli-conv-')), false);
 
   const sendAppAfter = await claudeMcp.request('tools/call', {
@@ -1175,6 +1176,7 @@ test('Scenario 6: Antigravity before sidecar is enabled handles pre-init server/
   const sendClArgs = {
     app: 'claude',
     target_id: claude.sessionId,
+    target_hint: 'Target S6',
     message: 'Outbound to Claude without sidecar',
     message_id: 's6-ag-cl',
   };
@@ -1192,6 +1194,7 @@ test('Scenario 6: Antigravity before sidecar is enabled handles pre-init server/
   const sendCxArgs = {
     app: 'codex',
     target_id: codex.threadId,
+    target_hint: 'Desktop Thread',
     message: 'Outbound to Codex without sidecar',
     message_id: 's6-ag-cx',
   };

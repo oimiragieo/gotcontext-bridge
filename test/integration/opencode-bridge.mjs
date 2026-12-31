@@ -17,6 +17,7 @@ import { basicAuthHeader } from '../../lib/providers/opencode/service.mjs';
 import { encodeFrame, messageTool, mockPipe } from '../native-helpers.mjs';
 import { cleanBaseEnv } from '../fixture-env.mjs';
 import { runFixtureChild } from '../fixture-child.mjs';
+import { confirmRecipient } from './confirm-recipient.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const testRoot = path.join(repoRoot, 'work', 'opencode-integration');
@@ -679,7 +680,7 @@ async function spawnMcpClient(h, {
 
   return {
     pid: child.pid,
-    request,
+    request: confirmRecipient(request),
     startRequest,
     notify,
     initReply,
@@ -1037,6 +1038,7 @@ test('Scenario 2: Real bidirectional 4-app cross-messaging (OpenCode <-> Antigra
     arguments: {
       app: 'opencode',
       target_id: rootSesId,
+      target_hint: 'OpenCode Primary',
       message: 'Hello OpenCode from Codex!',
       message_id: 'shared-1',
     },
@@ -1061,6 +1063,7 @@ test('Scenario 2: Real bidirectional 4-app cross-messaging (OpenCode <-> Antigra
     arguments: {
       app: 'opencode',
       target_id: rootSesId,
+      target_hint: 'OpenCode Primary',
       message: 'Hello OpenCode from Codex!',
       message_id: 'shared-1',
     },
@@ -1126,6 +1129,7 @@ test('Scenario 2: Real bidirectional 4-app cross-messaging (OpenCode <-> Antigra
     arguments: {
       app: 'opencode',
       target_id: rootSesId,
+      target_hint: 'OpenCode Primary',
       message: 'Hello OpenCode from Codex!',
       message_id: 'shared-1',
     },
