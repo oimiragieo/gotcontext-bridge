@@ -16,7 +16,7 @@ import { canonicalClaudeSocket } from '../lib/providers/claude/sessions.mjs';
 import { deadlineOf, startCall } from '../lib/call-time.mjs';
 import { readHook, recordActivity } from '../lib/activity.mjs';
 import { createSession, finishMessage, getMessages, getSession, ledgerAt, recordMessage } from '../lib/store.mjs';
-import { ledgerIdOf, listTasks } from '../lib/tasks.mjs';
+import { ledgerIdOf, listTasks, SEND_LIMITS } from '../lib/tasks.mjs';
 import { nativeFixture, mockPipe, encodeFrame, messageTool } from './native-helpers.mjs';
 
 const nativeOnly = { skip: !['win32', 'darwin'].includes(process.platform) && 'Verified Claude processes require Windows or macOS.' };
@@ -496,6 +496,24 @@ test('a first message must describe its recipient, and the recipient sees who wr
   assert.match(text, /The sender works in/); assert.doesNotMatch(text, /Port the import script/, 'the user’s own request is not forwarded'); assert.match(text, /Meant for: /);
   await setup.send({ message: 'second' }, strict);
   assert.equal(setup.userFrames().length, 2, 'an ongoing exchange needs no hint');
+});
+
+test('two agents cannot answer each other forever, and the user can still write', nativeOnly, async t => {
+  const setup = await codexToClaude(t), strict = { confirmRecipient: true };
+  const codex = { kind: 'codex', id: setup.owner }, claude = { kind: 'claude', id: setup.record.sessionId }, other = { kind: 'claude', id: 'another-session' };
+  const ledger = createSession({ stateDir: setup.stateDir, threadId: setup.owner, cwd: setup.cwd });
+  const fill = (id, to, extra = {}) => { recordMessage(ledger, { id, direction: 'to_claude', message: 'thanks!', route: { from: codex, to }, ...extra }); finishMessage(ledger, id, { status: 'submitted', route: { from: codex, to } }); };
+  for (let index = 0; index < SEND_LIMITS[0].count - 1; index++) fill(`sent-${index}`, claude);
+  for (let index = 0; index < 3; index++) { fill(`other-${index}`, other); fill(`typed-${index}`, claude, { manual: true }); }
+  await setup.send({ message_id: 'last-allowed' }, strict);
+  const stopped = await rejection(setup.send({ message_id: 'one-too-many' }, strict));
+  assert.deepEqual([stopped.outcome.reason, stopped.outcome.delivered], ['too_many_messages', false]);
+  assert.match(stopped.message, /Nothing was sent.*tell the user/s);
+  assert.equal(setup.userFrames().length, 1);
+  const replay = await setup.send({ message_id: 'last-allowed' }, strict);
+  assert.equal(replay.outcome.reason, 'already_submitted', 'asking about an earlier send is not a new message');
+  const typed = await setup.send({ message_id: 'typed-by-user' }, { manual: true });
+  assert.equal(typed.outcome.reason, 'submitted', 'the user is never limited'); assert.equal(setup.userFrames().length, 2);
 });
 
 test('a reply is linked to the request it answers, and the requester can list its state', nativeOnly, async t => {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ledgerIdOf, listTasks, publicTask, resolveTask, taskLine } from '../lib/tasks.mjs';
+import { ledgerIdOf, listTasks, publicTask, reachedLimit, resolveTask, taskLine } from '../lib/tasks.mjs';
 
 const codex = { kind: 'codex', id: 'c1' }, agy = { kind: 'antigravity', id: 'a1' }, claude = { kind: 'claude', id: 'k1' };
 
@@ -93,6 +93,25 @@ test('a context groups one job across recipients, and replies inherit it', async
   assert.deepEqual(states(await tasks(codex, { contextId: 'job' })), ['q2:completed', 'q1:submitted']);
   assert.deepEqual(states(await tasks(codex, { taskId: 'q3' })), ['q3:submitted']);
   await assert.rejects(send(agy, codex, 'x', { in_reply_to: 'q1', context_id: 'other' }), refused(/context_id differs/));
+});
+
+test('fast and slow exchanges both reach a limit, which passes with time', () => {
+  const now = 1e12, minute = 60_000;
+  const rows = (count, every, extra = {}) => Array.from({ length: count }, (_, index) => ({ route: { from: agy, to: codex }, status: 'submitted', createdAt: now - index * every, ...extra }));
+  const span = (list, to = codex, at = now) => reachedLimit(list, to, at)?.span;
+  assert.equal(span(rows(29, 1000)), undefined); assert.equal(span(rows(30, 1000)), 'an hour');
+  assert.equal(span(rows(30, 1000), codex, now + 61 * minute), undefined);
+  assert.equal(span(rows(99, 3 * minute)), undefined); assert.equal(span(rows(100, 3 * minute)), '24 hours');
+  for (const status of ['sending', 'uncertain']) assert.equal(span(rows(30, 1000, { status })), 'an hour', 'it may have arrived');
+  assert.equal(span(rows(30, 1000, { status: 'failed' })), undefined); assert.equal(span(rows(30, 1000, { manual: true })), undefined);
+  assert.equal(span(rows(30, 1000), claude), undefined, 'each recipient has its own count');
+  assert.equal(span(rows(30, 1000, { createdAt: now + minute })), undefined, 'a corrected clock does not block anyone');
+});
+
+test('only a finished task tells the recipient that no answer is needed', () => {
+  const line = state => taskLine({ id: 'q1', inReplyTo: 'q1', state });
+  assert.match(line('completed'), /No answer is needed\.$/);
+  for (const open of ['working', 'input_required', undefined]) assert.doesNotMatch(line(open), /No answer/);
 });
 
 test('sender-supplied values cannot end the bridge line or fake a second header', () => {

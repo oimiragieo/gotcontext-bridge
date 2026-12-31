@@ -22,7 +22,7 @@ import { PANEL_TOOLS, runPanelTool } from './panel.mjs';
 import { ensureStateDirectory, stateDirectoryPrivacyWarning } from './state-directory.mjs';
 import { inspectStateLocks } from './state-lock.mjs';
 import { defaultStateDir, ledgerAt } from './store.mjs';
-import { hadContact, ledgerIdOf, listTasks, resolveTask, taskLine } from './tasks.mjs';
+import { checkLoop, hadContact, ledgerIdOf, listTasks, resolveTask, taskLine } from './tasks.mjs';
 import { readEnvLast } from './child-env.mjs';
 
 export { codexIdentity, hasCodexCallerMetadata, shouldReportTerminalUnavailable };
@@ -928,6 +928,7 @@ async function sendMessage(args, context, config, who) {
   const read = ledgerReader(config, signal);
   const task = await resolveTask(args, route, read);
   if (task) draft.task = task;
+  if (context.manual !== true) await checkLoop(route, read);
   // A copied ID can name the wrong conversation. Check the description that came with it, and ask for one
   // before the first message; an answer or an ongoing exchange already has a proven recipient.
   // A person chose the recipient of a panel send from the list.
