@@ -552,3 +552,15 @@ test('two conversations of one app can message each other, but never themselves'
   assert.equal(getMessages(ledger).length, 1);
   assert.throws(() => recordMessage(ledger, { id: 'self', direction: 'to_claude', message: 'Hi', route: { from: route.from, to: route.from } }), /Invalid message route/);
 });
+
+test('a recipient that cannot be checked is refused, not trusted', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const notAFolder = path.join(setup.stateDir, '..', 'registry-file'); fs.writeFileSync(notAFolder, '');
+  for (const [args, context] of [[{}, { registryDir: notAFolder }], [{ target_id: randomUUID() }, {}]]) {
+    for (const hint of [{}, { target_hint: 'nothing like it' }]) {
+      const error = await rejection(setup.send({ ...args, ...hint }, { ...context, confirmRecipient: true }));
+      assert.equal(error.outcome.delivered, false); assert.match(error.message, /^Nothing was sent\. .*(could not|cannot) be checked/);
+    }
+  }
+  assert.equal(setup.userFrames().length, 0);
+});

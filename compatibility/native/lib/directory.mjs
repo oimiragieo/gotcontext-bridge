@@ -55,33 +55,34 @@ export function findConversations(lists, stateDir, { query, limit = 10 }) {
   }).filter(({ matched }) => !wanted.length || matched.length);
   scored.sort((a, b) => b.matched.length - a.matched.length || Number(b.entry.open ?? false) - Number(a.entry.open ?? false) ||
     (b.entry.last_active ?? 0) - (a.entry.last_active ?? 0) || a.order - b.order);
-  const [first, second] = scored;
+  const [first, ...rest] = scored;
   const complete = Boolean(first) && first.matched.length === wanted.length;
-  const tied = Boolean(second) && second.matched.length === first.matched.length && Boolean(second.entry.open) === Boolean(first.entry.open); // unknown is not a difference
+  // Only a closed rival settles a tie in favour of an open one: "the app does not say" may be the one on screen.
+  const tied = rest.some(({ matched, entry }) => matched.length === first.matched.length && !(first.entry.open && entry.open === false));
   return {
     match: !first ? 'none' : wanted.length && complete && !tied ? 'one' : 'several',
     conversations: scored.slice(0, limit).map(({ entry, matched }) => ({ ...entry, ...(wanted.length ? { matched } : {}) })),
   };
 }
 
-/** Whether the status board shows a conversation of this app that a description could mean. */
-export function boardMatches(stateDir, app, query) {
+/** Whether the status board shows a conversation of this app that a description could mean and that is not in `known`. */
+export function boardMatches(stateDir, app, query, known) {
   const wanted = meaningful(query);
   return listActivity(stateDir, { app, limit: Infinity }).conversations.some(entry => {
     const has = cardWords(entry);
-    return wanted.every(word => has.has(word));
+    return !known.has(entry.id) && wanted.every(word => has.has(word));
   });
 }
 
 /**
- * Check the described recipient before anything is recorded or written. Returns its card, or undefined
- * when the app does not list it (an older conversation may still be reachable by its ID).
+ * Check the described recipient before anything is recorded or written, and return its card. A recipient
+ * that cannot be checked is refused: letting it through would make the check vanish exactly when an ID is wrong.
  */
 export function checkRecipient(conversations, stateDir, { id, hint }) {
   const activity = boardOf(stateDir);
   const cards = conversations.map(conversation => card(conversation, activity));
   const target = cards.find(entry => entry.id === id);
-  if (!target) return undefined;
+  if (!target) throw failure(`Nothing was sent. The app does not list a conversation ${quoted(id)}, so the recipient cannot be checked. Use find_conversations to get the right ID. If it is an old conversation, ask the user to open it first.`, 'recipient_unconfirmed');
   const who = `${target.app} conversation ${quoted(id)} is ${describe(target)}.`;
   if (hint === undefined) {
     throw failure(`Nothing was sent. This would be the first message to it, so confirm the recipient: ${who} If that is who you mean, send again with target_hint naming its folder, title or task. If not, use find_conversations.`, 'recipient_unconfirmed');
@@ -93,7 +94,7 @@ export function checkRecipient(conversations, stateDir, { id, hint }) {
     throw failure(`Nothing was sent. target_hint ${quoted(hint)} does not describe this recipient${missing.length ? ` (no match for ${missing.map(quoted).join(', ')})` : ''}: ${who} Use find_conversations to get the right ID, or correct the hint.`, 'recipient_mismatch');
   }
   // Only a rival the sender could tell apart is worth stopping for; identical cards would be a dead end.
-  const rivals = cards.filter(entry => entry !== target && (entry.open || !target.open)).filter(entry => {
+  const rivals = cards.filter(entry => entry !== target && (entry.open !== false || !target.open)).filter(entry => {
     const theirs = cardWords(entry);
     return wanted.every(word => theirs.has(word)) && [...words(target.title), ...words(target.cwd), ...words(target.task)].some(word => !FILLER.has(word) && !theirs.has(word));
   });

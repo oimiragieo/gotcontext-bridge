@@ -104,7 +104,7 @@ const listedConversation = schema({
   host_id: outputText,
   project_id: outputText,
   updated_at: outputText,
-  open: { type: 'boolean', description: 'true: open now. false: saved but closed, or a Codex terminal started with --no-daemon. Absent: the app does not say.' },
+  open: { type: 'boolean', description: 'true: open now. false: saved but not open. Absent: the app does not say.' },
 }, ['id', 'app', 'title', 'status', 'cwd']);
 const outcomeProperty = { ...OUTCOME_SCHEMA, description: 'retry: same_id = repeat unchanged; after_fix = fix the cause first; new_id = use a fresh ID; inspect = check the recipient and list_deliveries; no = done.' };
 const issues = (key, keyProperty) => ({ type: 'array', items: schema({ [key]: keyProperty, ...(key === 'check' ? { status: { type: 'string', enum: ['fail', 'warning'] } } : {}), reason: { type: 'string', enum: Object.keys(REASONS) } }, key === 'check' ? [key, 'status', 'reason'] : [key, 'reason']) });

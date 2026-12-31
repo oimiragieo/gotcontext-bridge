@@ -42,7 +42,7 @@ If `send` is blocked as well, stop and tell the user to start a new chat. Do not
 
 ## Which chats are really open
 
-Apps list saved chats next to open ones, so the length of a list is not the number of agents running. Count only `open: true`. `open: false` means saved but closed, or a Codex terminal started with `--no-daemon`: the user must restart it without that flag before it can receive messages. If `open` is missing, the app does not say (idle OpenCode chats); look at `updated_at`, and ask the user if it matters.
+Apps list saved chats next to open ones, so the length of a list is not the number of agents running. Count only `open: true`. `open: false` means saved but not open. On macOS it can also be a Codex terminal started with `--no-daemon`, which must be restarted without that flag to receive messages. If `open` is missing, the app does not say (idle OpenCode chats); look at `updated_at`, and ask the user if it matters.
 
 `list_activity()` also shows the subagents each chat has started.
 

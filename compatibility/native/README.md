@@ -53,7 +53,7 @@ Known limits:
 
 - **Linux and WSL are not supported.** The installer says so and stops.
 - **Codex on macOS** works only through a configured SSH host, not with local chats.
-- **`agy` windows** must run a small host process to receive messages. A [shell function](docs/REFERENCE.md#start-the-host-with-agy) starts it for you.
+- **`agy` windows** must run a small host process to receive messages. A [shell function](docs/REFERENCE.md#start-the-host-with-agy) starts it for you. On macOS a chat that was ever shown in a window can be reached only through its own host.
 - **OpenCode** needs version 2, with its shared local service.
 - **Remote Claude sessions** and Claude Chat are not reachable.
 

@@ -1260,7 +1260,16 @@ test('two CLI windows that both know a conversation: only the window that owns i
     return read(file, ...rest);
   });
   assert.equal((await resolve(convA)).host.lsKey, keyA, 'an open conversation with its own host is still reachable');
-  await assert.rejects(resolve(convC), error => error.reason === 'target_unavailable' && /Nothing was sent/.test(error.message));
+  const refused = error => error.reason === 'target_unavailable' && /Nothing was sent/.test(error.message);
+  await assert.rejects(resolve(convC), refused);
+
+  if (process.platform === 'win32') return;
+  // Elsewhere the lock is invisible: a chat that some window has shown may still be open there.
+  t.mock.restoreAll();
+  const exists = fs.existsSync;
+  t.mock.method(fs, 'existsSync', file => (String(file).includes('presence') ? String(file).includes(convC) : exists(file)));
+  await assert.rejects(resolve(convC), refused);
+  assert.equal((await resolve(convA)).host.lsKey, keyA);
 });
 
 test('Wave 1B: resolveAntigravityTarget + sendToAntigravity(preferredHost) skips redundant multi-host scan and fails over once on pre-write death', async t => {

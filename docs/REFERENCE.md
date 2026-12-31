@@ -25,7 +25,7 @@ codex plugin add gotcontext-bridge@gotcontext-bridge
 
 ### Local installer options
 
-- `--all` *(default)*: installs Claude Code and Codex, automatically includes Google Antigravity when `~/.gemini/config` exists, and automatically includes OpenCode when its config directory (`$OPENCODE_CONFIG_DIR`, `$XDG_CONFIG_HOME/opencode`, or `~/.config/opencode`) or `~/.local/state/opencode/service.json` exists.
+- `--all` *(default)*: sets up each supported app it finds and says which it skipped: Claude Code and Codex when their CLI answers, Antigravity when `~/.gemini/config` exists, and OpenCode when its config directory (`$OPENCODE_CONFIG_DIR`, `$XDG_CONFIG_HOME/opencode`, or `~/.config/opencode`) or `~/.local/state/opencode/service.json` exists.
 - `--claude`: installs for Claude Code and adds `mcp__plugin_gotcontext-bridge_gotcontext-bridge__send` to user `permissions.allow` (existing `deny`/`ask` rules keep precedence).
 - `--codex`: installs for Codex (stops if the plugin is disabled in Codex or its cache differs from verified stages).
 - `--antigravity`: stages `~/.gemini/config/plugins/gotcontext-bridge/` and `~/.gemini/config/sidecars/gotcontext-bridge-host/sidecar.json` without reading or modifying `~/.gemini/config/config.json` or `user_config.json`. On Windows, if a running Antigravity process locks the plugin directory against atomic rename, falls back to a transactional in-place live upgrade (snapshotting a verified sibling backup first, updating manifests and `.bridge-installed` last, preserving private ACLs, and rolling back in place on failure).
@@ -238,9 +238,9 @@ The bridge writes privacy-preserving operational diagnostics under `<stateDir>/d
 
 `find_conversations` searches titles, folders and the status board. A hyphenated name is one word, so `store` does not match `store-api`, and `store-api` does not match `store-api-v2`. Results that match every word come first, then open conversations, then recently active ones. `match` is `one` when a single result is best, `several` when they tie, and `none`. Apps that could not be read are named in `unavailable`.
 
-`send` can do this search itself: without `target_id` it uses `target_hint`, and delivers only when exactly one open conversation matches every word and nothing better can be hidden. An app that is not installed or not running does not block the send, unless the status board shows a matching conversation of it. An app that failed to answer, or answered in part, does. Otherwise it returns the candidates, and a second `send` with `app` and `target_id` settles it. Naming `app` limits the search to that app. Some hosts expose only `send` to a conversation, and this keeps it usable there.
+`send` can do this search itself: without `target_id` it uses `target_hint`, and delivers only when exactly one open conversation matches every word and no other can be meant. A match whose `open` state is unknown counts as a rival. An app that is not installed or not running does not block the send, unless the status board shows a matching conversation of it. An app that failed to answer, or answered in part, does. Otherwise it returns the candidates, and a second `send` with `app` and `target_id` settles it. Naming `app` limits the search to that app. Some hosts expose only `send` to a conversation, and this keeps it usable there.
 
-`target_hint` is checked the same way: every meaningful word must describe the conversation behind `target_id`. It is needed only for a first message, not for a reply with `in_reply_to` or for a conversation you have already exchanged messages with. A conversation that its app does not list is not checked.
+`target_hint` is checked the same way: every meaningful word must describe the conversation behind `target_id`. It is needed only for a first message, not for a reply with `in_reply_to` or for a conversation you have already exchanged messages with. A recipient that cannot be checked, because its app did not answer or does not list it, is refused; opening an old conversation puts it back on the list.
 
 ## Tasks
 

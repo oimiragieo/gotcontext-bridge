@@ -6,6 +6,7 @@ import { Worker } from 'node:worker_threads';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
+import { inspectStateLocks } from '../lib/state-lock.mjs';
 import { createSession, ledgerAt, lookupMessage, recordMessage, getMessages, readSession, finishMessage, updateSession, withStateLock, withStateLockAsync, interruptedSend } from '../lib/store.mjs';
 import { defaultStateDir, ensureStateDirectory, resolveStateDirectory } from '../lib/state-directory.mjs';
 import * as calls from '../lib/call-store.mjs';
@@ -974,6 +975,10 @@ test('a cleaner that died while removing a dead cleaner still needs offline reco
   fs.writeFileSync(path.join(dir, 'state.lock.recovery'), guard);
   fs.writeFileSync(path.join(dir, `state.lock.recovery.${JSON.parse(guard).token}`), deadOwner());
   await assert.rejects(withStateLockAsync(dir, () => assert.fail('no takeover')), { code: 'LOCK_RECOVERY_INTERRUPTED' });
+  const inspect = () => inspectStateLocks(dir);
+  assert.equal((await inspect()).status, 'fail', 'doctor does not promise that this clears itself');
+  fs.unlinkSync(path.join(dir, `state.lock.recovery.${JSON.parse(guard).token}`));
+  assert.equal((await inspect()).status, 'warning');
 });
 
 test('a new send drops messages settled over 30 days ago and leftover temporary files, and nothing else', async t => {

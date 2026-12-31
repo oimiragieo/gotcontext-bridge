@@ -66,7 +66,16 @@ test('a send is stopped when its description does not fit the ID', t => {
   assert.throws(() => check(codex, 'c-chrome', 'Audit codebase comprehensively'), stopped('recipient_mismatch', /also describes "c-qa"/));
   assert.throws(() => check(codex, 'c-api', undefined), stopped('recipient_unconfirmed', /"Implement approved plan" in .*acme-api/));
   assert.equal(check(agy, 'a-run1', 'a release-notes writer').id, 'a-run1', 'identical conversations cannot be told apart, so they are not a dead end');
-  assert.equal(check(codex, 'not-listed', 'anything'), undefined, 'an unlisted conversation is left to the app');
+  for (const hint of ['anything', undefined]) assert.throws(() => check(codex, 'not-listed', hint), stopped('recipient_unconfirmed', /does not list/));
+});
+
+test('a match that may be open is a rival; one known to be closed is not', t => {
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-rival-')); t.after(() => fs.rmSync(stateDir, { recursive: true, force: true }));
+  const live = row('claude', 'live', 'Payments work', 'acme-pay', 'idle'), search = open => findConversations([
+    { conversations: [live] },
+    { conversations: [{ ...row('codex', 'closed', 'Payments work', 'acme-pay'), open: false }, { ...row('opencode', 'other', 'Payments work', 'acme-pay', 'idle'), open }] },
+  ], stateDir, { query: 'acme-pay' }).match;
+  assert.deepEqual([search(undefined), search(true), search(false)], ['several', 'several', 'one']);
 });
 
 test('the recipient sees who is writing and whom they meant, on one line', () => {
