@@ -899,8 +899,16 @@ test('Claude can discover and address a Codex chat before receiving any bridge m
   assert.equal(setup.notifications[0].arguments.threadId, 'codex-target-b');
   const olderThreadId = 'codex-older-than-recent-list';
   assert.ok(!chats.some(chat => chat.id === olderThreadId));
-  toolValue(await callTool(peer, 'send', { app: 'codex', target_id: olderThreadId,
-    message: 'An exact older task ID remains addressable.', message_id: 'claude-older' }));
+  const older = await callTool(peer, 'send', { app: 'codex', target_id: olderThreadId, message: 'Desktop cannot say what this chat is.', message_id: 'claude-older' });
+  assert.ok(isToolFailure(older)); assert.match(JSON.stringify(older), /newest 50 chats.*Start the daemon/);
+  assert.equal(setup.notifications.length, 1);
+  // Codex's own index of chat names settles it without the daemon.
+  const env = claudeEnv(setup), codexDir = path.join(setup.stateDir, 'codex-home'); fs.mkdirSync(codexDir);
+  fs.writeFileSync(path.join(codexDir, 'session_index.jsonl'), JSON.stringify({ id: olderThreadId, thread_name: 'Older import work' }));
+  const named = startMcp(t, { ...env, CODEX_HOME: codexDir }); await initialize(named);
+  const sendOlder = target_hint => callTool(named, 'send', { app: 'codex', target_id: olderThreadId, target_hint, message: 'Known by its name.', message_id: `older-${target_hint.length}` });
+  assert.match(JSON.stringify(await sendOlder('payments')), /recipient_mismatch/);
+  toolValue(await sendOlder('import work'));
   assert.equal(setup.notifications[1].arguments.threadId, olderThreadId);
   toolValue(await callTool(setup.client, 'send', { app: 'claude', target_id: setup.sessionId, target_hint: 'Claude MCP test', message: 'Codex responds to the sender.', message_id: 'codex-second' }, metadata('codex-target-b')));
   assert.equal(setup.claude.messages.filter(entry => entry.message.type === 'user').length, 1);

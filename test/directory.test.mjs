@@ -6,6 +6,7 @@ import path from 'node:path';
 import { recordActivity } from '../lib/activity.mjs';
 import { checkRecipient, findConversations, openFirst } from '../lib/directory.mjs';
 import { partiesLine } from '../lib/peer-framing.mjs';
+import { readSavedIndex } from '../lib/saved-index.mjs';
 
 // The real listing that led agents to the wrong chat: repeated titles, look-alike folders, automated runs.
 const P = 'C:\\work\\';
@@ -99,4 +100,14 @@ test('repeating the ID does not confirm it', t => {
   const target = { app: 'antigravity', id: 'a1b2c3d4-wrong', title: 'Run codebase audit', status: 'idle', cwd: '' };
   assert.throws(() => checkRecipient([target], stateDir, { id: target.id, hint: target.id }), error => error.reason === 'recipient_mismatch');
   assert.equal(checkRecipient([target], stateDir, { id: target.id, hint: 'codebase audit' }).id, target.id);
+});
+
+test('a saved-chat index gives the newest value per chat and survives damage', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-index-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'history.jsonl'), line = (conversationId, workspace) => JSON.stringify({ conversationId, workspace, display: 'private prompt' });
+  fs.writeFileSync(file, [line('a', 'C:/old'), 'not json', line('b', ''), line('a', 'C:/new'), '{"conversationId":"c","work'].join('\n'));
+  const read = (...size) => [...readSavedIndex(file, 'conversationId', 'workspace', ...size)];
+  assert.deepEqual(read(), [['a', 'C:/new']]);
+  assert.deepEqual(read(fs.statSync(file).size - 5), [['a', 'C:/new']], 'a cut first line is skipped');
+  assert.equal(readSavedIndex(path.join(root, 'absent'), 'conversationId', 'workspace').size, 0);
 });

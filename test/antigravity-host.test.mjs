@@ -1252,6 +1252,8 @@ test('two CLI windows that both know a conversation: only the window that owns i
   const listed = await antigravityProvider.list({}, { signal: call.signal }, { stateDir: fixture.stateDir, env: {} });
   const folder = id => listed.conversations.find(c => c.id === id)?.cwd;
   assert.equal(folder(convA), process.cwd());
+  const single = await antigravityProvider.find(convA, { signal: call.signal }, { stateDir: fixture.stateDir, env: {} });
+  assert.deepEqual([single.id, single.title, single.cwd], [convA, 't', process.cwd()], 'one conversation can be looked up without a listing');
   assert.equal(folder(convC), '', 'only a conversation with its own host has a known folder');
 
   const read = fs.readFileSync;

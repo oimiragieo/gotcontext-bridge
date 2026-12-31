@@ -50,7 +50,7 @@ Apps list saved chats next to open ones, so the length of a list is not the numb
 
 | Reason | Do this |
 |---|---|
-| `recipient_unconfirmed` | The message lists the closest chats. This also happens when an app is not running and could not be searched. If one is clearly who the user meant, send again with its `app`, `target_id` and your `target_hint`. Otherwise ask the user. |
+| `recipient_unconfirmed` | The message lists the closest chats, if there are any. This also happens when an app is not running and could not be searched. If one is clearly who the user meant, send again with its `app`, `target_id` and your `target_hint`. Otherwise ask the user. |
 | `recipient_mismatch` | The ID and the hint name different chats. Look it up again. Never copy the hint out of the error to get past it. |
 | No match, or an app "could not be searched" | The chat may be closed, or an `agy` window may not have started its bridge. Ask the user to open it. |
 | `wrong_tool` | You addressed your own chat. |

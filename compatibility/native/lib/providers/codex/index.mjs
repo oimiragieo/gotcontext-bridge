@@ -1,19 +1,21 @@
 // Codex provider facade: Desktop pipe, local daemon/CLI queue, and macOS SSH discovery, delivery, and diagnostics.
 // Wraps Codex transports and task identity behind the standard provider contract.
 
+import path from 'node:path';
 import { beforeWrite, deadlineOf, INQUIRY_ATTEMPT_MS, inquire, isCancelledError, monotonicNow, remainingMs, setCallPhase, stopError, throwIfStopped, WRITE_RESERVE_MS } from '../../call-time.mjs';
 import { annotateDiag } from '../../diagnostics.mjs';
 import { canonicalLocalSocket, localSocketPresence } from '../../local-socket.mjs';
 import { failure, REASONS } from '../../outcome.mjs';
 import { codexPeerContent, collaboratorNotice, formatSenderLabel, quoted, sanitizeSingleLine } from '../../peer-framing.mjs';
+import { readSavedIndex } from '../../saved-index.mjs';
 import { ownerId } from '../../store.mjs';
 import { readEnv } from './binary.mjs';
 import {
   ABNORMAL_CLOSE, DaemonUnavailableError, listTerminalThreads, normalizeCodexThreadId, NOT_RUNNING_MESSAGE,
   openDaemon, queueRefusal, queueTargetRefusal, queueToTerminalThread, readDaemonVersions, readTerminalPlan,
-  readTerminalThread, submitAppServerInput, TerminalNotLoadedError,
+  readTerminalThread, submitAppServerInput, summarize, TerminalNotLoadedError,
 } from './daemon.mjs';
-import { threadIsOpen } from './settings.mjs';
+import { codexHome, threadIsOpen } from './settings.mjs';
 import { desktopCompatible, listCodexChats, listCodexTools, MAX_CODEX_CHAT_LIMIT, sendToCodex } from './desktop.mjs';
 import { getCodexHosts } from './host.mjs';
 import { validateSshHostAlias } from './ssh.mjs';
@@ -886,6 +888,23 @@ export async function list(args, context, config) {
   return result;
 }
 
+/** One conversation by its exact ID, for a target the bounded listing did not reach. */
+export async function find(threadId, context, config) {
+  if (sshHost(config)) return undefined;
+  let thread;
+  try {
+    thread = await daemonInquiry(config, context.signal, (connection, attempt) =>
+      readTerminalThread(connection, threadId, { signal: attempt.signal, timeoutMs: attempt.timeoutMs }));
+  } catch (error) {
+    if (error.reason !== 'route_unavailable') throw error;
+    // Without the daemon, Codex's own index of chat names still says what this one is.
+    const title = readSavedIndex(path.join(codexHome({ env: config.env }), 'session_index.jsonl'), 'id', 'thread_name').get(threadId);
+    if (title) return publicThread({ thread_id: threadId, title: sanitizeSingleLine(title, 200, ''), status: 'notLoaded', source: 'desktop', open: threadIsOpen(threadId, config) });
+    throw failure(`Codex Desktop lists only its newest ${MAX_CODEX_CHAT_LIMIT} chats, this one is not among them, and the Codex daemon that could look it up is not available. Start the daemon (codex app-server daemon start), or ask the user to write in that chat first.`, 'recipient_unconfirmed');
+  }
+  return thread ? publicThread(summarize(thread)) : undefined;
+}
+
 export function validateSend(args, _context, config) {
   if (typeof args.target_id !== 'string' || !args.target_id.trim()) {
     throw failure('An explicit Codex thread ID is required.', 'invalid_argument');
@@ -1151,6 +1170,7 @@ export const codexProvider = Object.freeze({
   clientName,
   classifyError,
   list,
+  find,
   validateSend,
   deliver,
   doctor,

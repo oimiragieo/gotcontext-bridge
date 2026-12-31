@@ -82,7 +82,7 @@ export function checkRecipient(conversations, stateDir, { id, hint }) {
   const activity = boardOf(stateDir);
   const cards = conversations.map(conversation => card(conversation, activity));
   const target = cards.find(entry => entry.id === id);
-  if (!target) throw failure(`Nothing was sent. The app does not list a conversation ${quoted(id)}, so the recipient cannot be checked. Use find_conversations to get the right ID. If it is an old conversation, ask the user to open it first.`, 'recipient_unconfirmed');
+  if (!target) throw failure(`Nothing was sent. The app does not list a conversation ${quoted(id)}, so the recipient cannot be checked. Use find_conversations to get the right ID. Use the exact ID it reports.`, 'recipient_unconfirmed');
   const who = `${target.app} conversation ${quoted(id)} is ${describe(target)}.`;
   if (hint === undefined) {
     throw failure(`Nothing was sent. This would be the first message to it, so confirm the recipient: ${who} If that is who you mean, send again with target_hint naming its folder, title or task. If not, use find_conversations.`, 'recipient_unconfirmed');

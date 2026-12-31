@@ -138,6 +138,15 @@ claudeTest('Claude sends to a terminal Codex session with the peer envelope, wit
   assert.ok(start.params.input[0].text.includes('Review please.'));
 });
 
+claudeTest('a first message to a chat past the end of the list is checked by its exact ID', async t => {
+  const threads = Array.from({ length: 60 }, (_, index) => ({ id: randomUUID(), originator: 'codex-tui', name: `Chat number-${index}` }));
+  const setup = await claudeCallerSetup(t, { threads });
+  const send = target_hint => executeBridgeTool('send', { app: 'codex', target_id: threads[57].id, target_hint, message: 'hi' }, { ...setup.context, confirmRecipient: true });
+  await assert.rejects(send('number-3'), error => error.reason === 'recipient_mismatch');
+  assert.equal((await send('number-57')).delivery.status, 'submitted');
+  assert.equal(setup.requests().filter(entry => entry.method === 'turn/start').length, 1);
+});
+
 claudeTest('an exact ID the daemon does not claim still goes to the Desktop path as before', async t => {
   const setup = await claudeCallerSetup(t, { threads: [{ id: 'other', originator: 'codex-tui' }] });
   await assert.rejects(() => executeBridgeTool('send', { app: 'codex', target_id: 'older-desktop-task', message: 'hi', message_id: 'm-2' }, setup.context),

@@ -143,7 +143,7 @@ Apps list their saved conversations as well as the ones on screen. Every listed 
 
 - `auto` *(default)*: sends to a loaded daemon thread, uses the Codex queue for a thread open in another Codex process (Windows), or falls back to Desktop if the thread is absent from the daemon. Refuses a thread that is not open.
 - `desktop`: local Codex Desktop app-tools pipe only.
-- `terminal`: daemon or `codex queue` (requires an exact UUID target, no NUL bytes, and at most 16,000 UTF-16 units including the bridge wrapper).
+- `terminal`: daemon or `codex queue` (a first message needs the daemon or Desktop to check the recipient; the queue requires an exact UUID target, no NUL bytes, and at most 16,000 UTF-16 units including the bridge wrapper).
 
 Set `GOTCONTEXT_BRIDGE_DAEMON=off` to disable daemon/queue routes, or set `GOTCONTEXT_BRIDGE_CODEX_BIN` to the local path of `codex.exe`.
 
@@ -187,7 +187,7 @@ If inbound policy (`crossSessionInbound`) switches to `hold` or `refuse`, or the
 | `id_conflict` | The ID names different content or origin. | Inspect the original before assigning an ID to a different message. |
 | `invalid_argument` | The supplied request cannot be applied as specified. | Correct the indicated input. |
 | `queued_message_too_long` | The wrapped text exceeds the native queue or CLI argument limit. | Shorten it; use a new ID for changed text if the original ID has a record. |
-| `recipient_unconfirmed` | A first message has no `target_hint`, or a `target_hint` without `target_id` does not settle on one open conversation. The error describes the candidates. | Send again with the right `app` and `target_id`, plus `target_hint`. |
+| `recipient_unconfirmed` | A first message has no `target_hint`, or a `target_hint` without `target_id` does not settle on one open conversation, or the app does not know the `target_id`. The error describes any candidates. | Send again with the right `app` and `target_id`, plus `target_hint`. |
 | `recipient_mismatch` | `target_hint` does not fit the conversation behind `target_id`, or also fits another open one. | Get the right ID from `find_conversations`, or add a word only the right one has. |
 | `wrong_tool` | This caller cannot use that tool, or addressed its own conversation. | Choose another conversation, or the tool for the indicated client. |
 | `caller_unverified` | The sender's identity could not be verified. | Retry from the intended conversation. |
@@ -238,9 +238,9 @@ The bridge writes privacy-preserving operational diagnostics under `<stateDir>/d
 
 `find_conversations` searches titles, folders and the status board. A hyphenated name is one word, so `store` does not match `store-api`, and `store-api` does not match `store-api-v2`. Results that match every word come first, then open conversations, then recently active ones. `match` is `one` when a single result is best, `several` when they tie, and `none`. Apps that could not be read are named in `unavailable`.
 
-`send` can do this search itself: without `target_id` it uses `target_hint`, and delivers only when exactly one open conversation matches every word and no other can be meant. A match whose `open` state is unknown counts as a rival. An app that is not installed or not running does not block the send, unless the status board shows a matching conversation of it. An app that failed to answer, or answered in part, does. Otherwise it returns the candidates, and a second `send` with `app` and `target_id` settles it. Naming `app` limits the search to that app. Some hosts expose only `send` to a conversation, and this keeps it usable there.
+`send` can do this search itself: without `target_id` it uses `target_hint`, and delivers only when exactly one open conversation matches every word and no other listed one does. A match whose `open` state is unknown counts as a rival. An app that is not installed or not running does not block the send, unless the status board shows a matching conversation of it. An app that failed to answer, or answered in part, does. Each app's newest 50 conversations are searched; an older one counts only if the status board shows it. Otherwise it returns the candidates, and a second `send` with `app` and `target_id` settles it. Naming `app` limits the search to that app. Some hosts expose only `send` to a conversation, and this keeps it usable there.
 
-`target_hint` is checked the same way: every meaningful word must describe the conversation behind `target_id`. It is needed only for a first message, not for a reply with `in_reply_to` or for a conversation you have already exchanged messages with. A recipient that cannot be checked, because its app did not answer or does not list it, is refused; opening an old conversation puts it back on the list.
+`target_hint` is checked the same way: every meaningful word must describe the conversation behind `target_id`. It is needed only for a first message, not for a reply with `in_reply_to` or for a conversation you have already exchanged messages with. A conversation missing from the list is looked up by its exact ID. A recipient that still cannot be checked is refused, with the reason.
 
 ## Tasks
 
