@@ -14,7 +14,9 @@ import { executeBridgeTool } from '../lib/bridge-service.mjs';
 import { manualSend } from '../lib/manual-service.mjs';
 import { canonicalClaudeSocket } from '../lib/providers/claude/sessions.mjs';
 import { deadlineOf, startCall } from '../lib/call-time.mjs';
-import { getSession } from '../lib/store.mjs';
+import { recordActivity } from '../lib/activity.mjs';
+import { createSession, finishMessage, getMessages, getSession, ledgerAt, recordMessage } from '../lib/store.mjs';
+import { ledgerIdOf, listTasks } from '../lib/tasks.mjs';
 import { nativeFixture, mockPipe, encodeFrame, messageTool } from './native-helpers.mjs';
 
 const nativeOnly = { skip: !['win32', 'darwin'].includes(process.platform) && 'Verified Claude processes require Windows or macOS.' };
@@ -473,4 +475,67 @@ test('R3S01: the final proof settles on the shared clock: late is unverified, a 
   assert.deepEqual(await run('cancel', call => { call.cancel(); late(); }), ['cancelled', 'same_id', false]);
   assert.deepEqual(await run('reserve', () => { tick += 51_000; }), ['deadline', 'same_id', false], 'a timely proof still meets the 5 s write gate');
   assert.equal(s.userFrames().length, 0);
+});
+
+test('a first message must describe its recipient, and the recipient sees who wrote and whom they meant', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const strict = { confirmRecipient: true };
+  const unconfirmed = await rejection(setup.send({}, strict));
+  assert.equal(unconfirmed.outcome.reason, 'recipient_unconfirmed'); assert.equal(unconfirmed.outcome.delivered, false);
+  assert.match(unconfirmed.message, /"Send-path fixture"/);
+  const mismatch = await rejection(setup.send({ target_hint: 'acme-api' }, strict));
+  assert.equal(mismatch.outcome.reason, 'recipient_mismatch');
+  assert.equal(setup.userFrames().length, 0); assert.equal(getSession({ stateDir: setup.stateDir, threadId: setup.owner }), null, 'a refused recipient reserves nothing');
+
+  recordActivity(setup.stateDir, { app: 'codex', id: setup.owner, cwd: setup.cwd, event: 'UserPromptSubmit', prompt: 'Port the import script' });
+  const sent = await setup.send({ target_hint: 'send-path fixture', message_id: 'first' }, strict);
+  assert.equal(sent.recipient.title, 'Send-path fixture');
+  const text = JSON.stringify(setup.userFrames()[0].message);
+  assert.match(text, /The sender works in/); assert.match(text, /Port the import script/); assert.match(text, /Meant for: /);
+  await setup.send({ message: 'second' }, strict);
+  assert.equal(setup.userFrames().length, 2, 'an ongoing exchange needs no hint');
+});
+
+test('a reply is linked to the request it answers, and the requester can list its state', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const codex = { kind: 'codex', id: setup.owner }, claude = { kind: 'claude', id: setup.record.sessionId };
+  const ledger = createSession({ stateDir: setup.stateDir, threadId: `claude:${claude.id}`, cwd: setup.cwd });
+  recordMessage(ledger, { id: 'ask', direction: 'to_codex', message: 'Please check the build', route: { from: claude, to: codex } });
+  finishMessage(ledger, 'ask', { status: 'submitted', route: { from: claude, to: codex } });
+  const sent = await setup.send({ in_reply_to: 'ask', task_state: 'completed', artifacts: [{ name: 'log', uri: 'C:/log.txt' }], message_id: 'answer' }, { confirmRecipient: true });
+  assert.deepEqual(sent.delivery.task, { task_id: 'ask', in_reply_to: 'ask', state: 'completed', artifacts: [{ name: 'log', uri: 'C:/log.txt' }] });
+  assert.match(JSON.stringify(setup.userFrames()[0].message), /state completed \(the sender’s claim\)/);
+  const again = await rejection(setup.send({ in_reply_to: 'ask', message_id: 'late' }));
+  assert.match(again.message, /already completed/);
+  const replay = await setup.send({ in_reply_to: 'ask', task_state: 'completed', artifacts: [{ name: 'log', uri: 'C:/log.txt' }], message_id: 'answer' });
+  assert.equal(replay.outcome.reason, 'already_submitted'); assert.equal(setup.userFrames().length, 1);
+  const { tasks: [task] } = await listTasks({ self: claude }, async ({ kind, id }, selection) =>
+    getMessages(ledgerAt({ stateDir: setup.stateDir, threadId: ledgerIdOf({ kind, id }) }), selection));
+  assert.deepEqual([task.task_id, task.state, task.last_reply_id], ['ask', 'completed', 'answer']);
+});
+
+test('send finds the one open conversation a hint describes, and refuses to guess', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const named = args => executeBridgeTool('send', { app: 'claude', message: 'Hello', ...args }, { ...setup.context, confirmRecipient: true });
+  const missing = await rejection(named({}));
+  assert.equal(missing.outcome.reason, 'invalid_argument'); assert.match(missing.message, /target_hint/);
+  const none = await rejection(named({ target_hint: 'payments-api' }));
+  assert.equal(none.outcome.reason, 'recipient_unconfirmed'); assert.match(none.message, /No conversation matches/);
+  const partial = await rejection(named({ target_hint: 'send-path payments-api' }));
+  assert.equal(partial.outcome.reason, 'recipient_unconfirmed'); assert.ok(partial.message.includes(setup.record.sessionId), 'the refusal carries the candidate ID');
+  const retry = await rejection(named({ target_hint: 'send-path fixture', message_id: 'again', retry_failed: true }));
+  assert.equal(retry.outcome.reason, 'invalid_argument');
+  assert.equal(setup.userFrames().length, 0);
+  const sent = await named({ target_hint: 'send-path fixture' });
+  assert.deepEqual([sent.delivery.to.app, sent.delivery.to.id], ['claude', setup.record.sessionId]);
+  assert.equal(setup.userFrames().length, 1);
+});
+
+test('two conversations of one app can message each other, but never themselves', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const ledger = createSession({ stateDir: setup.stateDir, threadId: `claude:${setup.record.sessionId}`, cwd: setup.cwd });
+  const route = { from: { kind: 'claude', id: setup.record.sessionId }, to: { kind: 'claude', id: 'another-session' } };
+  recordMessage(ledger, { id: 'peer', direction: 'to_claude', message: 'Hi', route });
+  assert.equal(getMessages(ledger).length, 1);
+  assert.throws(() => recordMessage(ledger, { id: 'self', direction: 'to_claude', message: 'Hi', route: { from: route.from, to: route.from } }), /Invalid message route/);
 });

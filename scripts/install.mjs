@@ -2598,8 +2598,8 @@ function planOpenCodeConfig({ configDir, serverEntry }) {
 
 function validateBridgeSkillFrontmatter(text) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
-  if (!match || !/^name:\s*bridge\s*$/m.test(match[1]) || !/^description:\s*\S/m.test(match[1])) {
-    throw new InstallerError('skills/bridge/SKILL.md must have valid frontmatter with name: bridge and description.');
+  if (!match || !/^name:\s*use-bridge\s*$/m.test(match[1]) || !/^description:\s*\S/m.test(match[1])) {
+    throw new InstallerError('skills/use-bridge/SKILL.md must have valid frontmatter with name: use-bridge and description.');
   }
 }
 
@@ -2609,7 +2609,7 @@ function prepareOpenCodeStage({ root, bundle, homeDir, env, baseEnv, build, live
   const configDir = opencodeConfigDir(homeDir, env);
   const ocDestination = path.join(configDir, PLUGIN_NAME);
   const skillsDir = path.join(configDir, 'skills');
-  const bridgeSkillDir = path.join(skillsDir, 'bridge');
+  const bridgeSkillDir = path.join(skillsDir, 'use-bridge');
   const skillPath = path.join(bridgeSkillDir, 'SKILL.md');
   const skillBackupDir = path.join(bridgeSkillDir, backupFolder);
   const configBackupDir = path.join(configDir, backupFolder);
@@ -2640,9 +2640,8 @@ function prepareOpenCodeStage({ root, bundle, homeDir, env, baseEnv, build, live
   planOpenCodeConfig({ configDir, serverEntry });
 
   const sources = opencodeCopiedFiles.map(relative => ({ relative, filename: checkedSource(root, relative) }));
-  const skillSource = checkedSource(root, 'skills/bridge/SKILL.md');
-  // OpenCode discovers this second copy outside the runtime that owns the linked docs.
-  const skillContent = fs.readFileSync(skillSource, 'utf8').replaceAll('](../../', `](../../${PLUGIN_NAME}/`);
+  const skillSource = checkedSource(root, 'skills/use-bridge/SKILL.md');
+  const skillContent = fs.readFileSync(skillSource, 'utf8');
   validateBridgeSkillFrontmatter(skillContent);
 
   const configDirExisted = fs.existsSync(configDir);
@@ -4168,7 +4167,7 @@ async function install(args, { homeDir = os.homedir(), env = process.env,
     }
     const ocDestination = path.join(ocConfigDir, PLUGIN_NAME);
     const ocSkillsDir = path.join(ocConfigDir, 'skills');
-    const ocBridgeSkillDir = path.join(ocSkillsDir, 'bridge');
+    const ocBridgeSkillDir = path.join(ocSkillsDir, 'use-bridge');
     for (const target of [ocDestination, ocSkillsDir, ocBridgeSkillDir, path.join(ocBridgeSkillDir, 'SKILL.md')]) refuseLink(target);
     const ocServerEntry = opencodeMcpServerEntry({
       mcpScriptPath: path.join(ocDestination, 'scripts', 'mcp.mjs'),
@@ -4300,7 +4299,7 @@ function installSelected(args, { homeDir, env, execute, log, selection, liveUpgr
     if (prepared.opencodeDestination) log(`Prepared ${PLUGIN_NAME} OpenCode runtime in the OpenCode configuration directory.`);
     if (prepared.opencodeInPlaceReplaced) log(`Updated ${PLUGIN_NAME} OpenCode runtime files in place while OpenCode was running; changes will take effect after restarting OpenCode (and running \`opencode service restart\`).`);
     if (prepared.opencodeBackupDirectory) log(`Previous OpenCode runtime files: ${path.basename(prepared.opencodeBackupDirectory)}`);
-    if (prepared.opencodeSkillPath) log('Prepared OpenCode bridge skill in skills/bridge/SKILL.md.');
+    if (prepared.opencodeSkillPath) log('Prepared OpenCode bridge skill in skills/use-bridge/SKILL.md.');
     if (prepared.opencodeSkillBackup) log(`Previous OpenCode bridge skill backup: ${backupFolder}/SKILL.md.previous`);
     if (prepared.opencodeConfigPath) log(`Updated OpenCode MCP configuration in ${path.basename(prepared.opencodeConfigPath)}.`);
     if (prepared.opencodeConfigBackup) log(`Previous OpenCode configuration backup: ${backupFolder}/${path.basename(prepared.opencodeConfigBackup)}`);

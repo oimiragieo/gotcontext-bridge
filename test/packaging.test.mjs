@@ -9,7 +9,7 @@ import { prepareInstallation } from '../scripts/install.mjs';
 import { buildPackages, publishPackageOutputs, zipEntries } from '../scripts/package.mjs';
 import { runFixtureChild } from './fixture-child.mjs';
 import { basicAuthHeader, discoverOpenCodeRegistrations } from '../lib/providers/opencode/service.mjs';
-import { PLUGIN_NAME, PLUGIN_SCHEMA, MCP_SCHEMA, PORTABLE_RUNTIME_FILES, NATIVE_RUNTIME_FILES,
+import { PLUGIN_NAME, PLUGIN_SCHEMA, MCP_SCHEMA, PORTABLE_RUNTIME_FILES, CODEX_HOOKS, NATIVE_RUNTIME_FILES,
   antigravityPluginFiles, antigravitySidecarConfig, checkManifests, compatibilityFiles, opencodeMcpServerEntry, syncManifests, validateCanonical } from '../scripts/manifests.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -74,9 +74,9 @@ function unzipStored(buffer) {
 test('canonical Agent Plugins metadata generates the checked-in native adapters and exact runtime subtree', () => {
   const bundle = checkManifests(root);
   assert.equal(bundle.manifest.name, 'gotcontext-bridge');
-  assert.equal(bundle.manifest.version, '2.1.2');
+  assert.equal(bundle.manifest.version, '3.0.0');
   assert.equal(bundle.packageJson.name, 'gotcontext-bridge');
-  assert.equal(bundle.packageJson.version, '2.1.2');
+  assert.equal(bundle.packageJson.version, '3.0.0');
   assert.equal(bundle.manifest.$schema, PLUGIN_SCHEMA);
   assert.equal(bundle.mcp.$schema, MCP_SCHEMA);
   assert.equal(bundle.files['.codex-plugin/plugin.json'].name, bundle.manifest.name);
@@ -185,8 +185,8 @@ test('release ZIPs contain exactly the native or portable allowlist and reproduc
     assert.deepEqual(fs.readFileSync(first.archives[index]), fs.readFileSync(second.archives[index]));
   }
   const native = unzipStored(fs.readFileSync(first.archives[0]));
-  assert.equal(first.entries, 71);
-  assert.equal(NATIVE_RUNTIME_FILES.length, 71);
+  assert.equal(first.entries, 75);
+  assert.equal(NATIVE_RUNTIME_FILES.length, 75);
   assert.deepEqual([...native.keys()].sort(), [...NATIVE_RUNTIME_FILES].sort());
   for (const agFile of ['docs/REFERENCE.md', 'hooks/antigravity-caller.mjs', 'lib/child-env.mjs', 'lib/diagnostics.mjs', 'lib/node-debug.mjs',
     'lib/peer-framing.mjs', 'lib/provider-ids.mjs', 'lib/providers/index.mjs',
@@ -203,7 +203,9 @@ test('release ZIPs contain exactly the native or portable allowlist and reproduc
   const { modules } = JSON.parse(native.get('hooks/hooks.json'));
   assert.deepEqual(modules, ['./receive.js']);
   assert.ok(native.has(path.posix.join('hooks', modules[0])));
-  assert.deepEqual(JSON.parse(native.get('.codex-plugin/plugin.json')).hooks, { hooks: {} });
+  const codexHooks = JSON.parse(native.get('.codex-plugin/plugin.json')).hooks;
+  assert.deepEqual(codexHooks, CODEX_HOOKS);
+  assert.ok(native.has('hooks/activity.mjs'));
   assert.equal(JSON.parse(native.get('.claude-plugin/plugin.json')).userConfig.receivePeerMessages.default, true);
   assert.equal(JSON.parse(native.get('config/plugin-source.json').toString()).version, first.version);
   assert.equal(JSON.parse(native.get('config/plugin-source.json').toString()).name, 'gotcontext-bridge');
@@ -220,7 +222,7 @@ test('release ZIPs contain exactly the native or portable allowlist and reproduc
   const portable = unzipStored(fs.readFileSync(first.archives[2]));
   assert.deepEqual([...portable.keys()].sort(), [...PORTABLE_RUNTIME_FILES].sort());
   assert.equal(JSON.parse(portable.get('plugin.json').toString()).version, first.version);
-  assert.deepEqual(JSON.parse(portable.get('plugin.json')).extensions['com.openai'].hooks, { hooks: {} });
+  assert.deepEqual(JSON.parse(portable.get('plugin.json')).extensions['com.openai'].hooks, CODEX_HOOKS);
   assert.equal(JSON.parse(portable.get('mcp.json').toString()).mcpServers[PLUGIN_NAME].type, 'stdio');
   assert.equal(JSON.parse(portable.get('package.json')).scripts, undefined);
   assert.equal(JSON.parse(fs.readFileSync(path.join(source, 'package.json'))).scripts.package, 'node scripts/package.mjs');
@@ -598,7 +600,7 @@ test('portable archive expands PLUGIN_ROOT to a cached Unicode installation and 
   const replies = result.trim().split('\n').map(line => JSON.parse(line));
   assert.equal(replies.find(reply => reply.id === 1).result.serverInfo.version, built.version);
   assert.deepEqual(replies.find(reply => reply.id === 2).result.tools.map(tool => tool.name).sort(),
-    ['bridge_doctor', 'bridge_panel', 'list_conversations', 'list_deliveries', 'panel_history', 'panel_retry_notice', 'panel_send', 'send']);
+    ['bridge_doctor', 'bridge_panel', 'find_conversations', 'list_activity', 'list_conversations', 'list_deliveries', 'list_tasks', 'panel_history', 'panel_retry_notice', 'panel_send', 'send']);
   assert.equal(fs.existsSync(path.join(directory, '.local/share', 'gotcontext-bridge')), false, 'probe must not register a real app endpoint');
 });
 
@@ -731,7 +733,7 @@ test('the native archive installer stages an OpenCode runtime, skill, and openco
   assert.equal(ocServer.environment.GOTCONTEXT_BRIDGE_INSTALL_ROOT, ocRuntimeDir);
   assert.equal(ocServer.codemode, false);
   assert.equal(ocServer.protocol, 'legacy');
-  assert.equal(fs.existsSync(path.join(ocConfigDir, 'skills', 'bridge', 'SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(ocConfigDir, 'skills', 'use-bridge', 'SKILL.md')), true);
 
   assert.equal(
     probeInitialize(process.execPath, ocServer.command.slice(1), { cwd: directory, env: { ...env, ...ocServer.environment } }),

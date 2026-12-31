@@ -1,6 +1,6 @@
 {
   "name": "gotcontext-bridge",
-  "version": "2.1.2",
+  "version": "3.0.0",
   "description": "Asynchronous two-way MCP bridge between Claude Code, Codex, Google Antigravity, and OpenCode conversations.",
   "author": {
     "name": "oimiragieo",
@@ -71,7 +71,75 @@
     }
   },
   "hooks": {
-    "hooks": {}
+    "hooks": {
+      "SessionStart": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "timeout": 10,
+              "command": "node -e \"import(require('url').pathToFileURL(require('path').join(process.env.CLAUDE_PLUGIN_ROOT,'hooks','activity.mjs')))\" codex"
+            }
+          ]
+        }
+      ],
+      "UserPromptSubmit": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "timeout": 10,
+              "command": "node -e \"import(require('url').pathToFileURL(require('path').join(process.env.CLAUDE_PLUGIN_ROOT,'hooks','activity.mjs')))\" codex"
+            }
+          ]
+        }
+      ],
+      "PostToolUse": [
+        {
+          "matcher": "^apply_patch$",
+          "hooks": [
+            {
+              "type": "command",
+              "timeout": 10,
+              "command": "node -e \"import(require('url').pathToFileURL(require('path').join(process.env.CLAUDE_PLUGIN_ROOT,'hooks','activity.mjs')))\" codex"
+            }
+          ]
+        }
+      ],
+      "SubagentStart": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "timeout": 10,
+              "command": "node -e \"import(require('url').pathToFileURL(require('path').join(process.env.CLAUDE_PLUGIN_ROOT,'hooks','activity.mjs')))\" codex"
+            }
+          ]
+        }
+      ],
+      "SubagentStop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "timeout": 10,
+              "command": "node -e \"import(require('url').pathToFileURL(require('path').join(process.env.CLAUDE_PLUGIN_ROOT,'hooks','activity.mjs')))\" codex"
+            }
+          ]
+        }
+      ],
+      "Stop": [
+        {
+          "hooks": [
+            {
+              "type": "command",
+              "timeout": 10,
+              "command": "node -e \"import(require('url').pathToFileURL(require('path').join(process.env.CLAUDE_PLUGIN_ROOT,'hooks','activity.mjs')))\" codex"
+            }
+          ]
+        }
+      ]
+    }
   },
   "interface": {
     "displayName": "GotContext Bridge",

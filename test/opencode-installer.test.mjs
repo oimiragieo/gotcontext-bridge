@@ -177,7 +177,7 @@ test('install.mjs --opencode fresh install creates opencode.json, stages standal
 
   const configDir = path.join(homeDir, '.config', 'opencode');
   const runtimeDir = path.join(configDir, PLUGIN_NAME);
-  const skillPath = path.join(configDir, 'skills', 'bridge', 'SKILL.md');
+  const skillPath = path.join(configDir, 'skills', 'use-bridge', 'SKILL.md');
   const configPath = path.join(configDir, 'opencode.json');
 
   assert.equal(prepared.opencode, true);
@@ -213,7 +213,7 @@ test('install.mjs --opencode fresh install creates opencode.json, stages standal
 
   // Bridge skill staged with valid frontmatter
   const skillText = fs.readFileSync(skillPath, 'utf8');
-  assert.match(skillText, /^---\r?\nname:\s*bridge\r?\ndescription:\s*.+\r?\n---/m);
+  assert.match(skillText, /^---\r?\nname:\s*use-bridge\r?\ndescription:\s*.+\r?\n---/m);
   assert.match(skillText, /"opencode"/);
 
   // Fresh opencode.json includes default $schema and exact v2.5 mcp.servers["gotcontext-bridge"] entry
@@ -517,7 +517,7 @@ test('OpenCode upgrade/re-install is idempotent and failures roll back runtime, 
     const { homeDir } = installerFixture(t);
     const configDir = path.join(homeDir, '.config', 'opencode');
     const runtimeDir = path.join(configDir, PLUGIN_NAME);
-    const skillPath = path.join(configDir, 'skills', 'bridge', 'SKILL.md');
+    const skillPath = path.join(configDir, 'skills', 'use-bridge', 'SKILL.md');
     const configPath = path.join(configDir, 'opencode.json');
 
     await assert.rejects(
@@ -562,7 +562,7 @@ test('OpenCode upgrade/re-install is idempotent and failures roll back runtime, 
 
     // Simulate prior custom opencode.json and prior skill, then fail during --claude --opencode
     const priorConfig = JSON.stringify({ model: 'prior-model', mcp: { servers: {} } }, null, 2) + '\n';
-    const priorSkill = '---\nname: bridge\ndescription: Prior custom skill.\n---\n';
+    const priorSkill = '---\nname: use-bridge\ndescription: Prior custom skill.\n---\n';
     fs.writeFileSync(first.opencodeConfigPath, priorConfig);
     fs.writeFileSync(first.opencodeSkillPath, priorSkill);
 
@@ -595,7 +595,7 @@ test('OpenCode upgrade/re-install is idempotent and failures roll back runtime, 
       /not installer-owned/,
     );
     assert.equal(fs.existsSync(path.join(configDir, PLUGIN_NAME)), false, 'runtime stage must be rolled back');
-    assert.equal(fs.existsSync(path.join(configDir, 'skills', 'bridge', 'SKILL.md')), false, 'skill must be rolled back');
+    assert.equal(fs.existsSync(path.join(configDir, 'skills', 'use-bridge', 'SKILL.md')), false, 'skill must be rolled back');
     assert.deepEqual(
       fs.readdirSync(configDir).filter(name => name.startsWith(`.${PLUGIN_NAME}.stage-`)),
       [],
@@ -1626,7 +1626,7 @@ test('OpenCode R2 fixes: case-renamed dir remapping on case-sensitive FS, retrie
     // order from unrelated Claude staging and its Windows ACL processes.
     let blockedSkill = false;
     const unhookLink = hookFs('linkSync', original => (from, to) => {
-      if (to === path.join(configDir, 'skills', 'bridge', 'SKILL.md')) {
+      if (to === path.join(configDir, 'skills', 'use-bridge', 'SKILL.md')) {
         blockedSkill = true;
         throw Object.assign(new Error('skill publication blocked'), { code: 'EACCES' });
       }

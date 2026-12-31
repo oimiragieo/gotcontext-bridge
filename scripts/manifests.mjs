@@ -17,13 +17,13 @@ export const MCP_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.js
 const NATIVE_DIRECTORY = 'compatibility/native';
 export const COMMON_RUNTIME_FILES = [
   '.codex-plugin/plugin.json', '.claude-plugin/plugin.json',
-  'hooks/antigravity-caller.mjs', 'hooks/hooks.json', 'hooks/receive.js',
-  'lib/bridge-history.mjs', 'lib/bridge-service.mjs', 'lib/call-store.mjs', 'lib/call-time.mjs',
-  'lib/child-env.mjs', 'lib/delivery.mjs', 'lib/diagnostics.mjs', 'lib/entry-point.mjs', 'lib/history-ledger-reader.mjs',
+  'hooks/activity.mjs', 'hooks/antigravity-caller.mjs', 'hooks/hooks.json', 'hooks/receive.js',
+  'lib/activity.mjs', 'lib/bridge-history.mjs', 'lib/bridge-service.mjs', 'lib/call-store.mjs', 'lib/call-time.mjs',
+  'lib/child-env.mjs', 'lib/delivery.mjs', 'lib/diagnostics.mjs', 'lib/directory.mjs', 'lib/entry-point.mjs', 'lib/history-ledger-reader.mjs',
   'lib/ledger-worker.mjs', 'lib/legacy-environment.mjs', 'lib/local-socket.mjs', 'lib/manual-ledger.mjs',
   'lib/manual-service.mjs', 'lib/node-debug.mjs', 'lib/outcome.mjs', 'lib/peer-framing.mjs',
   'lib/provider-ids.mjs',
-  'lib/state-directory.mjs', 'lib/state-files.mjs', 'lib/state-lock.mjs', 'lib/store.mjs',
+  'lib/state-directory.mjs', 'lib/state-files.mjs', 'lib/state-lock.mjs', 'lib/store.mjs', 'lib/tasks.mjs',
   'lib/providers/index.mjs',
   'lib/providers/antigravity/binary.mjs', 'lib/providers/antigravity/caller.mjs',
   'lib/providers/antigravity/client.mjs', 'lib/providers/antigravity/host.mjs', 'lib/providers/antigravity/index.mjs',
@@ -35,13 +35,18 @@ export const COMMON_RUNTIME_FILES = [
   'lib/providers/opencode/binary.mjs', 'lib/providers/opencode/caller.mjs',
   'lib/providers/opencode/client.mjs', 'lib/providers/opencode/index.mjs', 'lib/providers/opencode/service.mjs',
   'scripts/antigravity-host.mjs', 'scripts/diagnostics.mjs', 'scripts/install.mjs', 'scripts/manifests.mjs', 'scripts/mcp.mjs',
-  'skills/bridge/SKILL.md', 'ui/bridge.html',
+  'skills/use-bridge/SKILL.md', 'ui/bridge.html',
   'package.json', 'README.md', 'LICENSE', 'SECURITY.md', 'docs/PRIVACY.md', 'docs/PUBLISHING.md', 'docs/REFERENCE.md', 'docs/TERMS.md',
   'assets/bridge.svg', 'assets/bridge-dark.svg',
 ];
 export const NATIVE_RUNTIME_FILES = ['config/plugin-source.json', 'config/mcp-source.json', ...COMMON_RUNTIME_FILES];
 export const PORTABLE_RUNTIME_FILES = ['plugin.json', 'mcp.json', ...COMMON_RUNTIME_FILES];
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// Codex runs hook commands through different shells on Windows, so node reads the plugin folder itself.
+const codexHook = matcher => [{ ...(matcher ? { matcher } : {}), hooks: [{ type: 'command', timeout: 10,
+  command: `node -e "import(require('url').pathToFileURL(require('path').join(process.env.CLAUDE_PLUGIN_ROOT,'hooks','activity.mjs')))" codex` }] }];
+export const CODEX_HOOKS = { hooks: { SessionStart: codexHook(), UserPromptSubmit: codexHook(), PostToolUse: codexHook('^apply_patch$'),
+  SubagentStart: codexHook(), SubagentStop: codexHook(), Stop: codexHook() } };
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const stringArray = value => Array.isArray(value) && value.every(item => typeof item === 'string');
 const json = value => JSON.stringify(value, null, 2) + '\n';
@@ -189,9 +194,9 @@ function validatePublicationMetadata(manifest) {
       !object(codex) || Object.keys(codex).some(key => !['interface', 'hooks'].includes(key)) || !object(face)) {
     throw new Error('Unsupported metadata in extensions.com.openai.');
   }
-  // Both clients discover hooks/hooks.json. Declare empty Codex hooks so only Claude loads its mod.
-  if (!isDeepStrictEqual(codex.hooks, { hooks: {} })) {
-    throw new Error('extensions.com.openai.hooks must declare empty Codex hooks.');
+  // Both clients discover hooks/hooks.json. Declare Codex's own hooks so only Claude loads its mod.
+  if (!isDeepStrictEqual(codex.hooks, CODEX_HOOKS)) {
+    throw new Error('extensions.com.openai.hooks must declare exactly the bridge’s Codex status hooks.');
   }
   if (Object.keys(face).some(key => !INTERFACE_FIELDS.has(key))) throw new Error('Unsupported plugin.json interface field.');
   for (const field of INTERFACE_ASSET_FIELDS) {
@@ -356,6 +361,12 @@ export function antigravityPluginFiles(manifest, mcp, { stateDir, installRoot, e
             ],
           },
         ],
+      },
+      'gotcontext-bridge-activity': {
+        PreInvocation: [{ type: 'command', command: 'node ./hooks/activity.mjs --event=PreInvocation antigravity', timeout: 10 }],
+        PreToolUse: [{ matcher: 'write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content',
+          hooks: [{ type: 'command', command: 'node ./hooks/activity.mjs --event=PreToolUse antigravity', timeout: 10 }] }],
+        Stop: [{ type: 'command', command: 'node ./hooks/activity.mjs --event=Stop antigravity', timeout: 10 }],
       },
     },
   };

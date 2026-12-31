@@ -367,7 +367,7 @@ test('staged Claude and Codex configurations start the complete MCP catalog from
   assert.equal(codex.cwd, './');
   assert.ok(codex.args.every(value => !value.includes('${CLAUDE_PLUGIN_ROOT}')));
   assert.ok(claude.args.some(value => value.includes('${CLAUDE_PLUGIN_ROOT}')));
-  const expectedTools = ['bridge_doctor', 'bridge_panel', 'list_conversations', 'list_deliveries', 'panel_history', 'panel_retry_notice', 'panel_send', 'send'];
+  const expectedTools = ['bridge_doctor', 'bridge_panel', 'find_conversations', 'list_activity', 'list_conversations', 'list_deliveries', 'list_tasks', 'panel_history', 'panel_retry_notice', 'panel_send', 'send'];
   for (const [application, config] of [['Codex', codex], ['Claude', claude]]) {
     assert.equal(config.env.GOTCONTEXT_BRIDGE_STATE_DIR, prepared.stateDir);
     const env = { ...process.env, ...config.env, HOME: homeDir, USERPROFILE: homeDir, LOCALAPPDATA: path.join(homeDir, `${application} app cache`) };

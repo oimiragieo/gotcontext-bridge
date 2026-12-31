@@ -1,0 +1,87 @@
+// Who is who: one searchable directory over every app, and a check that a send goes to the
+// conversation its sender described. It plays the role of A2A's agent card and registry, but each
+// card is filled in from what the apps and their hooks report, never by the agent itself.
+import { listActivity } from './activity.mjs';
+import { failure } from './outcome.mjs';
+import { quoted } from './peer-framing.mjs';
+
+const FILLER = new Set(('the a an in on at of to for and or with about this that my our your its is who chat conversation session thread agent ' +
+  'window task work working folder project repo repository directory called named titled app claude codex antigravity agy opencode code').split(' '));
+// Hyphens and dots stay inside a word: "acme-api" must not match "acme-store-api-qa".
+const words = value => String(value ?? '').toLowerCase().split(/[^\p{L}\p{N}._-]+/u).map(word => word.replace(/^[._-]+|[._-]+$/g, '')).filter(Boolean);
+const meaningful = value => { const all = [...new Set(words(value))], kept = all.filter(word => !FILLER.has(word)); return kept.length ? kept : all; };
+
+/** Whether a window is known to have it open; undefined when the app does not say. */
+function openState({ app, status, cwd }) {
+  if (app === 'claude') return true;
+  if (app === 'codex') return status !== 'notLoaded';
+  if (app === 'antigravity' && cwd) return true; // only a host started in its window reports a folder
+  return undefined;
+}
+
+/** A listed conversation plus what the status board knows about it. */
+function card(conversation, activity) {
+  const seen = activity.get(`${conversation.app}:${conversation.id}`);
+  const open = openState(conversation);
+  return {
+    ...conversation, cwd: conversation.cwd || seen?.cwd || '', ...(open === undefined ? {} : { open }),
+    ...(seen ? { state: seen.state, last_active: seen.updated_at } : {}),
+    ...Object.fromEntries(['task', 'branch', 'skill'].filter(key => seen?.[key]).map(key => [key, seen[key]])),
+    ...(seen?.plan ? { plan: seen.plan.path } : {}),
+  };
+}
+const boardOf = stateDir => new Map(listActivity(stateDir, { limit: Infinity }).conversations.map(entry => [`${entry.app}:${entry.id}`, entry]));
+const cardWords = entry => new Set([entry.id, entry.title, entry.cwd, entry.task, entry.branch, entry.plan, entry.skill].flatMap(words));
+export const describe = entry => `${quoted(entry.title || 'untitled')}${entry.cwd ? ` in ${quoted(entry.cwd)}` : ''}${entry.task ? `, working on ${quoted(entry.task)}` : ''}`;
+
+/**
+ * Search every listed conversation. `lists` holds one { app, conversations } per app. Matching all the
+ * words beats matching some, then open beats closed, then recent beats old.
+ */
+export function findConversations(lists, stateDir, { query, limit = 10 }) {
+  const activity = boardOf(stateDir);
+  const wanted = query === undefined ? [] : meaningful(query);
+  const scored = lists.flatMap(({ conversations }) => conversations).map((conversation, order) => {
+    const entry = card(conversation, activity), has = cardWords(entry);
+    const matched = wanted.filter(word => has.has(word));
+    return { entry, order, matched };
+  }).filter(({ matched }) => !wanted.length || matched.length);
+  scored.sort((a, b) => b.matched.length - a.matched.length || Number(b.entry.open ?? false) - Number(a.entry.open ?? false) ||
+    (b.entry.last_active ?? 0) - (a.entry.last_active ?? 0) || a.order - b.order);
+  const [first, second] = scored;
+  const complete = Boolean(first) && first.matched.length === wanted.length;
+  const tied = Boolean(second) && second.matched.length === first.matched.length && Boolean(second.entry.open) === Boolean(first.entry.open); // unknown is not a difference
+  return {
+    match: !first ? 'none' : wanted.length && complete && !tied ? 'one' : 'several',
+    conversations: scored.slice(0, limit).map(({ entry, matched }) => ({ ...entry, ...(wanted.length ? { matched } : {}) })),
+  };
+}
+
+/**
+ * Check the described recipient before anything is recorded or written. Returns its card, or undefined
+ * when the app does not list it (an older conversation may still be reachable by its ID).
+ */
+export function checkRecipient(conversations, stateDir, { id, hint }) {
+  const activity = boardOf(stateDir);
+  const cards = conversations.map(conversation => card(conversation, activity));
+  const target = cards.find(entry => entry.id === id);
+  if (!target) return undefined;
+  const who = `${target.app} conversation ${quoted(id)} is ${describe(target)}.`;
+  if (hint === undefined) {
+    throw failure(`Nothing was sent. This would be the first message to it, so confirm the recipient: ${who} If that is who you mean, send again with target_hint naming its folder, title or task. If not, use find_conversations.`, 'recipient_unconfirmed');
+  }
+  const wanted = meaningful(hint), has = cardWords(target);
+  const missing = wanted.filter(word => !has.has(word));
+  if (missing.length || !wanted.length) {
+    throw failure(`Nothing was sent. target_hint ${quoted(hint)} does not describe this recipient${missing.length ? ` (no match for ${missing.map(quoted).join(', ')})` : ''}: ${who} Use find_conversations to get the right ID, or correct the hint.`, 'recipient_mismatch');
+  }
+  // Only a rival the sender could tell apart is worth stopping for; identical cards would be a dead end.
+  const rivals = cards.filter(entry => entry !== target && (entry.open || !target.open)).filter(entry => {
+    const theirs = cardWords(entry);
+    return wanted.every(word => theirs.has(word)) && [...words(target.title), ...words(target.cwd), ...words(target.task)].some(word => !FILLER.has(word) && !theirs.has(word));
+  });
+  if (rivals.length) {
+    throw failure(`Nothing was sent. target_hint ${quoted(hint)} also describes ${rivals.slice(0, 3).map(entry => `${quoted(entry.id)}, ${describe(entry)}`).join('; ')}. Your target_id is ${describe(target)}. Add a word only the right one has.`, 'recipient_mismatch');
+  }
+  return target;
+}

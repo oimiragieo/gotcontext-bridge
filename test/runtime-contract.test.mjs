@@ -173,7 +173,7 @@ test('ST05: the bounded disk-only reconciler frees capacity without a send or a 
 });
 
 test('CR01/CR02: inspection names both checks and UUID creation belongs to the first call', () => {
-  const skill = fs.readFileSync(new URL('../skills/bridge/SKILL.md', import.meta.url), 'utf8');
+  const skill = fs.readFileSync(new URL('../skills/use-bridge/SKILL.md', import.meta.url), 'utf8');
   assert.match(skill, /For `inspect`[^\n]*check the recipient and outgoing record/);
   const source = fs.readFileSync(new URL('../scripts/mcp.mjs', import.meta.url), 'utf8');
   assert.match(source, /UUID before the first send; reuse that ID for lookup or retry/);

@@ -37,7 +37,10 @@ export const BRIDGE_SERVER_NAMES = new Set([
 export const BRIDGE_TOOL_NAMES = new Set([
   'send',
   'list_deliveries',
+  'list_tasks',
+  'list_activity',
   'list_conversations',
+  'find_conversations',
   'bridge_doctor',
 ]);
 
@@ -47,7 +50,7 @@ const ALLOWED_TOOL_PREFIXES = [
   'gotcontext-bridge_',
 ].sort((left, right) => right.length - left.length);
 
-const SESSION_FALLBACK_DISALLOWED_TOOLS = new Set(['send', 'list_deliveries']);
+const SESSION_FALLBACK_DISALLOWED_TOOLS = new Set(['send', 'list_deliveries', 'list_tasks']);
 
 function retryChanged(until) {
   const remaining = until - performance.now();

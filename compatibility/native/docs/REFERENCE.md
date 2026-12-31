@@ -34,7 +34,7 @@ The bridge never moves a live delivery ledger automatically.
 - **Claude Code:** run `claude plugin uninstall gotcontext-bridge@gotcontext-bridge-local --scope user` (or `@gotcontext-bridge` for Git marketplace installs), remove the marketplace with `claude plugin marketplace remove gotcontext-bridge-local` (or `claude plugin marketplace remove keeveeg`), then reload or restart Claude.
 - **Codex:** run `codex plugin remove gotcontext-bridge@<marketplace>` (and `codex plugin marketplace remove keeveeg` for Git marketplace installs), then fully quit and reopen Codex.
 - **Google Antigravity:** stop Antigravity and any running `antigravity-host.mjs` daemon, remove the `gotcontext-bridge-host` entry under `sidecars` in `~/.gemini/config/config.json` if you enabled it for Antigravity App, then remove `~/.gemini/config/plugins/gotcontext-bridge` and `~/.gemini/config/sidecars/gotcontext-bridge-host`.
-- **OpenCode:** quit OpenCode (and run `opencode service stop` if the background service is running), remove the `gotcontext-bridge` entry under `mcp.servers` in `~/.config/opencode/opencode.json` (or `opencode.jsonc`, honoring `OPENCODE_CONFIG_DIR` / `XDG_CONFIG_HOME`), then remove `~/.config/opencode/gotcontext-bridge` and `~/.config/opencode/skills/bridge/SKILL.md`.
+- **OpenCode:** quit OpenCode (and run `opencode service stop` if the background service is running), remove the `gotcontext-bridge` entry under `mcp.servers` in `~/.config/opencode/opencode.json` (or `opencode.jsonc`, honoring `OPENCODE_CONFIG_DIR` / `XDG_CONFIG_HOME`), then remove `~/.config/opencode/gotcontext-bridge` and `~/.config/opencode/skills/use-bridge/SKILL.md`.
 - **Optional cleanup:** remove `~/plugins/gotcontext-bridge`, the `gotcontext-bridge` entry in `~/.agents/plugins/marketplace.json`, the Claude `send` allow rule, and local state/backups (see [PRIVACY.md](PRIVACY.md)).
 
 ## Per-client setup and transport details
@@ -45,7 +45,7 @@ The bridge never moves a live delivery ledger automatically.
 - `--claude`: installs for Claude Code and adds `mcp__plugin_gotcontext-bridge_gotcontext-bridge__send` to user `permissions.allow` (existing `deny`/`ask` rules keep precedence).
 - `--codex`: installs for Codex (stops if the plugin is disabled in Codex or its cache differs from verified stages).
 - `--antigravity`: stages `~/.gemini/config/plugins/gotcontext-bridge/` and `~/.gemini/config/sidecars/gotcontext-bridge-host/sidecar.json` without reading or modifying `~/.gemini/config/config.json` or `user_config.json`. On Windows, if a running Antigravity process locks the plugin directory against atomic rename, falls back to a transactional in-place live upgrade (snapshotting a verified sibling backup first, updating manifests and `.bridge-installed` last, preserving private ACLs, and rolling back in place on failure).
-- `--opencode`: stages a standalone runtime copy in `<opencodeConfigDir>/gotcontext-bridge/`, installs `<opencodeConfigDir>/skills/bridge/SKILL.md`, and safely writes `mcp.servers["gotcontext-bridge"]` in `<opencodeConfigDir>/opencode.json` (preserving all existing v1 flat `mcp.<other>` and v2 `mcp.servers.<other>` entries, migrating any legacy flat `mcp["gotcontext-bridge"]` key, and leaving commented `opencode.jsonc` files untouched with a copy-paste snippet). Never modifies OpenCode permissions/policies or writes passwords to config. On Windows, falls back to the same transactional in-place live upgrade when a running OpenCode process locks the runtime directory.
+- `--opencode`: stages a standalone runtime copy in `<opencodeConfigDir>/gotcontext-bridge/`, installs `<opencodeConfigDir>/skills/use-bridge/SKILL.md`, and safely writes `mcp.servers["gotcontext-bridge"]` in `<opencodeConfigDir>/opencode.json` (preserving all existing v1 flat `mcp.<other>` and v2 `mcp.servers.<other>` entries, migrating any legacy flat `mcp["gotcontext-bridge"]` key, and leaving commented `opencode.jsonc` files untouched with a copy-paste snippet). Never modifies OpenCode permissions/policies or writes passwords to config. On Windows, falls back to the same transactional in-place live upgrade when a running OpenCode process locks the runtime directory.
 - Combine any subset of `--claude`, `--codex`, `--antigravity`, and `--opencode` for custom installs (for example: `--claude --opencode`, `--antigravity --opencode`, `--claude --antigravity`, or `--claude --codex`).
 - `--prepare-only`: stages files and local catalogs without invoking Claude or Codex CLIs or changing Claude permissions.
 
@@ -61,6 +61,25 @@ Claude loads its local-path stage in place (`~/plugins/gotcontext-bridge`); the 
 - **Caller identity & subagents:** Antigravity callers are identified per call via native MCP `_meta` (`antigravity.google/conversation_id`, `antigravity.google/tool_call_id`, `antigravity.google/parent_conversation_id`, `antigravity.google/root_conversation_id`, and `x-antigravity-turn-metadata`), lock-free `hooks/antigravity-caller.mjs` correlation, or `ANTIGRAVITY_CONVERSATION_ID`. Only main Antigravity conversations may use bridge tools; subagents are refused (`access_denied`, matching Claude Code and OpenCode).
 - **Delivery & CLI fallback:** sends verify the target via `GetConversation` before delivering directly over loopback Connect HTTP+JSON `POST /exa.language_server_pb.LanguageServerService/SendAgentMessage`. Fallback to `agy` / `agentapi` CLI (`shell: false`) occurs only on guaranteed pre-delivery `unimplemented` or HTTP `404`/`405`/`501` responses. CLI lookup checks `GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN` (explicit override; must be a local drive path on Windows or absolute path on macOS), then `ANTIGRAVITY_AGENTAPI_EXE`, `~/.gemini/{antigravity,antigravity-ide,antigravity-cli}/bin/agentapi(.bat)`, `~/.gemini/bin/agy(.exe)`, Windows `%LOCALAPPDATA%\agy\bin\agy.exe`, and `PATH`.
 - **Message limits:** wrapped text must contain no NUL bytes or lone UTF-16 surrogates on any platform; on Windows it must also fit within **16,000 UTF-16 units** (and 32,000 units after Windows command-line quoting).
+
+#### Start the host with `agy`
+
+`agy` gives its connection details only to commands run inside a chat, so a plugin cannot make a window reachable by itself. This PowerShell profile function starts the host as the first prompt of each interactive window. Scripted runs (`-p`, subcommands, redirected input or output) pass through unchanged. Each launch uses one short model turn.
+
+```powershell
+function agy {
+    $exe = "$env:LOCALAPPDATA\agy\bin\agy.exe"
+    $plain = '^(-p|--?print|--?prompt|-i|--?prompt-interactive|-h|--?help|--?version|--?hub|--?remote-agent|--?sandbox)(=|$)'
+    $scripted = [Console]::IsInputRedirected -or [Console]::IsOutputRedirected -or
+        ($args.Count -and "$($args[0])" -notlike '-*') -or ($args -match $plain)
+    if ($scripted) { & $exe @args; return }
+    & $exe @args -i ('Start the bridge: run this exact command once as a background task outside the sandbox, ' +
+        'leave it running, then reply only: bridge on. If this chat has earlier work, do not continue it. ' +
+        "node $($HOME -replace '\\', '/')/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs")
+}
+```
+
+Open a new terminal, or run `. $PROFILE`, to load it. Do not use `agy server start` for this: it resumes old conversations, which then call the model and run tools.
 
 ### OpenCode setup
 
@@ -156,7 +175,9 @@ If inbound policy (`crossSessionInbound`) switches to `hold` or `refuse`, or the
 | `id_conflict` | The ID names different content or origin. | Inspect the original before assigning an ID to a different message. |
 | `invalid_argument` | The supplied request cannot be applied as specified. | Correct the indicated input. |
 | `queued_message_too_long` | The wrapped text exceeds the native queue or CLI argument limit. | Shorten it; use a new ID for changed text if the original ID has a record. |
-| `wrong_tool` | This caller cannot use that tool or cannot send to its own application. | Use a valid cross-app target or the tool for the indicated client. |
+| `recipient_unconfirmed` | A first message has no `target_hint`, or a `target_hint` without `target_id` does not settle on one open conversation. The error describes the candidates. | Send again with the right `app` and `target_id`, plus `target_hint`. |
+| `recipient_mismatch` | `target_hint` does not fit the conversation behind `target_id`, or also fits another open one. | Get the right ID from `find_conversations`, or add a word only the right one has. |
+| `wrong_tool` | This caller cannot use that tool, or addressed its own conversation. | Choose another conversation, or the tool for the indicated client. |
 | `caller_unverified` | The sender's identity could not be verified. | Retry from the intended conversation. |
 | `caller_invalid` | The calling process is not a usable registered client. | Reload the bridge in the intended client. |
 | `caller_changed` | The calling conversation changed after admission. | Repeat from the intended conversation. |
@@ -200,3 +221,31 @@ The bridge writes privacy-preserving operational diagnostics under `<stateDir>/d
   ```
   Supports `--tail <N>`, `--errors`, `--trace <16hex>`, `--app <app>`, `--op <op>`, `--since <duration>`, `--json`, and `--state-dir <path>`.
 - **`bridge_doctor` integration:** when recent non-doctor warnings, errors, or slow spans exist in an existing state directory, `bridge_doctor` includes an optional redacted `recent_diagnostics` array (stripped of PIDs and correlation refs, zero paths/secrets, omitted when empty).
+
+## Finding a recipient
+
+`find_conversations` searches titles, folders and the status board. A hyphenated name is one word, so `store` does not match `store-api`, and `store-api` does not match `store-api-v2`. Results that match every word come first, then open conversations, then recently active ones. `match` is `one` when a single result is best, `several` when they tie, and `none`. Apps that could not be read are named in `unavailable`.
+
+`send` can do this search itself: without `target_id` it uses `target_hint`, and delivers only when exactly one open conversation matches every word. Some hosts expose only `send` to a conversation, and this keeps it usable there.
+
+`target_hint` is checked the same way: every meaningful word must describe the conversation behind `target_id`. It is needed only for a first message, not for a reply with `in_reply_to` or for a conversation you have already exchanged messages with. A conversation that its app does not list is not checked.
+
+## Tasks
+
+The names follow the A2A protocol. A request is any message; its `message_id` is the task ID.
+
+| State | Meaning |
+| --- | --- |
+| `submitted` | Sent; no answer yet. |
+| `answered` | The recipient replied without stating a state. |
+| `working`, `input_required` | The recipient is on it, or needs something from the requester. |
+| `completed`, `failed`, `rejected` | Final, stated by the recipient. |
+| `canceled` | Final, stated by the requester. |
+
+A state is the sender's claim, not proof. A finished task cannot be reopened: start a new one, and reuse `context_id` to keep a job together. Links are checked against both conversations' records, so they are unavailable over SSH.
+
+## Status board
+
+App hooks write one small record per conversation under `activity/` in the state directory; `list_activity` and `find_conversations` read it. Claude Code reports everything below. Codex reports requests, patches and subagents once you trust its hooks. Antigravity reports its folder, state and file writes, but not requests or subagents. OpenCode has no hooks and does not appear.
+
+A record holds the first 160 characters of the user's latest request with recognizable credentials removed, the folder, model, skill name, plan path and hash, the last 20 changed file paths, and the last 10 subagents. It never holds file contents or replies. Records leave the board after 24 hours and are deleted after 7 days, or when Claude Code closes the conversation. Set `GOTCONTEXT_BRIDGE_ACTIVITY=off` in the apps' environment to record nothing.

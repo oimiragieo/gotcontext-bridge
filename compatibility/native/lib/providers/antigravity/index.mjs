@@ -259,7 +259,7 @@ export function validateSend(args) {
   return { to: { kind: 'antigravity', id: targetConversationId }, draftExtra: {} };
 }
 
-export async function deliver({ route, messageId, message, who, context, config, signal, senderProvider, commit = fn => fn() }) {
+export async function deliver({ route, messageId, message, note, who, context, config, signal, senderProvider, commit = fn => fn() }) {
   const isManual = context?.manual === true;
   const remote = !isManual && config.platform === 'darwin' && who.kind === 'codex';
   const replyHint = !isManual
@@ -275,6 +275,7 @@ export async function deliver({ route, messageId, message, who, context, config,
     remote,
     replyHint,
     manual: isManual,
+    note,
   });
   // Refuse overlong or NUL-containing bodies before recordMessage reserves the ID.
   validateAntigravityMessageArgs(antigravityText, { platform: config.platform });

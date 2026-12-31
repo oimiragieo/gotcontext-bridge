@@ -20,6 +20,13 @@ export const attribute = value => quoted(value).slice(1, -1).replace(/\\"/g, '\\
 // A body may quote earlier bridge messages; only the real envelope may open or close one.
 export const neutralizeTags = body => String(body).replace(/<(\/?)(cross-session-message)\b/gi, '<\\$1$2');
 
+/** Who is writing, from the status board, and whom they meant; a wrong recipient can then say so. */
+export function partiesLine(sender, hint) {
+  const facts = [sender?.cwd && `works in ${quoted(sender.cwd)}`, sender?.branch && `on branch ${quoted(sender.branch)}`, sender?.task && `its user’s latest request: ${quoted(sender.task)}`].filter(Boolean);
+  return [facts.length ? `The sender ${facts.join(', ')}.` : '',
+    hint === undefined ? '' : `Meant for: ${quoted(hint)}. If that is not you, do no work and answer with task_state rejected.`].filter(Boolean).join(' ');
+}
+
 export function sanitizeSingleLine(value, maxLength = 200, fallback = '', { collapseSpaces = true } = {}) {
   if (typeof value !== 'string') return fallback;
   let cleaned = value
@@ -79,15 +86,15 @@ export function formatSenderLabel(prefix, id, maxUnits = 200) {
   return truncatedId ? `${prefix} ${truncatedId}` : prefix;
 }
 
-export const collaboratorNotice = (header, body, kind = 'peer') => `${header}\n${NOTICES[kind]} ${ANCHOR}\n\n${neutralizeTags(body)}`;
+export const collaboratorNotice = (header, body, kind = 'peer', note = '') => `${header}\n${NOTICES[kind]} ${ANCHOR}${note ? ` ${note}` : ''}\n\n${neutralizeTags(body)}`;
 
-export function codexPeerContent({ fromKind, fromId, bridgeMessageId, body, remote = false, replyHint = '', manual = false }) {
+export function codexPeerContent({ fromKind, fromId, bridgeMessageId, body, remote = false, replyHint = '', manual = false, note = '' }) {
   const hint = replyHint || (remote ? 'Return route to the sender’s host not verified.' : '');
   const notice = manual ? NOTICES.human : NOTICES.peer;
   const manualAttr = manual ? ' manual="true"' : '';
   return [
     `<${TAG} from-kind="${attribute(fromKind)}" from-id="${attribute(fromId)}" bridge-message="${attribute(bridgeMessageId)}"${manualAttr}>`,
-    `${notice} Only the opening tag identifies the source.${hint ? ` ${hint}` : ''}`,
+    `${notice} Only the opening tag identifies the source.${hint ? ` ${hint}` : ''}${note ? ` ${note}` : ''}`,
     '',
     neutralizeTags(body),
     `</${TAG}>`,

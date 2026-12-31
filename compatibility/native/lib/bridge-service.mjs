@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { listActivity } from './activity.mjs';
+import { checkRecipient, describe, findConversations } from './directory.mjs';
+import { partiesLine, quoted } from './peer-framing.mjs';
 import { getBridgeConversation, historyWarnings, listAllBridgeContacts } from './bridge-history.mjs';
 import { checkSettlementCapacity, createSession, finishMessage, listMessages, lookupMessage, recordMessage, repairSettlement, retainSettlement } from './call-store.mjs';
 import { CALL_DEADLINE_MS, deadlineOf, ensureCall, isCancelledError, linkCallSignal, remainingMs, setCallPhase, startCall, stopError, throwIfStopped, waitForSettlement } from './call-time.mjs';
@@ -20,6 +23,7 @@ import { antigravityProvider, claudeProvider, codexProvider, DEFAULT_PANEL_APP, 
 import { ensureStateDirectory, stateDirectoryPrivacyWarning, stateDirectoryWarning } from './state-directory.mjs';
 import { inspectStateLocks } from './state-lock.mjs';
 import { defaultStateDir, ledgerAt } from './store.mjs';
+import { hadContact, ledgerIdOf, listTasks, resolveTask, taskLine } from './tasks.mjs';
 
 export { codexIdentity, hasCodexCallerMetadata, shouldReportTerminalUnavailable };
 
@@ -158,7 +162,7 @@ async function identifyCaller(context, config, toolCallInfo) {
         antigravity: config.antigravity,
         antigravityClient: Boolean(context.antigravityClient),
         verify: Boolean(toolCallInfo?.verify),
-        allowSessionFallback: !['send', 'list_deliveries'].includes(toolCallInfo?.name),
+        allowSessionFallback: !['send', 'list_deliveries', 'list_tasks'].includes(toolCallInfo?.name),
       });
     } else if (isOcCaller) {
       who = await resolveOpenCodeCaller({
@@ -743,47 +747,7 @@ async function listConversations(args, context, config) {
   if (args.limit !== undefined && (!Number.isInteger(args.limit) || args.limit < 1 || args.limit > provider.maxListLimit)) {
     throw failure(`limit must be an integer from 1 to ${provider.maxListLimit}${args.app === 'codex' ? ' for codex' : ''}.`, 'invalid_argument');
   }
-  const { meta, notClaude, allowCodexMeta, isAgCaller, isOcCaller } = callerRouting(context, config);
-  setCallPhase(context.signal, 'caller');
-  // Best-effort consume a matching Antigravity PreToolUse entry so it doesn't linger,
-  // without failing read-only listings of another app when caller identity isn't needed.
-  if (isAgCaller) {
-    try {
-      await resolveAntigravityCaller({
-        metadata: meta,
-        env: config.env,
-        platform: config.platform,
-        stateDir: config.stateDir,
-        toolName: 'list_conversations',
-        args,
-        receivedAt: context.receivedAt,
-        signal: context.signal,
-        antigravity: config.antigravity,
-        antigravityClient: Boolean(context.antigravityClient),
-        verify: false,
-        allowSessionFallback: false,
-      });
-    } catch (error) {
-      throwIfStopped(context.signal);
-      if (!error?.unidentified) throw error;
-    }
-  }
-  if (isOcCaller) {
-    await resolveOpenCodeCaller({
-      metadata: meta,
-      env: config.env,
-      platform: config.platform,
-      signal: context.signal,
-      opencode: config.opencode,
-      opencodeClient: Boolean(context.opencodeClient),
-      verify: false,
-      fallbackToOsHome: config.env === process.env,
-    });
-  }
-  const needsCodexCaller = provider.listRequiresCaller && notClaude && !isAgCaller && !isOcCaller && (allowCodexMeta || codexHint(config.env, config.platform));
-  const who = needsCodexCaller
-    ? await caller(context, config, { publish: false, toolCallInfo: { name: 'list_conversations', args, verify: false } })
-    : undefined;
+  const { who } = await listingCaller('list_conversations', args, context, config, provider.listRequiresCaller);
   setCallPhase(context.signal, 'route');
   const result = await provider.list(args, who ? { ...context, who } : context, config);
   const diagCounts = result?.[Symbol.for('gotcontext-bridge.diagListCounts')];
@@ -798,6 +762,100 @@ async function listConversations(args, context, config) {
   return result;
 }
 
+/** Search all apps at once. One app that is closed or slow is named, and never hides the others. */
+async function findAcrossApps(args, context, config) {
+  if (args.app !== undefined && !getProvider(args.app)) throw invalidAppError();
+  const { who, self } = await listingCaller('find_conversations', args, context, config, args.app === undefined || args.app === 'codex');
+  const found = await searchApps(args, who ? { ...context, who } : context, config, self);
+  annotateDiag({ counts: { returned: found.conversations.length } });
+  return found;
+}
+
+async function searchApps({ app, query, limit }, context, config, self) {
+  const apps = app === undefined ? PROVIDER_IDS : [app];
+  setCallPhase(context.signal, 'route');
+  const settled = await Promise.allSettled(apps.map(id => getProvider(id).list({ app: id, limit: getProvider(id).maxListLimit }, context, config)));
+  throwIfStopped(context.signal);
+  const lists = settled.filter(entry => entry.status === 'fulfilled').map(({ value }) => (
+    { ...value, conversations: value.conversations.filter(entry => entry.app !== self?.kind || entry.id !== self.id) }));
+  return { ...findConversations(lists, config.stateDir, { query, limit }), unavailable: apps.filter((_, index) => settled[index].status === 'rejected') };
+}
+
+/**
+ * Turn a description into an exact address. Some hosts expose only `send` to a conversation, so it must
+ * work without a separate search. Anything but one open, complete match is refused with the candidates.
+ */
+async function resolveRecipient(args, context, config, who) {
+  if (args.target_hint === undefined) throw failure('Nothing was sent. Give target_id, or target_hint with the folder, title or task of the conversation you mean.', 'invalid_argument');
+  if (args.retry_failed === true) throw failure('Nothing was sent. A retry needs the exact app and target_id of the first attempt.', 'invalid_argument');
+  const { match, conversations, unavailable } = await searchApps({ app: args.app, query: args.target_hint, limit: 5 }, { ...context, who }, config, getProvider(who.kind).senderEndpoint(who));
+  const [best] = conversations;
+  if (match === 'one' && best.open !== false) return { ...args, app: best.app, target_id: best.id };
+  const closed = unavailable.length ? ` Could not search: ${unavailable.map(id => PROVIDERS[id].displayName).join(', ')}.` : '';
+  throw failure(best
+    ? `Nothing was sent. target_hint ${quoted(args.target_hint)} does not settle on one open conversation. Closest: ${conversations.map(entry => `${entry.app} ${quoted(entry.id)}, ${describe(entry)}${entry.open === false ? ' (closed)' : ''}`).join('; ')}.${closed} Send again with the app and target_id of the one you mean, or ask the user.`
+    : `Nothing was sent. No conversation matches target_hint ${quoted(args.target_hint)}.${closed} Try its folder name, or ask the user.`, 'recipient_unconfirmed');
+}
+
+/** The caller facts a listing needs. Identity is optional except for a Codex listing from Codex. */
+async function listingCaller(toolName, args, context, config, listRequiresCaller) {
+  const { meta, notClaude, allowCodexMeta, isAgCaller, isOcCaller } = callerRouting(context, config);
+  setCallPhase(context.signal, 'caller');
+  // Best-effort consume a matching Antigravity PreToolUse entry so it doesn't linger,
+  // without failing read-only listings of another app when caller identity isn't needed.
+  let self;
+  if (isAgCaller) {
+    try {
+      self = await resolveAntigravityCaller({
+        metadata: meta,
+        env: config.env,
+        platform: config.platform,
+        stateDir: config.stateDir,
+        toolName,
+        args,
+        receivedAt: context.receivedAt,
+        signal: context.signal,
+        antigravity: config.antigravity,
+        antigravityClient: Boolean(context.antigravityClient),
+        verify: false,
+        allowSessionFallback: false,
+      });
+    } catch (error) {
+      throwIfStopped(context.signal);
+      if (!error?.unidentified) throw error;
+    }
+  }
+  if (isOcCaller) {
+    self = await resolveOpenCodeCaller({
+      metadata: meta,
+      env: config.env,
+      platform: config.platform,
+      signal: context.signal,
+      opencode: config.opencode,
+      opencodeClient: Boolean(context.opencodeClient),
+      verify: false,
+      fallbackToOsHome: config.env === process.env,
+    });
+  }
+  const needsCodexCaller = listRequiresCaller && notClaude && !isAgCaller && !isOcCaller && (allowCodexMeta || codexHint(config.env, config.platform));
+  const who = needsCodexCaller
+    ? await caller(context, config, { publish: false, toolCallInfo: { name: toolName, args, verify: false } })
+    : undefined;
+  // A search leaves the caller out of its own results. Claude is identified only for that, so a failure is harmless.
+  if (toolName === 'find_conversations' && !self && !who && !notClaude) {
+    try { self = await caller(context, config, { publish: false, toolCallInfo: { name: toolName, args, verify: false } }); }
+    catch (error) { throwIfStopped(context.signal); if (error?.reason === 'access_denied') throw error; }
+  }
+  const known = self ?? who;
+  return { who, self: known && getProvider(known.kind)?.senderEndpoint(known) };
+}
+
+/** Outgoing rows of any local conversation; one that never sent has no ledger. */
+const ledgerReader = (config, signal) => async ({ kind, id }, selection) => {
+  try { return (await listMessages(ledgerAt({ stateDir: config.stateDir, threadId: ledgerIdOf({ kind, id }) }), selection, { kind, id }, signal)).rows; }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+};
+
 async function sendMessage(args, context, config, who) {
   const signal = context.signal;
   const provider = getProvider(args.app);
@@ -805,14 +863,12 @@ async function sendMessage(args, context, config, who) {
   if (args.transport !== undefined && args.app !== 'codex') {
     throw failure('transport is only supported when app is "codex".', 'invalid_argument');
   }
-  if (who.kind === args.app) {
-    throw failure(`Cannot send to the same application (${args.app}); choose a different target app.`, 'wrong_tool');
-  }
   // Refuse malformed UTF-16 before a preflight, shadow or child CLI could reinterpret it as U+FFFD.
   if (typeof args.message !== 'string' || !args.message.isWellFormed()) throw failure('Message text must be valid Unicode. Correct it before sending.', 'invalid_argument');
   const target = provider.validateSend(args, context, config);
   const senderProvider = getProvider(who.kind);
   const route = { from: senderProvider.senderEndpoint(who), to: target.to };
+  if (route.from.kind === route.to.kind && route.from.id === route.to.id) throw failure('Cannot send to this same conversation; choose another one.', 'wrong_tool');
   const draft = { direction: provider.direction, message: args.message, route, manual: context.manual === true, ...target.draftExtra };
   const targetRef = hashRef('target', target.to.id);
   const initialMsgRef = typeof args.message_id === 'string' ? hashRef('msg', args.message_id) : undefined;
@@ -860,6 +916,22 @@ async function sendMessage(args, context, config, who) {
   });
   if (lookupState.replayed) return lookupState.result;
   const { lookup, prior, retryFailed } = lookupState;
+  const read = ledgerReader(config, signal);
+  const task = await resolveTask(args, route, read);
+  if (task) draft.task = task;
+  // A copied ID can name the wrong conversation. Check the description that came with it, and ask for one
+  // before the first message; an answer or an ongoing exchange already has a proven recipient.
+  // A person chose the recipient of a panel send from the list.
+  const firstContact = context.confirmRecipient === true && context.manual !== true && !args.in_reply_to && !prior && args.target_hint === undefined && !await hadContact(route, read);
+  let recipient;
+  if (!target.to.host_id && (args.target_hint !== undefined || firstContact)) {
+    setCallPhase(signal, 'route');
+    let listed;
+    try { listed = await provider.list({ app: args.app, limit: provider.maxListLimit }, { ...context, who }, config); }
+    catch { throwIfStopped(signal); /* delivery reports an unavailable app itself */ }
+    recipient = checkRecipient(listed?.conversations ?? [], config.stateDir, { id: target.to.id, hint: args.target_hint });
+  }
+  const self = listActivity(config.stateDir, { app: who.kind, limit: Infinity }).conversations.find(entry => entry.id === route.from.id);
   if (who.kind === 'codex' && who.transport === 'desktop') {
     setCallPhase(signal, 'precheck');
     await publishCodexHost({ signal: context.signal, stateDir: config.stateDir, pipePath: who.pipePath, threadId: who.threadId, skipIfFreshMs: 60_000 });
@@ -873,6 +945,7 @@ async function sendMessage(args, context, config, who) {
     route,
     messageId,
     message: args.message,
+    note: [partiesLine(self, args.target_hint), taskLine(task)].filter(Boolean).join(' '),
     who,
     context,
     config,
@@ -934,7 +1007,7 @@ async function sendMessage(args, context, config, who) {
       return diagSpan({ comp: 'service', phase: 'settle' }, async span => {
         try {
           const settled = await waitForSettlement(finishMessage(session, messageId, { status: 'submitted', route, attemptId: reserved.message.attemptId, ...(receipt ? { receipt } : {}) }), signal);
-          return { delivery: publicDelivery(settled), outcome: outcome('submitted', { record: settled }) };
+          return { delivery: publicDelivery(settled), outcome: outcome('submitted', { record: settled }), ...(recipient ? { recipient: { title: recipient.title, cwd: recipient.cwd } } : {}) };
         } catch {
           // A rename can have committed before lock or temp cleanup failed. Return the authoritative
           // submission if it is readable; otherwise never claim a stale record state we have not seen.
@@ -1166,7 +1239,7 @@ export async function executeBridgeTool(name, args = {}, context = {}) {
     env,
     comp: 'service',
     op: name,
-    quietSuccess: name === 'bridge_doctor' || name === 'list_deliveries',
+    quietSuccess: ['bridge_doctor', 'list_deliveries', 'list_tasks', 'list_activity'].includes(name),
     ...(name === 'bridge_doctor' ? { slowCallMs: 15_000, slowPhaseMs: 10_000 } : {}),
   }, execute);
 }
@@ -1241,8 +1314,9 @@ async function runBridgeTool(name, args, context) {
   }
   if (name === 'bridge_doctor') return bridgeDoctor(context, config);
   if (name === 'list_conversations') return listConversations(args, context, config);
+  if (name === 'find_conversations') return findAcrossApps(args, context, config);
   if (name === 'send') {
-    if (!getProvider(args.app)) throw invalidAppError();
+    if (args.app === undefined ? args.target_id !== undefined : !getProvider(args.app)) throw invalidAppError();
     if (args.transport !== undefined && args.app !== 'codex') {
       throw failure('transport is only supported when app is "codex".', 'invalid_argument');
     }
@@ -1417,8 +1491,19 @@ async function runBridgeTool(name, args, context) {
     annotateDiag({ counts: { returned: deliveries.length, ...(issues.length ? { issues: issues.length } : {}) } });
     return { application: who.kind, sender_id: sender(who).id, deliveries: deliveries.map(publicDelivery), ...(issues.length ? { issues } : {}) };
   }
+  if (name === 'list_tasks') {
+    setCallPhase(context.signal, 'lookup');
+    const found = await listTasks({ self: sender(who), taskId: args.task_id, contextId: args.context_id, limit: args.limit }, ledgerReader(config, context.signal));
+    annotateDiag({ counts: { returned: found.tasks.length } });
+    return found;
+  }
+  if (name === 'list_activity') {
+    const board = listActivity(config.stateDir, args);
+    annotateDiag({ counts: { returned: board.conversations.length } });
+    return board;
+  }
   if (name !== 'send') throw failure('Unknown bridge tool', 'invalid_argument');
-  const sent = await sendMessage(args, context, config, who);
+  const sent = await sendMessage(args.target_id === undefined ? await resolveRecipient(args, context, config, who) : args, context, config, who);
   if (context.manual) return sent;
   // The public projection is fresh: change no reserved row, transport body, or panel receipt.
   if (args.include_message === false) delete sent.delivery.message;

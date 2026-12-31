@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { listActivity, OVERLAP_MS, readHook, recordActivity, VISIBLE_MS } from '../lib/activity.mjs';
+import { cleanBaseEnv } from './fixture-env.mjs';
+
+const hookPath = fileURLToPath(new URL('../hooks/activity.mjs', import.meta.url));
+
+function board(t) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-activity-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const stateDir = path.join(root, 'state'), cwd = path.join(root, 'repo');
+  fs.mkdirSync(path.join(cwd, '.git'), { recursive: true });
+  fs.writeFileSync(path.join(cwd, '.git', 'HEAD'), 'ref: refs/heads/feature/x\n');
+  const say = (app, payload, now) => recordActivity(stateDir, readHook(app, { session_id: 's1', cwd, ...payload }), now);
+  const list = options => listActivity(stateDir, options);
+  return { root, stateDir, cwd, say, list, one: now => list({ now }).conversations[0] };
+}
+
+test('a Claude conversation shows its request, state, branch, plan, skill, files and subagents', t => {
+  const { cwd, say, one } = board(t);
+  const plan = path.join(cwd, 'docs', 'superpowers', 'plans', 'checkout.md');
+  fs.mkdirSync(path.dirname(plan), { recursive: true });
+  fs.writeFileSync(plan, '# plan');
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'Fix the\nlogin bug' });
+  say('claude', { hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: plan } });
+  say('claude', { hook_event_name: 'PostToolUse', tool_name: 'Skill', tool_input: { skill: 'unlazy' } });
+  say('claude', { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: path.join(cwd, 'a.js') } });
+  say('claude', { hook_event_name: 'SubagentStart', agent_id: 'sub1', agent_type: 'Explore' });
+  say('claude', { hook_event_name: 'PostToolUse', tool_name: 'Agent', tool_input: { description: 'Find callers' }, tool_response: { agentId: 'sub1' } });
+  let seen = one();
+  assert.equal(seen.task, 'Fix the login bug');
+  assert.deepEqual([seen.state, seen.branch, seen.worktree, seen.skill], ['working', 'feature/x', cwd, 'unlazy']);
+  assert.equal(seen.plan.path, plan); assert.match(seen.plan.version, /^[a-f0-9]{12}$/);
+  assert.deepEqual(seen.files.map(file => path.basename(file.path)), ['a.js'], 'reading a plan is not changing it');
+  assert.deepEqual(seen.subagents.map(({ type, task, state }) => [type, task, state]), [['Explore', 'Find callers', 'working']]);
+  say('claude', { hook_event_name: 'SubagentStop', agent_id: 'sub1' });
+  say('claude', { hook_event_name: 'Stop' });
+  seen = one();
+  assert.deepEqual([seen.state, seen.subagents[0].state], ['idle', 'done']);
+  say('claude', { hook_event_name: 'SessionEnd' });
+  assert.equal(one(), undefined);
+});
+
+test('a subagent’s own prompt and stop do not change its parent', t => {
+  const { say, one } = board(t);
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'parent work' });
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'child work', agent_id: 'sub1' });
+  say('claude', { hook_event_name: 'Stop', agent_id: 'sub1' });
+  assert.deepEqual([one().task, one().state], ['parent work', 'working']);
+});
+
+test('a Codex patch and an Antigravity write report the files they name', t => {
+  const { cwd, say, list } = board(t);
+  say('codex', { hook_event_name: 'PostToolUse', tool_name: 'apply_patch',
+    tool_input: { command: '*** Begin Patch\n*** Update File: src/a.js\n@@\n*** Add File: src/b.js\n+x\n*** End Patch' } });
+  recordActivity(path.join(path.dirname(cwd), 'state'), { ...readHook('antigravity',
+    { conversationId: 'g1', workspacePaths: [cwd], toolCall: { name: 'write_file', args: { file_path: path.join(cwd, 'src', 'a.js') } } }), event: 'PreToolUse' });
+  const { conversations, overlaps } = list();
+  assert.deepEqual(conversations.find(entry => entry.app === 'codex').files.map(file => file.path), [path.join(cwd, 'src', 'a.js'), path.join(cwd, 'src', 'b.js')]);
+  assert.deepEqual(overlaps.map(({ path: file, conversations: who }) => [path.basename(file), who.map(entry => entry.app).sort()]), [['a.js', ['antigravity', 'codex']]]);
+});
+
+test('overlaps expire, stale work reads as unknown, and old conversations leave the board', t => {
+  const { cwd, say, list } = board(t);
+  const now = Date.now(), edit = { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: path.join(cwd, 'a.js') } };
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'x' }, now);
+  say('claude', edit, now);
+  say('codex', { ...edit, session_id: 's2' }, now);
+  assert.equal(list({ now }).overlaps.length, 1);
+  assert.equal(list({ now, app: 'codex' }).conversations.length, 1);
+  assert.equal(list({ now: now + OVERLAP_MS + 1 }).overlaps.length, 0);
+  assert.equal(list({ now: now + 3 * 3600_000 }).conversations.find(entry => entry.app === 'claude').state, 'unknown');
+  assert.equal(list({ now: now + VISIBLE_MS + 1 }).conversations.length, 0);
+});
+
+test('requests are cut to one line without credentials, and injected text is not a request', t => {
+  const { stateDir, say, one } = board(t);
+  const secrets = ['sk-ant-api03-abcdefghijklmnop', 'ghp_abcdefghijklmnopqrstuvwxyz0123456789', 'hunter2hunter2', 'eyJhbGciOi.eyJzdWIiOi.c2lnbmF0dXJl'];
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: `use ${secrets[0]} and ${secrets[1]} password: ${secrets[2]} ${secrets[3]}` });
+  assert.match(one().task, /^use \[redacted\] and \[redacted\] password: \[redacted\] \[redacted\]$/);
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: '<task-notification>done</task-notification>' });
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: '[From Codex conversation "x"] hi' });
+  assert.match(one().task, /^use /);
+  say('claude', { hook_event_name: 'PostToolUse', tool_name: 'Write', tool_input: { file_path: 'n.txt', content: 'BODY-TEXT' } });
+  const stored = fs.readdirSync(path.join(stateDir, 'activity'), { recursive: true }).filter(name => name.endsWith('state.json'))
+    .map(name => fs.readFileSync(path.join(stateDir, 'activity', name), 'utf8')).join('');
+  for (const text of [...secrets, 'BODY-TEXT']) assert.doesNotMatch(stored, new RegExp(text));
+});
+
+test('a damaged record is skipped and replaced', t => {
+  const { stateDir, say, list } = board(t);
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'one' });
+  const [folder] = fs.readdirSync(path.join(stateDir, 'activity'));
+  fs.writeFileSync(path.join(stateDir, 'activity', folder, 'state.json'), '{"app":"claude","files":[null]}');
+  assert.deepEqual(list().conversations, []);
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'two' });
+  assert.equal(list().conversations[0].task, 'two');
+});
+
+test('the hook records from stdin, honors the off switch, and never fails or blocks the app', t => {
+  const { root, stateDir, cwd, list } = board(t);
+  const run = (args, input, env = {}) => {
+    const result = spawnSync(process.execPath, [hookPath, ...args], { input, encoding: 'utf8', windowsHide: true, timeout: 20_000,
+      env: cleanBaseEnv(root, { GOTCONTEXT_BRIDGE_STATE_DIR: stateDir, ...env }) });
+    assert.equal(result.status, 0, result.stderr); assert.equal(result.stderr, '');
+    return result.stdout;
+  };
+  const prompt = JSON.stringify({ hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd, prompt: 'hello' });
+  assert.equal(run(['claude'], prompt, { GOTCONTEXT_BRIDGE_ACTIVITY: 'off' }), '{}\n');
+  assert.deepEqual(list().conversations, []);
+  assert.equal(run(['claude'], prompt), '{}\n');
+  assert.equal(list().conversations[0].task, 'hello');
+  assert.equal(run(['claude'], 'not json'), '{}\n');
+  // Antigravity treats PreToolUse output as a permission decision, so the board must stay silent there.
+  assert.equal(run(['--event=PreToolUse', 'antigravity'], JSON.stringify({ conversationId: 'g1', toolCall: { name: 'write_file', args: { file_path: path.join(cwd, 'z.js') } } })), '');
+  assert.equal(run(['--event=PreToolUse', 'antigravity'], 'not json'), '');
+  assert.equal(path.basename(list({ app: 'antigravity' }).conversations[0].files[0].path), 'z.js');
+});

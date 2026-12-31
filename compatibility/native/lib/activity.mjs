@@ -1,0 +1,178 @@
+// Status board: what each conversation is working on, written by the apps' own hooks and read by
+// list_activity. One small owner-only file per conversation. It never holds file contents, replies or
+// message text beyond one redacted line of the user's request.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { sanitizeSingleLine } from './peer-framing.mjs';
+import { ensureStateDirectory } from './state-directory.mjs';
+import { readBoundedJson, replaceTextSync } from './state-files.mjs';
+import { withStateLock } from './state-lock.mjs';
+
+const MAX_BYTES = 64 * 1024, MAX_FILES = 20, MAX_SUBAGENTS = 10, MAX_PLAN_BYTES = 1024 * 1024;
+const KEEP_MS = 7 * 24 * 3600_000;
+export const VISIBLE_MS = 24 * 3600_000;
+export const OVERLAP_MS = 3600_000;
+/** A crashed app sends no closing event, so an old "working" says nothing. */
+const UNKNOWN_MS = 2 * 3600_000;
+export const ACTIVITY_STATES = Object.freeze(['working', 'waiting', 'idle', 'unknown']);
+export const activityOff = env => /^(off|0|false)$/i.test(env.GOTCONTEXT_BRIDGE_ACTIVITY ?? '');
+
+const PLAN = /(?:^|\/)(?:\.wayfinder\/.+|docs\/superpowers\/(?:plans|specs)\/.+|\.build\/[^/]+\/.+|\.claude\/plans\/.+|plans?\/[^/]+|PLAN|implementation_plan)\.md$/i;
+const SECRET = /\b(?:sk|pk|rk|ghp|gho|ghs|github_pat|glpat|xox[a-z]|hf|AKIA|AIza)[-_A-Za-z0-9]{10,}|\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?|\bBearer\s+\S+|\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}|((?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*)\S+/gi;
+const oneLine = (value, max) => sanitizeSingleLine(String(value ?? '').replace(SECRET, (_, label) => `${label ?? ''}[redacted]`), max, '');
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const slashes = file => file.replace(/\\/g, '/');
+const fileKey = file => (process.platform === 'win32' ? slashes(file).toLowerCase() : file);
+
+const rootOf = stateDir => path.join(stateDir, 'activity');
+const folderOf = (stateDir, app, id) => path.join(rootOf(stateDir), crypto.createHash('sha256').update(`${app}:${id}`).digest('hex'));
+const invalid = () => new Error('Unreadable activity record.');
+const validRecord = value => {
+  if (!object(value) || typeof value.app !== 'string' || typeof value.id !== 'string' || !Number.isSafeInteger(value.updated_at) ||
+      !Array.isArray(value.files) || !Array.isArray(value.subagents) ||
+      ![...value.files, ...value.subagents].every(object) || !value.files.every(file => typeof file.path === 'string')) throw invalid();
+  return value;
+};
+const load = folder => readBoundedJson(path.join(folder, 'state.json'), MAX_BYTES, { invalid, validate: validRecord });
+
+/** The changed or read paths in a tool call: Claude and Antigravity name one; a Codex patch lists its own. */
+function toolPaths(input, cwd) {
+  if (typeof input === 'string') { try { input = JSON.parse(input); } catch { input = { patch: input }; } }
+  if (!object(input)) return [];
+  const direct = ['file_path', 'notebook_path', 'TargetFile', 'AbsolutePath', 'filePath', 'path'].map(key => input[key]).find(value => typeof value === 'string' && value);
+  const patch = [input.command, input.patch, input.input].flat().filter(value => typeof value === 'string').join('\n');
+  const listed = [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map(match => match[1].trim());
+  return [...(direct ? [direct] : []), ...listed].filter(file => file.length <= 1024)
+    .map(file => path.resolve(cwd || '.', file));
+}
+
+function planAt(file, now) {
+  let version;
+  try { if (fs.statSync(file).size <= MAX_PLAN_BYTES) version = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12); } catch { /* not written yet */ }
+  return { path: file, ...(version ? { version } : {}), at: now };
+}
+
+/** The part of a hook payload the board needs, in one shape for all apps; undefined when it has none. */
+export function readHook(app, payload) {
+  if (!object(payload)) return undefined;
+  const id = payload.session_id ?? payload.conversationId ?? payload.conversation_id;
+  if (typeof id !== 'string' || !id.trim() || id.length > 512) return undefined;
+  const call = payload.toolCall ?? payload.tool_call;
+  return {
+    app, id, cwd: [payload.cwd, payload.workspacePaths?.[0]].find(value => typeof value === 'string' && value) ?? '',
+    prompt: payload.prompt, model: typeof payload.model === 'string' ? payload.model : payload.model?.id,
+    tool: call?.name ?? payload.tool_name ?? payload.toolName, input: call?.args ?? call?.arguments ?? payload.tool_input ?? payload.toolInput,
+    response: payload.tool_response, agentId: payload.agent_id, agentType: payload.agent_type,
+    event: payload.hook_event_name ?? payload.hookEventName,
+  };
+}
+
+function apply(record, hook, now) {
+  const { event, tool, agentId } = hook;
+  // A subagent reports under its parent's conversation; its own prompt and end are not the parent's.
+  if (hook.cwd && (!agentId || !record.cwd)) record.cwd = hook.cwd.slice(0, 1024);
+  if (hook.model && !agentId) record.model = oneLine(hook.model, 80);
+  if (event === 'UserPromptSubmit' && !agentId) {
+    record.state = 'working';
+    // Injected notices and bridge messages open with a tag or header; they are not the user's request.
+    if (typeof hook.prompt === 'string' && !/^\s*(?:<|\[From )/.test(hook.prompt)) record.task = oneLine(hook.prompt, 160);
+  } else if (event === 'PreInvocation') record.state = 'working';
+  else if (event === 'Stop' && !agentId) record.state = 'idle';
+  else if (event === 'Notification') record.state = 'waiting';
+  else if (event === 'SubagentStart' || event === 'SubagentStop') {
+    if (typeof agentId !== 'string') return;
+    const known = record.subagents.find(agent => agent.id === agentId);
+    const state = event === 'SubagentStart' ? 'working' : 'done';
+    if (known) Object.assign(known, { state, at: now });
+    else record.subagents.unshift({ id: agentId.slice(0, 200), type: oneLine(hook.agentType, 80), state, at: now });
+    record.subagents.length = Math.min(record.subagents.length, MAX_SUBAGENTS);
+  } else if (event === 'PostToolUse' || event === 'PreToolUse') {
+    if (tool === 'Skill') { record.skill = oneLine(hook.input?.skill, 80); return; }
+    if (tool === 'Agent' || tool === 'Task') {
+      const agent = record.subagents.find(entry => entry.id === hook.response?.agentId);
+      if (agent) agent.task = oneLine(hook.input?.description, 120);
+      return;
+    }
+    const paths = toolPaths(hook.input, hook.cwd);
+    const plan = paths.find(file => PLAN.test(slashes(file)));
+    if (plan) record.plan = planAt(plan, now);
+    if (tool === 'Read') return;
+    const keys = new Set(paths.map(fileKey));
+    record.files = [...paths.map(file => ({ path: file, at: now })), ...record.files.filter(file => !keys.has(fileKey(file.path)))].slice(0, MAX_FILES);
+  }
+}
+
+function removeFolder(folder) { fs.rmSync(folder, { recursive: true, force: true }); }
+
+function folders(stateDir) {
+  try { return fs.readdirSync(rootOf(stateDir), { withFileTypes: true }).filter(entry => entry.isDirectory() && /^[a-f0-9]{64}$/.test(entry.name)).map(entry => path.join(rootOf(stateDir), entry.name)); }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+}
+
+export function recordActivity(stateDir, hook, now = Date.now()) {
+  const folder = folderOf(stateDir, hook.app, hook.id);
+  if (hook.event === 'SessionEnd') { removeFolder(folder); return; }
+  if (hook.event === 'SessionStart') {
+    for (const old of folders(stateDir)) {
+      try { if (fs.statSync(path.join(old, 'state.json')).mtimeMs < now - KEEP_MS) removeFolder(old); } catch { /* another hook is using it */ }
+    }
+  }
+  if (hook.tool === 'Read' && !toolPaths(hook.input, hook.cwd).some(file => PLAN.test(slashes(file)))) return;
+  ensureStateDirectory(folder);
+  withStateLock(folder, () => {
+    let record;
+    try { record = load(folder); } catch { record = { app: hook.app, id: hook.id, cwd: '', state: 'idle', files: [], subagents: [] }; }
+    apply(record, hook, now);
+    record.updated_at = now;
+    replaceTextSync(path.join(folder, 'state.json'), JSON.stringify(record));
+  });
+}
+
+/** Read the checked-out branch without running git. A worktree's .git is a file naming its real folder. */
+function branchOf(cwd) {
+  if (!cwd) return undefined;
+  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    try {
+      let git = path.join(dir, '.git');
+      if (fs.statSync(git).isFile()) git = path.resolve(dir, fs.readFileSync(git, 'utf8').match(/^gitdir: (.+)$/m)?.[1].trim() ?? '');
+      const head = fs.readFileSync(path.join(git, 'HEAD'), 'utf8').trim();
+      return { root: dir, branch: oneLine(head.match(/^ref: refs\/heads\/(.+)$/)?.[1] ?? head.slice(0, 12), 200) };
+    } catch { /* no repository here; look one folder up */ }
+    if (dir === path.dirname(dir)) return undefined;
+  }
+}
+
+/** Newest first, plus files that two conversations both changed within the last hour. */
+export function listActivity(stateDir, { app, limit = 20, now = Date.now() } = {}) {
+  const records = [];
+  for (const folder of folders(stateDir)) {
+    try {
+      const record = load(folder);
+      if (now - record.updated_at <= VISIBLE_MS) records.push(record);
+    } catch { /* closed or being replaced; the board is a hint, not a ledger */ }
+  }
+  records.sort((a, b) => b.updated_at - a.updated_at);
+  const touched = new Map();
+  for (const { app: kind, id, files } of records) {
+    for (const file of files) {
+      if (now - file.at > OVERLAP_MS) continue;
+      const entry = touched.get(fileKey(file.path)) ?? { path: file.path, conversations: [] };
+      entry.conversations.push({ app: kind, id, at: file.at });
+      touched.set(fileKey(file.path), entry);
+    }
+  }
+  return {
+    conversations: records.filter(record => app === undefined || record.app === app).slice(0, limit).map(record => {
+      const git = branchOf(record.cwd);
+      return {
+        app: record.app, id: record.id, cwd: record.cwd,
+        state: record.state === 'working' && now - record.updated_at > UNKNOWN_MS ? 'unknown' : ACTIVITY_STATES.includes(record.state) ? record.state : 'unknown',
+        updated_at: record.updated_at, ...(git ? { worktree: git.root, branch: git.branch } : {}),
+        ...Object.fromEntries(['task', 'model', 'skill', 'plan'].filter(key => record[key]).map(key => [key, record[key]])),
+        files: record.files, subagents: record.subagents,
+      };
+    }),
+    overlaps: [...touched.values()].filter(entry => entry.conversations.length > 1),
+  };
+}

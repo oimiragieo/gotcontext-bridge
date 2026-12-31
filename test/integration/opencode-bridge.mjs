@@ -802,7 +802,7 @@ test('Scenario 1: Real --opencode staged install, standalone staged boot from op
   const expectedStagedScript = path.join(stagedRuntimeDir, 'scripts', 'mcp.mjs');
   assert.equal(serverEntry.command[1], expectedStagedScript.replace(/\\/g, '/'));
   assert.equal(fs.existsSync(expectedStagedScript), true);
-  assert.equal(fs.existsSync(path.join(ocConfigDir, 'skills', 'bridge', 'SKILL.md')), true);
+  assert.equal(fs.existsSync(path.join(ocConfigDir, 'skills', 'use-bridge', 'SKILL.md')), true);
   assert.equal(serverEntry.environment.GOTCONTEXT_BRIDGE_CLIENT, 'opencode');
   assert.equal(serverEntry.environment.GOTCONTEXT_BRIDGE_STATE_DIR, path.resolve(h.stateDir));
   assert.equal(serverEntry.environment.GOTCONTEXT_BRIDGE_INSTALL_ROOT, stagedRuntimeDir);

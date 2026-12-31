@@ -258,6 +258,12 @@ test('MCP structured results match advertised schemas and expose identical text 
   };
   const values = {
     list_deliveries: { application: 'codex', sender_id: 'source', deliveries: [publicDelivery(record)] },
+    find_conversations: { match: 'one', conversations: [{ ...listByApp.codex.conversations[0], open: true, state: 'working', last_active: 2,
+      task: 'Fix the build', branch: 'main', matched: ['folder'] }], unavailable: ['opencode'] },
+    list_tasks: { tasks: [{ task_id: 'message-one', to: { app: 'claude', id: 'recipient' }, request: 'Visible message.', state: 'completed', replies: 1,
+      created_at: 1, updated_at: 2, last_reply_id: 'answer', artifacts: [{ name: 'log', uri: 'C:/log.txt' }] }] },
+    list_activity: { conversations: [{ app: 'codex', id: 'source', cwd: 'C:/project', state: 'working', updated_at: 2,
+      files: [{ path: 'C:/project/a.js', at: 2 }], subagents: [{ id: 'sub', type: 'Explore', state: 'done', at: 2 }] }], overlaps: [] },
     bridge_doctor: { application: 'unknown', ready: false, checks: [{ name: 'caller', status: 'fail', detail: 'No verified sender.' }], plugin_version: 'test' },
     bridge_panel: { owner_thread_id: 'source', application: 'codex', sessions: [
       ...['claude-desktop', 'cli', 'sdk-cli', 'claude-vscode'].map((entrypoint, index) => ({ session_id: `recipient-${index}`, entrypoint,
@@ -377,7 +383,7 @@ test('MCP rejects unsupported input schema types before invoking the executor', 
   const tool = TOOLS.find(item => item.name === 'list_conversations');
   const original = tool.inputSchema.properties.limit;
   try {
-    for (const type of ['array', 'number', 'unknown']) {
+    for (const type of ['number', 'unknown']) {
       tool.inputSchema.properties.limit = { type };
       const response = await callTool(client, tool.name, { app: 'codex', limit: [] });
       assert.equal(response.result.isError, true);
@@ -580,7 +586,7 @@ test('MCP advertises direct, addressed messages without pair-management tools or
   assert.equal(initialized.result.serverInfo.icons[0].mimeType, 'image/svg+xml');
   const listed = await client.rpc('tools/list');
   assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), [
-    'bridge_doctor', 'bridge_panel', 'list_conversations', 'list_deliveries', 'panel_history', 'panel_retry_notice', 'panel_send', 'send',
+    'bridge_doctor', 'bridge_panel', 'find_conversations', 'list_activity', 'list_conversations', 'list_deliveries', 'list_tasks', 'panel_history', 'panel_retry_notice', 'panel_send', 'send',
   ]);
   for (const tool of listed.result.tools) {
     assert.ok(tool.title.trim());
@@ -617,8 +623,8 @@ test('MCP advertises direct, addressed messages without pair-management tools or
   assert.ok(isToolFailure(oversizedClaudeList));
   assert.match(JSON.stringify(oversizedClaudeList), /limit must be an integer from 1 to 100/);
   const sendSchema = listed.result.tools.find(tool => tool.name === 'send').inputSchema;
-  assert.deepEqual(Object.keys(sendSchema.properties).sort(), ['app', 'include_message', 'message', 'message_id', 'retry_failed', 'target_id', 'transport']);
-  assert.deepEqual(sendSchema.required.sort(), ['app', 'message', 'target_id']);
+  assert.deepEqual(Object.keys(sendSchema.properties).sort(), ['app', 'artifacts', 'context_id', 'in_reply_to', 'include_message', 'message', 'message_id', 'retry_failed', 'target_hint', 'target_id', 'task_state', 'transport']);
+  assert.deepEqual(sendSchema.required, ['message']);
   assert.ok(isToolFailure(await callTool(client, 'send', { app: 'claude', message: 'Missing destination.' })));
   assert.ok(isToolFailure(await callTool(client, 'send', { target_id: 'chosen-target', message: 'Missing app.' })));
   for (const app of ['claude', 'codex', 'antigravity', 'opencode']) {
@@ -753,7 +759,7 @@ test('Claude ignores inherited Codex routing variables and does not replace its 
   const status = toolValue(await callTool(peer, 'list_deliveries'));
   assert.equal(status.application, 'claude');
   toolValue(await callTool(peer, 'send', {
-    app: 'codex', target_id: 'codex-target-a', message: 'Claude remains the sender.', message_id: 'inherited-env-test',
+    app: 'codex', target_id: 'codex-target-a', target_hint: 'Target Codex A', message: 'Claude remains the sender.', message_id: 'inherited-env-test',
   }));
   assert.equal(setup.notifications.length, 1);
   assert.equal(setup.notifications[0].arguments.threadId, 'codex-target-a');
@@ -777,8 +783,8 @@ for (const entrypoint of ['cli', 'sdk-cli']) test(`Claude and Codex ${entrypoint
   assert.equal(listed.conversations.find(session => session.id === setup.sessionId).entrypoint, entrypoint);
   assert.doesNotMatch(JSON.stringify(listed), new RegExp(setup.token));
   const plainMessage = 'For information: the first part is ready. No reply needed. 🦊\n{"branch":"feature/unicode","custom":{"revision":7}}';
-  toolValue(await callTool(setup.client, 'send', { app: 'claude', target_id: setup.sessionId, message: plainMessage, message_id: 'info-one' }, meta));
-  toolValue(await callTool(setup.client, 'send', { app: 'claude', target_id: setup.sessionId, message: 'More information without waiting for a reply.', message_id: 'info-two' }, meta));
+  toolValue(await callTool(setup.client, 'send', { app: 'claude', target_id: setup.sessionId, target_hint: 'Claude MCP test', message: plainMessage, message_id: 'info-one' }, meta));
+  toolValue(await callTool(setup.client, 'send', { app: 'claude', target_id: setup.sessionId, target_hint: 'Claude MCP test', message: 'More information without waiting for a reply.', message_id: 'info-two' }, meta));
   const deliveries = setup.claude.messages.filter(entry => entry.message.type === 'user');
   assert.equal(deliveries.length, 2);
   assert.ok(deliveries[0].message.message.content.includes(plainMessage));
@@ -889,7 +895,7 @@ test('Claude can discover and address a Codex chat before receiving any bridge m
   toolValueWithoutDaemon(await callTool(peer, 'list_conversations', { app: 'codex', limit: 50 }));
   assert.equal(setup.notifications.length, 0, 'listing does not send messages');
   assert.equal(setup.claude.messages.length, 0);
-  toolValue(await callTool(peer, 'send', { app: 'codex', target_id: 'codex-target-b', message: 'Claude started this conversation.', message_id: 'claude-first' }));
+  toolValue(await callTool(peer, 'send', { app: 'codex', target_id: 'codex-target-b', target_hint: 'Target Codex B', message: 'Claude started this conversation.', message_id: 'claude-first' }));
   assert.equal(setup.notifications.length, 1);
   assert.equal(setup.notifications[0].arguments.threadId, 'codex-target-b');
   const olderThreadId = 'codex-older-than-recent-list';
@@ -897,7 +903,7 @@ test('Claude can discover and address a Codex chat before receiving any bridge m
   toolValue(await callTool(peer, 'send', { app: 'codex', target_id: olderThreadId,
     message: 'An exact older task ID remains addressable.', message_id: 'claude-older' }));
   assert.equal(setup.notifications[1].arguments.threadId, olderThreadId);
-  toolValue(await callTool(setup.client, 'send', { app: 'claude', target_id: setup.sessionId, message: 'Codex responds to the sender.', message_id: 'codex-second' }, metadata('codex-target-b')));
+  toolValue(await callTool(setup.client, 'send', { app: 'claude', target_id: setup.sessionId, target_hint: 'Claude MCP test', message: 'Codex responds to the sender.', message_id: 'codex-second' }, metadata('codex-target-b')));
   assert.equal(setup.claude.messages.filter(entry => entry.message.type === 'user').length, 1);
   const otherStatus = await callTool(setup.client, 'list_deliveries', {}, metadata('codex-target-a'));
   assert.doesNotMatch(JSON.stringify(otherStatus), /Claude started this conversation/);
@@ -914,7 +920,7 @@ test('Claude chooses an older live Codex host when the latest registered pipe di
   const chats = toolValueWithoutDaemon(await callTool(peer, 'list_conversations', { app: 'codex', limit: 2 }));
   assert.equal(chats.length, 2);
   toolValue(await callTool(peer, 'send', {
-    app: 'codex', target_id: 'codex-target-a', message: 'Fallback host receives this.', message_id: 'fallback-host',
+    app: 'codex', target_id: 'codex-target-a', target_hint: 'Target Codex A', message: 'Fallback host receives this.', message_id: 'fallback-host',
   }));
   assert.equal(setup.notifications.length, 1);
 });
@@ -937,7 +943,7 @@ test('message IDs deduplicate concurrent submissions from separate MCP processes
   const meta = metadata('codex-target-a');
   const twin = startMcp(t, setup.env);
   await initialize(twin);
-  const outbound = { app: 'claude', target_id: setup.sessionId, message: 'Send this only once.', message_id: 'same-outbound-id' };
+  const outbound = { app: 'claude', target_id: setup.sessionId, target_hint: 'Claude MCP test', message: 'Send this only once.', message_id: 'same-outbound-id' };
   const outboundResults = await Promise.all([
     callTool(setup.client, 'send', outbound, meta),
     callTool(twin, 'send', outbound, meta),
@@ -952,7 +958,7 @@ test('message IDs deduplicate concurrent submissions from separate MCP processes
   const peer = startMcp(t, claudeEnv(setup));
   const peerTwin = startMcp(t, claudeEnv(setup));
   await Promise.all([initialize(peer), initialize(peerTwin)]);
-  const inbound = { app: 'codex', target_id: 'codex-target-a', message: 'One independent observation.', message_id: 'same-inbound-id' };
+  const inbound = { app: 'codex', target_id: 'codex-target-a', target_hint: 'Target Codex A', message: 'One independent observation.', message_id: 'same-inbound-id' };
   const inboundResults = await Promise.all([
     callTool(peer, 'send', inbound), callTool(peerTwin, 'send', inbound),
   ]);
@@ -969,7 +975,7 @@ test('a recorded failure cannot look successful when retried with the same messa
   const setup = await setupMcp(t);
   const peer = startMcp(t, claudeEnv(setup));
   await initialize(peer);
-  const args = { app: 'codex', target_id: 'codex-target-a', message: 'An undelivered update.', message_id: 'failed-delivery' };
+  const args = { app: 'codex', target_id: 'codex-target-a', target_hint: 'Target Codex A', message: 'An undelivered update.', message_id: 'failed-delivery' };
   const ledger = createSession({ stateDir: setup.stateDir, threadId: `claude:${setup.sessionId}`, cwd: setup.stateDir });
   const route = { from: { kind: 'claude', id: setup.sessionId }, to: { kind: 'codex', id: args.target_id } };
   recordMessage(ledger, { id: args.message_id, direction: 'to_codex', message: args.message, route });
@@ -995,7 +1001,7 @@ test('a crashed send reports uncertain delivery instead of a successful duplicat
   const peer = startMcp(t, claudeEnv(setup));
   await initialize(peer);
   const ledger = createSession({ stateDir: setup.stateDir, threadId: `claude:${setup.sessionId}`, cwd: setup.stateDir });
-  const args = { app: 'codex', target_id: 'codex-target-a', message: 'Possible message.', message_id: 'crashed-send' };
+  const args = { app: 'codex', target_id: 'codex-target-a', target_hint: 'Target Codex A', message: 'Possible message.', message_id: 'crashed-send' };
   recordMessage(ledger, { id: args.message_id, direction: 'to_codex', message: args.message,
     route: { from: { kind: 'claude', id: setup.sessionId }, to: { kind: 'codex', id: args.target_id } } });
   updateSession(ledger, state => {
@@ -1012,9 +1018,9 @@ test('a crashed send reports uncertain delivery instead of a successful duplicat
 test('shared-server Codex metadata isolates sibling tasks and rejects malformed identities', windowsOnly, async t => {
   const setup = await setupMcp(t, { envThreadId: 'owner-chat' });
   const meta = metadata('owner-chat');
-  toolValue(await callTool(setup.client, 'send', { app: 'claude', target_id: setup.sessionId, message: 'Private owner information.', message_id: 'owner-private' }, meta));
+  toolValue(await callTool(setup.client, 'send', { app: 'claude', target_id: setup.sessionId, target_hint: 'Claude MCP test', message: 'Private owner information.', message_id: 'owner-private' }, meta));
   const otherMeta = { 'x-codex-turn-metadata': JSON.stringify({ thread_id: 'other-chat' }) };
-  toolValue(await callTool(setup.client, 'send', { app: 'claude', target_id: setup.sessionId, message: 'Independent sibling message.', message_id: 'sibling' }, otherMeta));
+  toolValue(await callTool(setup.client, 'send', { app: 'claude', target_id: setup.sessionId, target_hint: 'Claude MCP test', message: 'Independent sibling message.', message_id: 'sibling' }, otherMeta));
   assert.doesNotMatch(JSON.stringify(await callTool(setup.client, 'list_deliveries', {}, otherMeta)), /Private owner information/);
   assert.doesNotMatch(JSON.stringify(await callTool(setup.client, 'list_deliveries', {}, meta)), /Independent sibling message/);
   // The startup task ID cannot identify a call from a shared MCP server.
@@ -1022,7 +1028,7 @@ test('shared-server Codex metadata isolates sibling tasks and rejects malformed 
   assert.ok(isToolFailure(missingIdentityStatus));
   assert.doesNotMatch(JSON.stringify(missingIdentityStatus), /Private owner information/);
   assert.ok(isToolFailure(await callTool(setup.client, 'send', {
-    app: 'claude', target_id: setup.sessionId, message: 'Do not attribute this call to the startup task.',
+    app: 'claude', target_id: setup.sessionId, target_hint: 'Claude MCP test', message: 'Do not attribute this call to the startup task.',
   })));
   for (const invalid of [
     { ...meta, 'openai/threadId': 'other-chat' },
@@ -1042,7 +1048,7 @@ test('a v0.1.0 pairing record cannot constrain direct sends or leak into new sta
   recordMessage(ledger, { id: 'old-message', pairId: 'legacy-pair', direction: 'to_claude', message: 'Old private delivery.' });
 
   toolValue(await callTool(setup.client, 'send', {
-    app: 'claude', target_id: setup.sessionId, message: 'New direct delivery.', message_id: 'new-message',
+    app: 'claude', target_id: setup.sessionId, target_hint: 'Claude MCP test', message: 'New direct delivery.', message_id: 'new-message',
   }, metadata(threadId)));
   const status = toolValue(await callTool(setup.client, 'list_deliveries', {}, metadata(threadId)));
   assert.equal(status.deliveries.length, 1);
@@ -1164,7 +1170,7 @@ test('an in-flight send from one Claude session does not block another session w
   const sessionB = registerClaudeParent(setup, peerB.child.pid, claudeB.pipePath);
   await initialize(peerB);
 
-  const delayed = callTool(peerA, 'send', { app: 'codex', target_id: 'codex-target-a',
+  const delayed = callTool(peerA, 'send', { app: 'codex', target_id: 'codex-target-a', target_hint: 'Target Codex A',
     message: 'Delayed message from Claude A.', message_id: 'shared-id' });
   delayed.catch(() => {});
   await Promise.race([
@@ -1172,7 +1178,7 @@ test('an in-flight send from one Claude session does not block another session w
     delayed.then(response => assert.fail(`First delivery should remain in flight: ${JSON.stringify(response)}`)),
   ]);
   t.after(() => setup.releaseFirstNotification());
-  toolValue(await callTool(peerB, 'send', { app: 'codex', target_id: 'codex-target-a',
+  toolValue(await callTool(peerB, 'send', { app: 'codex', target_id: 'codex-target-a', target_hint: 'Target Codex A',
     message: 'Independent message from Claude B.', message_id: 'shared-id' }));
   assert.equal(setup.notifications.length, 2);
   assert.match(setup.notifications[0].arguments.prompt, new RegExp(setup.sessionId));
@@ -1205,7 +1211,7 @@ test('an unrelated abandoned state directory does not break Claude discovery or 
   await initialize(peer);
   assert.deepEqual(toolValue(await callTool(peer, 'list_deliveries')).deliveries, []);
   assert.match(JSON.stringify(toolValueWithoutDaemon(await callTool(peer, 'list_conversations', { app: 'codex' }))), /Target Codex A/);
-  toolValue(await callTool(peer, 'send', { app: 'codex', target_id: 'codex-target-a', message: 'Claude works despite unrelated incomplete state.', message_id: 'abandoned-directory-note' }));
+  toolValue(await callTool(peer, 'send', { app: 'codex', target_id: 'codex-target-a', target_hint: 'Target Codex A', message: 'Claude works despite unrelated incomplete state.', message_id: 'abandoned-directory-note' }));
   assert.equal(setup.notifications.length, 1);
   assert.equal(setup.notifications[0].arguments.threadId, 'codex-target-a');
   const status = toolValue(await callTool(peer, 'list_deliveries'));

@@ -376,6 +376,13 @@ test('Codex -> Antigravity send covers idle/running, framing, idempotency, confl
   assert.equal(busyRes.summary, 'Accepted into the recipient’s queue. No resend needed.');
   assert.equal(readJsonl(logFile).length, 2);
 
+  // One Antigravity conversation can message another
+  const sibling = await executeBridgeTool('send', { app: 'antigravity', target_id: 'ag-idle', message: 'Hello sibling', message_id: 'ag-sibling' },
+    { ...codexContext, desktopThreadId: undefined, env: { ...codexContext.env, GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' }, metadata: { 'com.google.antigravity/conversationId': 'ag-busy' } });
+  assert.deepEqual([sibling.delivery.from, sibling.delivery.to], [{ app: 'antigravity', id: 'ag-busy' }, { app: 'antigravity', id: 'ag-idle' }]);
+  assert.match(readJsonl(logFile)[2].content, /from-kind="antigravity" from-id="ag-busy"/);
+  fs.writeFileSync(logFile, readJsonl(logFile).slice(0, 2).map(row => `${JSON.stringify(row)}\n`).join(''));
+
   // Pre-write dispatch failure -> recorded failed -> retry_failed: true succeeds
   fs.writeFileSync(scenarioFile, JSON.stringify({ mode: 'pre_delivery_error', logFile }));
   await assert.rejects(
@@ -662,11 +669,11 @@ test('Antigravity -> Claude and Antigravity -> Codex cover _meta, PreInvocation/
   assert.match(codex.sentPrompts[0].prompt, /\[From Antigravity conversation "ag-conv-meta"; bridge message "ag-to-codex-1"\]/);
   assert.match(codex.sentPrompts[0].prompt, /Hello Codex from Antigravity/);
 
-  // Antigravity -> Antigravity rejected with wrong_tool
+  // A conversation cannot message itself
   await assert.rejects(
     executeBridgeTool('send', {
       app: 'antigravity',
-      target_id: 'ag-other',
+      target_id: 'ag-conv-meta',
       message: 'loopback self',
     }, {
       ...baseAgContext,

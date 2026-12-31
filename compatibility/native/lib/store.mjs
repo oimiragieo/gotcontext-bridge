@@ -323,7 +323,7 @@ function validateRoute(route) {
     throw failure('Invalid message route', 'invalid_argument');
   }
   const endpoints = ['from', 'to'].map(name => validateEndpoint(route[name], `route.${name}`));
-  if (endpoints[0].kind === endpoints[1].kind) throw failure('Invalid message route', 'invalid_argument');
+  if (endpoints[0].kind === endpoints[1].kind && endpoints[0].id === endpoints[1].id && endpoints[0].host_id === endpoints[1].host_id) throw failure('Invalid message route', 'invalid_argument');
   return { from: endpoints[0], to: endpoints[1] };
 }
 
@@ -425,7 +425,7 @@ export function lookupMessage({ stateDir, threadId }, { id, pairId, direction, m
 
 /** Reserve `id` for a send, or return its existing record. `peek: false` skips the unlocked read when the
  * caller has just looked the ID up and found nothing to replay. */
-export function recordMessage(session, { id = crypto.randomUUID(), pairId, direction, message, route, manual = false, retryFailed = false, reconcileOnly = false, expectedAttempt, requestedTransport } = {},
+export function recordMessage(session, { id = crypto.randomUUID(), pairId, direction, message, route, manual = false, retryFailed = false, reconcileOnly = false, expectedAttempt, requestedTransport, task } = {},
   { peek: early = true, lock = withLock, save = atomicJson, load = readSession, order } = {}) {
   const input = messageInput({ id, pairId, direction, message, route, manual });
   const { key, savedRoute } = input;
@@ -451,7 +451,8 @@ export function recordMessage(session, { id = crypto.randomUUID(), pairId, direc
       }
       if (!reconcileOnly && retryFailed && existing.requestedTransport === requestedTransport && retryableFailure(existing)) {
         // A new attempt of the same message: it starts now, so an older peer's staleness rule still holds.
-        for (const field of ['error', 'receipt', 'reason', 'retry', 'updatedAt']) delete existing[field];
+        for (const field of ['error', 'receipt', 'reason', 'retry', 'updatedAt', 'task']) delete existing[field];
+        if (task) existing.task = task;
         // Keep the message's page position across attempts; only the attempt and audit clock restart.
         Object.assign(existing, stamp(existing.orderAt ?? existing.createdAt));
         return { result: { message: existing, created: true, retried: true }, changed: true };
@@ -460,7 +461,7 @@ export function recordMessage(session, { id = crypto.randomUUID(), pairId, direc
     }
     if (reconcileOnly || retryFailed) throw failure('The prior reservation is no longer present. Inspect the recipient and sender history.', 'prior_uncertain');
     const record = { id, ...(pairId === undefined ? {} : { pairId }), ...(savedRoute === undefined ? {} : { route: savedRoute }),
-      direction, message, ...(requestedTransport ? { requestedTransport } : {}), ...(manual ? { manual: true } : {}), ...stamp(), fingerprint };
+      direction, message, ...(requestedTransport ? { requestedTransport } : {}), ...(manual ? { manual: true } : {}), ...(task ? { task } : {}), ...stamp(), fingerprint };
     state.messages[key] = record;
     return { result: { message: record, created: true }, changed: true };
   };
@@ -562,7 +563,7 @@ export function getMessages(session, selection = 20, pairId, from, issues, { loa
     .sort((left, right) => (right.orderAt ?? right.createdAt) - (left.orderAt ?? left.createdAt)).slice(0, limit)
     .map(record => {
       const visible = Object.fromEntries(
-        ['id', 'pairId', 'route', 'direction', 'message', 'manual', 'createdAt', 'status', 'fingerprint', 'updatedAt', 'error', 'receipt']
+        ['id', 'pairId', 'route', 'direction', 'message', 'manual', 'createdAt', 'status', 'fingerprint', 'updatedAt', 'error', 'receipt', 'task']
           .filter(key => Object.hasOwn(record, key)).map(key => [key, record[key]]),
       );
       if (interruptedSend(record)) {

@@ -317,7 +317,7 @@ test('Chaos C1 & H1: symmetric 2-app bridge_doctor readiness, peer downgrading, 
       && /antigravity-host\.mjs/i.test(err.message)
       && !/Automations/i.test(err.message),
   );
-  const skillText = fs.readFileSync(path.join(projectRoot, 'skills', 'bridge', 'SKILL.md'), 'utf8');
+  const skillText = fs.readFileSync(path.join(projectRoot, 'skills', 'use-bridge', 'SKILL.md'), 'utf8');
   assert.doesNotMatch(skillText, /optional host sidecar/i);
   assert.doesNotMatch(skillText, /Automations/i);
   assert.match(skillText, /antigravity-host\.mjs/);
