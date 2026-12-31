@@ -528,7 +528,7 @@ test('send finds the one open conversation a hint describes, and refuses to gues
   assert.equal(setup.userFrames().length, 0);
   const unsure = await rejection(named({ app: undefined, target_hint: 'send-path fixture' }));
   assert.equal(unsure.outcome.reason, 'recipient_unconfirmed', 'an app that cannot be searched could hold a better match');
-  assert.match(unsure.message, /Could not search: /); assert.ok(unsure.message.includes(setup.record.sessionId)); assert.equal(setup.userFrames().length, 0);
+  assert.match(unsure.message, /Could not fully search: /); assert.ok(unsure.message.includes(setup.record.sessionId)); assert.equal(setup.userFrames().length, 0);
   const sent = await named({ target_hint: 'send-path fixture' });
   assert.deepEqual([sent.delivery.to.app, sent.delivery.to.id], ['claude', setup.record.sessionId]);
   assert.equal(setup.userFrames().length, 1);

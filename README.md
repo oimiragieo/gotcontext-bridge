@@ -50,7 +50,7 @@ See [docs/REFERENCE.md](docs/REFERENCE.md) for [Git marketplace install](docs/RE
 | Tool | Purpose |
 | --- | --- |
 | `find_conversations` | Search all apps for the conversation you mean (`query`, such as a folder and topic). Start here. |
-| `list_conversations` | List live or discoverable conversations for `app`: `"claude"`, `"codex"`, `"antigravity"`, or `"opencode"`. |
+| `list_conversations` | List conversations, open ones first, for `app`: `"claude"`, `"codex"`, `"antigravity"`, or `"opencode"`. |
 | `send` | Send a message to `{ app, target_id }`, in another app or your own. `target_hint` says who you mean, and is enough on its own when only one open conversation fits; `in_reply_to` and `task_state` link an answer to its request. |
 | `list_tasks` | See which of your requests were answered, and the state each recipient reported. |
 | `list_activity` | See who is working on what, and files two conversations are both changing. |

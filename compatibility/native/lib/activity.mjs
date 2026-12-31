@@ -19,13 +19,29 @@ export const ACTIVITY_STATES = Object.freeze(['working', 'waiting', 'idle', 'unk
 export const activityOff = env => /^(off|0|false)$/i.test(env.GOTCONTEXT_BRIDGE_ACTIVITY ?? '');
 
 const PLAN = /(?:^|\/)(?:\.wayfinder\/.+|docs\/superpowers\/(?:plans|specs)\/.+|\.build\/[^/]+\/.+|\.claude\/plans\/.+|plans?\/[^/]+|PLAN|implementation_plan)\.md$/i;
-const SECRET = /\b(?:sk|pk|rk|ghp|gho|ghs|github_pat|glpat|xox[a-z]|hf|AKIA|AIza)[-_A-Za-z0-9]{10,}|\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?|\b(?:Bearer|Basic)\s+[\w+/.=-]{8,}|(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@|\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}|((?:password|passwd|pwd|secret|token|api[_-]?key)["']?\s*[:=]\s*)(?:"[^"]*"?|'[^']*'?|\S+)/gi;
+const SECRET = /\b(?:sk|pk|rk|ghp|gho|ghs|github_pat|glpat|xox[a-z]|hf|AKIA|AIza)[-_A-Za-z0-9]{10,}|\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?|\bBearer\s+\S+|\bBasic\s+[\w+/.=~-]{8,}\S*|(?<=:\/\/)\S+@|\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}|((?:password|passwd|pwd|secret|token|api[_-]?key)["']?\s*[:=]\s*)(?:(?:"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?)\S*|\S+)/gi;
 const oneLine = (value, max) => sanitizeSingleLine(String(value ?? '').replace(SECRET, (_, label) => `${label ?? ''}[redacted]`), max, '');
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const slashes = file => file.replace(/\\/g, '/');
 /** Opening a network or device path can send the user's Windows credentials to another machine. */
 const localPath = file => !/^[\\/]{2}/.test(file);
-const readSmall = file => { if (fs.statSync(file).size > 4096) throw invalid(); return fs.readFileSync(file, 'utf8'); };
+/** The same for every link on the way to it. realpath would already have contacted the other machine. */
+function reachesOnlyLocal(file, hops = 0) {
+  if (!localPath(file) || hops > 8) return false;
+  const full = path.resolve(file), { root } = path.parse(full);
+  if (!localPath(full)) return false;
+  const parts = full.slice(root.length).split(path.sep).filter(Boolean);
+  for (let index = 0, at = root; index < parts.length; index++) {
+    const parent = at;
+    at = path.join(at, parts[index]);
+    let link;
+    try { if (!fs.lstatSync(at).isSymbolicLink()) continue; link = fs.readlinkSync(at); }
+    catch (error) { return error.code === 'ENOENT'; }
+    return localPath(link) && reachesOnlyLocal(path.join(path.resolve(parent, link), ...parts.slice(index + 1)), hops + 1);
+  }
+  return true;
+}
+const readSmall = file => { if (!reachesOnlyLocal(file) || fs.statSync(file).size > 4096) throw invalid(); return fs.readFileSync(file, 'utf8'); };
 const fileKey = file => (process.platform === 'win32' ? slashes(file).toLowerCase() : file);
 
 const rootOf = stateDir => path.join(stateDir, 'activity');
@@ -52,7 +68,7 @@ function toolPaths(input, cwd) {
 
 function planAt(file, now) {
   let version;
-  try { if (localPath(file) && fs.statSync(file).size <= MAX_PLAN_BYTES) version = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12); } catch { /* not written yet */ }
+  try { if (reachesOnlyLocal(file) && fs.statSync(file).size <= MAX_PLAN_BYTES) version = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12); } catch { /* not written yet */ }
   return { path: file, ...(version ? { version } : {}), at: now };
 }
 
@@ -134,15 +150,15 @@ export function recordActivity(stateDir, hook, now = Date.now()) {
 
 /** Read the checked-out branch without running git. A worktree's .git is a file naming its real folder. */
 function branchOf(cwd) {
-  if (!cwd || !localPath(cwd)) return undefined;
+  if (!cwd || !reachesOnlyLocal(cwd)) return undefined;
   for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
     try {
       let git = path.join(dir, '.git');
+      if (!reachesOnlyLocal(git)) return undefined;
       if (fs.statSync(git).isFile()) {
         const target = readSmall(git).match(/^gitdir: (.+)$/m)?.[1].trim();
         if (!target || !localPath(target)) return undefined;
         git = path.resolve(dir, target);
-        if (!localPath(git)) return undefined;
       }
       const [, branch, commit] = readSmall(path.join(git, 'HEAD')).trim().match(/^(?:ref: refs\/heads\/(.+)|([a-f0-9]{40,64}))$/) ?? [];
       return branch || commit ? { root: dir, branch: oneLine(branch ?? commit.slice(0, 12), 200) } : undefined;

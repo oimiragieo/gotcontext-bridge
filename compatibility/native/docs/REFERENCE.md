@@ -127,6 +127,17 @@ Open a new terminal, or run `. $PROFILE`, to load it. Do not use `agy server sta
 
 ### Codex transports on Windows
 
+Apps list their saved conversations as well as the ones on screen. Every listed conversation can carry `open`, and open ones come first:
+
+| App | `open: true` | `open: false` | No `open` |
+|---|---|---|---|
+| Claude | Every listed session is running. | | |
+| Codex | Loaded in the daemon. | Saved, or a terminal started with `--no-daemon`, which the bridge cannot see. | |
+| Antigravity | A window shows it. | `agy` on Windows: no window shows it. | Not known, such as an app or IDE chat. |
+| OpenCode | Running now. | | Idle. OpenCode does not say which chat is on screen. |
+
+`send` without `target_id` delivers only to a conversation with `open: true`.
+
 `list_conversations({ app: "codex" })` merges Desktop and daemon discovery (`source` is discovery origin, not current client). `send({ app: "codex", transport })` selects:
 
 - `auto` *(default)*: sends to a loaded daemon thread, or falls back to Desktop if absent; refuses ambiguous unloaded threads.
@@ -226,7 +237,7 @@ The bridge writes privacy-preserving operational diagnostics under `<stateDir>/d
 
 `find_conversations` searches titles, folders and the status board. A hyphenated name is one word, so `store` does not match `store-api`, and `store-api` does not match `store-api-v2`. Results that match every word come first, then open conversations, then recently active ones. `match` is `one` when a single result is best, `several` when they tie, and `none`. Apps that could not be read are named in `unavailable`.
 
-`send` can do this search itself: without `target_id` it uses `target_hint`, and delivers only when exactly one open conversation matches every word and every app could be searched. Otherwise it returns the candidates, and a second `send` with `app` and `target_id` settles it. Naming `app` limits the search to that app. Some hosts expose only `send` to a conversation, and this keeps it usable there.
+`send` can do this search itself: without `target_id` it uses `target_hint`, and delivers only when exactly one open conversation matches every word and every app could be fully searched (the newest 50 conversations of each). Otherwise it returns the candidates, and a second `send` with `app` and `target_id` settles it. Naming `app` limits the search to that app. Some hosts expose only `send` to a conversation, and this keeps it usable there.
 
 `target_hint` is checked the same way: every meaningful word must describe the conversation behind `target_id`. It is needed only for a first message, not for a reply with `in_reply_to` or for a conversation you have already exchanged messages with. A conversation that its app does not list is not checked.
 

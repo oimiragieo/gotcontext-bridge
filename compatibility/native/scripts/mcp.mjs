@@ -101,6 +101,7 @@ const listedConversation = schema({
   host_id: outputText,
   project_id: outputText,
   updated_at: outputText,
+  open: { type: 'boolean', description: 'true: open now. false: saved but closed, or a Codex terminal started with --no-daemon. Absent: the app does not say.' },
 }, ['id', 'app', 'title', 'status', 'cwd']);
 const outcomeProperty = { ...OUTCOME_SCHEMA, description: 'retry: same_id = repeat unchanged; after_fix = fix the cause first; new_id = use a fresh ID; inspect = check the recipient and list_deliveries; no = done.' };
 const issues = (key, keyProperty) => ({ type: 'array', items: schema({ [key]: keyProperty, ...(key === 'check' ? { status: { type: 'string', enum: ['fail', 'warning'] } } : {}), reason: { type: 'string', enum: Object.keys(REASONS) } }, key === 'check' ? [key, 'status', 'reason'] : [key, 'reason']) });
@@ -212,7 +213,7 @@ export const TOOLS = [
   {
     name: 'list_conversations',
     title: 'List conversations',
-    description: `Find live or discoverable conversations in ${formatList(APP_NAMES, 'or')}; address the exact returned conversation ID.`,
+    description: `List conversations in ${formatList(APP_NAMES, 'or')}, open ones first; address the exact returned conversation ID. Apps also return saved conversations, so count only open: true as running.`,
     inputSchema: schema({
       app: appField,
       limit: { type: 'integer', minimum: 1, maximum: MAX_LIST_LIMIT, description: `Maximum conversations to return (${PROVIDER_IDS.map(id => `${PROVIDERS[id].displayName}: 1–${PROVIDERS[id].maxListLimit}`).join('; ')}).` },
@@ -231,7 +232,7 @@ export const TOOLS = [
     inputSchema: schema({ query: textProperty('Words that identify the conversation, such as its folder name and topic. Omit to browse.', 200), app: appField,
       limit: { type: 'integer', minimum: 1, maximum: 50, description: 'Maximum results, best first (default 10).' } }),
     outputSchema: schema({ match: { type: 'string', enum: ['none', 'one', 'several'] }, conversations: { type: 'array', items: schema({ ...listedConversation.properties,
-      open: { type: 'boolean', description: 'true: open in a window now. false: not loaded. Absent: the app does not say.' }, state: { type: 'string', enum: [...ACTIVITY_STATES] }, last_active: { type: 'integer' },
+      state: { type: 'string', enum: [...ACTIVITY_STATES] }, last_active: { type: 'integer' },
       task: outputText, branch: outputText, skill: outputText, plan: outputText, matched: { type: 'array', items: outputText } }, listedConversation.required) },
       unavailable: { type: 'array', items: { type: 'string', enum: APPS } } }, ['match', 'conversations', 'unavailable']),
   },

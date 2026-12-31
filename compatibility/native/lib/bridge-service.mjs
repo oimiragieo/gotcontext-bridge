@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { listActivity } from './activity.mjs';
-import { checkRecipient, describe, findConversations } from './directory.mjs';
+import { checkRecipient, describe, findConversations, openFirst } from './directory.mjs';
 import { partiesLine, quoted } from './peer-framing.mjs';
 import { getBridgeConversation, historyWarnings, listAllBridgeContacts } from './bridge-history.mjs';
 import { checkSettlementCapacity, createSession, finishMessage, listMessages, lookupMessage, recordMessage, repairSettlement, retainSettlement } from './call-store.mjs';
@@ -759,7 +759,7 @@ async function listConversations(args, context, config) {
       issues: diagCounts?.issues ?? (Array.isArray(result?.issues) ? result.issues.length : 0),
     },
   });
-  return result;
+  return Array.isArray(result?.conversations) ? { ...result, conversations: openFirst(result.conversations) } : result;
 }
 
 /** Search all apps at once. One app that is closed or slow is named, and never hides the others. */
@@ -771,14 +771,18 @@ async function findAcrossApps(args, context, config) {
   return found;
 }
 
+const SEARCH_LIMIT = 50; // newest per app; more only adds old saved chats and seconds of waiting
+/** An app that answered with part of its list. A Codex Desktop that is not set up has nothing to add. */
+const partlySearched = ({ issues = [] }) => issues.some(({ source, reason }) => source !== 'desktop' || reason !== 'route_unavailable');
+
 async function searchApps({ app, query, limit }, context, config, self) {
   const apps = app === undefined ? PROVIDER_IDS : [app];
   setCallPhase(context.signal, 'route');
-  const settled = await Promise.allSettled(apps.map(id => getProvider(id).list({ app: id, limit: getProvider(id).maxListLimit }, context, config)));
+  const settled = await Promise.allSettled(apps.map(id => getProvider(id).list({ app: id, limit: Math.min(SEARCH_LIMIT, getProvider(id).maxListLimit) }, context, config)));
   throwIfStopped(context.signal);
   const lists = settled.filter(entry => entry.status === 'fulfilled').map(({ value }) => (
     { ...value, conversations: value.conversations.filter(entry => entry.app !== self?.kind || entry.id !== self.id) }));
-  return { ...findConversations(lists, config.stateDir, { query, limit }), unavailable: apps.filter((_, index) => settled[index].status === 'rejected') };
+  return { ...findConversations(lists, config.stateDir, { query, limit }), unavailable: apps.filter((_, index) => settled[index].status === 'rejected' || partlySearched(settled[index].value)) };
 }
 
 /**
@@ -791,10 +795,10 @@ async function resolveRecipient(args, context, config, who) {
   const { match, conversations, unavailable } = await searchApps({ app: args.app, query: args.target_hint, limit: 5 }, { ...context, who }, config, getProvider(who.kind).senderEndpoint(who));
   const [best] = conversations;
   // An app that could not be searched may hold a better match, so its absence is never read as certainty.
-  if (match === 'one' && best.open !== false && !unavailable.length) return { ...args, app: best.app, target_id: best.id };
-  const closed = unavailable.length ? ` Could not search: ${unavailable.map(id => PROVIDERS[id].displayName).join(', ')}.` : '';
+  if (match === 'one' && best.open && !unavailable.length) return { ...args, app: best.app, target_id: best.id };
+  const closed = unavailable.length ? ` Could not fully search: ${unavailable.map(id => PROVIDERS[id].displayName).join(', ')}.` : '';
   throw failure(best
-    ? `Nothing was sent. target_hint ${quoted(args.target_hint)} does not settle on one open conversation${match === 'one' && best.open !== false ? ' with certainty' : ''}. Closest: ${conversations.map(entry => `${entry.app} ${quoted(entry.id)}, ${describe(entry)}${entry.open === false ? ' (closed)' : ''}`).join('; ')}.${closed} Send again with the app and target_id of the one you mean, or ask the user.`
+    ? `Nothing was sent. target_hint ${quoted(args.target_hint)} does not settle on one open conversation${match === 'one' && best.open ? ' with certainty' : ''}. Closest: ${conversations.map(entry => `${entry.app} ${quoted(entry.id)}, ${describe(entry)}${entry.open ? '' : entry.open === false ? ' (not open to the bridge)' : ' (may be closed)'}`).join('; ')}.${closed} Send again with the app and target_id of the one you mean, or ask the user.`
     : `Nothing was sent. No conversation matches target_hint ${quoted(args.target_hint)}.${closed} Try its folder name, or ask the user.`, 'recipient_unconfirmed');
 }
 

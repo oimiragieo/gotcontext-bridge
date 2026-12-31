@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { recordActivity } from '../lib/activity.mjs';
-import { checkRecipient, findConversations } from '../lib/directory.mjs';
+import { checkRecipient, findConversations, openFirst } from '../lib/directory.mjs';
 import { partiesLine } from '../lib/peer-framing.mjs';
 
 // The real listing that led agents to the wrong chat: repeated titles, look-alike folders, automated runs.
@@ -75,4 +75,12 @@ test('the recipient sees who is writing and whom they meant, on one line', () =>
   assert.match(line, /^The sender works in "C:.*acme-store", on branch .*Meant for: "acme-api.*task_state rejected\.$/);
   assert.doesNotMatch(line, /private request/);
   assert.doesNotMatch(line, /\n/);
+});
+
+test('a list marks and leads with the open conversations, and says nothing when the app does not', () => {
+  const row = (app, id, status, extra) => ({ app, id, title: '', status, cwd: '', ...extra });
+  assert.deepEqual(openFirst([row('codex', 'saved', 'notLoaded'), row('codex', 'live', 'idle')]).map(entry => [entry.id, entry.open]), [['live', true], ['saved', false]]);
+  assert.deepEqual(openFirst([row('antigravity', 'a', 'idle'), row('antigravity', 'b', 'idle', { open: false }), row('antigravity', 'c', 'idle', { open: true })])
+    .map(entry => [entry.id, entry.open]), [['c', true], ['a', undefined], ['b', false]]);
+  assert.deepEqual(openFirst([row('opencode', 'idle', 'idle'), row('opencode', 'busy', 'running')]).map(entry => [entry.id, entry.open]), [['busy', true], ['idle', undefined]]);
 });

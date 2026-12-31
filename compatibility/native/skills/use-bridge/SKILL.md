@@ -40,6 +40,12 @@ Antigravity can expose only some of a server's tools to one chat, even though ot
 
 If `send` is blocked as well, stop and tell the user to start a new chat. Do not run the bridge's scripts or read its state files instead: the tool limit belongs to the app, and going around it is not yours to decide.
 
+## Which chats are really open
+
+Apps list saved chats next to open ones, so the length of a list is not the number of agents running. Count only `open: true`. `open: false` means saved but closed, or a Codex terminal started with `--no-daemon`: the user must restart it without that flag before it can receive messages. If `open` is missing, the app does not say (idle OpenCode chats); look at `updated_at`, and ask the user if it matters.
+
+`list_activity()` also shows the subagents each chat has started.
+
 ## When nothing was sent
 
 | Reason | Do this |

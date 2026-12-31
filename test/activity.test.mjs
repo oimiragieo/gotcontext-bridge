@@ -125,8 +125,10 @@ test('the hook records from stdin, honors the off switch, and never fails or blo
 test('credentials in URLs, headers and quoted values are removed', t => {
   const { say, one } = board(t);
   for (const [prompt, kept] of [['clone https://bob:pa55word@git.example.com/x now', 'clone https://[redacted]git.example.com/x now'],
+    ['clone https://bob:p/a@ss@git.example.com/x now', 'clone https://[redacted]git.example.com/x now'],
+    ['use Bearer ab~cd!ef now', 'use [redacted] now'], ['password="a\\"b c"tail ok', 'password=[redacted] ok'],
     ['send Authorization: Basic Ym9iOnBhNTV3b3Jk please', 'send Authorization: [redacted] please'],
-    ['set {"password": "two words"} there', 'set {"password": [redacted]} there'], ["token='a b' ok", 'token=[redacted] ok'], ['a Basic plan', 'a Basic plan']]) {
+    ['set {"password": "two words"} there', 'set {"password": [redacted] there'], ["token='a b' ok", 'token=[redacted] ok'], ['a Basic plan', 'a Basic plan']]) {
     say('claude', { hook_event_name: 'UserPromptSubmit', prompt });
     assert.equal(one().task, kept);
   }
@@ -142,6 +144,14 @@ test('a .git file cannot point the board at a network path or an unrelated file'
     say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'x' });
     assert.equal(one().branch, undefined);
   }
+  fs.rmSync(path.join(cwd, '.git'), { recursive: true, force: true });
+  const lstat = fs.lstatSync, git = path.join(cwd, '.git'); // creating a real network link needs admin rights
+  t.mock.method(fs, 'lstatSync', (file, ...rest) => (String(file) === git ? { isSymbolicLink: () => true } : lstat(file, ...rest)));
+  t.mock.method(fs, 'readlinkSync', () => '\\\\attacker.example\\share');
+  opened.length = 0;
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+  assert.equal(one().branch, undefined); assert.equal(opened.includes(git), false, 'the link is refused before it is followed');
+  t.mock.restoreAll();
   assert.equal(opened.some(file => file.includes('attacker')), false);
   fs.mkdirSync(path.join(cwd, 'other')); fs.writeFileSync(path.join(cwd, 'other', 'HEAD'), 'private text');
   fs.writeFileSync(path.join(cwd, '.git'), 'gitdir: other\n');
