@@ -121,3 +121,29 @@ test('the hook records from stdin, honors the off switch, and never fails or blo
   assert.equal(run(['--event=PreToolUse', 'antigravity'], 'not json'), '');
   assert.equal(path.basename(list({ app: 'antigravity' }).conversations[0].files[0].path), 'z.js');
 });
+
+test('credentials in URLs, headers and quoted values are removed', t => {
+  const { say, one } = board(t);
+  for (const [prompt, kept] of [['clone https://bob:pa55word@git.example.com/x now', 'clone https://[redacted]git.example.com/x now'],
+    ['send Authorization: Basic Ym9iOnBhNTV3b3Jk please', 'send Authorization: [redacted] please'],
+    ['set {"password": "two words"} there', 'set {"password": [redacted]} there'], ["token='a b' ok", 'token=[redacted] ok'], ['a Basic plan', 'a Basic plan']]) {
+    say('claude', { hook_event_name: 'UserPromptSubmit', prompt });
+    assert.equal(one().task, kept);
+  }
+});
+
+test('a .git file cannot point the board at a network path or an unrelated file', t => {
+  const { say, one, cwd } = board(t);
+  const opened = [], real = fs.statSync;
+  t.mock.method(fs, 'statSync', (file, ...rest) => { opened.push(String(file)); return real(file, ...rest); });
+  for (const gitdir of ['//attacker.example/share', '\\\\attacker.example\\share', '\\\\?\\UNC\\attacker.example\\share']) {
+    fs.rmSync(path.join(cwd, '.git'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(cwd, '.git'), `gitdir: ${gitdir}\n`);
+    say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'x' });
+    assert.equal(one().branch, undefined);
+  }
+  assert.equal(opened.some(file => file.includes('attacker')), false);
+  fs.mkdirSync(path.join(cwd, 'other')); fs.writeFileSync(path.join(cwd, 'other', 'HEAD'), 'private text');
+  fs.writeFileSync(path.join(cwd, '.git'), 'gitdir: other\n');
+  assert.equal(one().branch, undefined);
+});

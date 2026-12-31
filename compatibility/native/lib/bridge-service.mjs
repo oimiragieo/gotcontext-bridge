@@ -790,10 +790,11 @@ async function resolveRecipient(args, context, config, who) {
   if (args.retry_failed === true) throw failure('Nothing was sent. A retry needs the exact app and target_id of the first attempt.', 'invalid_argument');
   const { match, conversations, unavailable } = await searchApps({ app: args.app, query: args.target_hint, limit: 5 }, { ...context, who }, config, getProvider(who.kind).senderEndpoint(who));
   const [best] = conversations;
-  if (match === 'one' && best.open !== false) return { ...args, app: best.app, target_id: best.id };
+  // An app that could not be searched may hold a better match, so its absence is never read as certainty.
+  if (match === 'one' && best.open !== false && !unavailable.length) return { ...args, app: best.app, target_id: best.id };
   const closed = unavailable.length ? ` Could not search: ${unavailable.map(id => PROVIDERS[id].displayName).join(', ')}.` : '';
   throw failure(best
-    ? `Nothing was sent. target_hint ${quoted(args.target_hint)} does not settle on one open conversation. Closest: ${conversations.map(entry => `${entry.app} ${quoted(entry.id)}, ${describe(entry)}${entry.open === false ? ' (closed)' : ''}`).join('; ')}.${closed} Send again with the app and target_id of the one you mean, or ask the user.`
+    ? `Nothing was sent. target_hint ${quoted(args.target_hint)} does not settle on one open conversation${match === 'one' && best.open !== false ? ' with certainty' : ''}. Closest: ${conversations.map(entry => `${entry.app} ${quoted(entry.id)}, ${describe(entry)}${entry.open === false ? ' (closed)' : ''}`).join('; ')}.${closed} Send again with the app and target_id of the one you mean, or ask the user.`
     : `Nothing was sent. No conversation matches target_hint ${quoted(args.target_hint)}.${closed} Try its folder name, or ask the user.`, 'recipient_unconfirmed');
 }
 
@@ -945,7 +946,7 @@ async function sendMessage(args, context, config, who) {
     route,
     messageId,
     message: args.message,
-    note: [partiesLine(self, args.target_hint), taskLine(task)].filter(Boolean).join(' '),
+    note: [partiesLine(route.to.host_id ? undefined : self, args.target_hint), taskLine(task)].filter(Boolean).join(' '),
     who,
     context,
     config,

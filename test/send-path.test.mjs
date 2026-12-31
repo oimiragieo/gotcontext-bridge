@@ -491,7 +491,7 @@ test('a first message must describe its recipient, and the recipient sees who wr
   const sent = await setup.send({ target_hint: 'send-path fixture', message_id: 'first' }, strict);
   assert.equal(sent.recipient.title, 'Send-path fixture');
   const text = JSON.stringify(setup.userFrames()[0].message);
-  assert.match(text, /The sender works in/); assert.match(text, /Port the import script/); assert.match(text, /Meant for: /);
+  assert.match(text, /The sender works in/); assert.doesNotMatch(text, /Port the import script/, 'the user’s own request is not forwarded'); assert.match(text, /Meant for: /);
   await setup.send({ message: 'second' }, strict);
   assert.equal(setup.userFrames().length, 2, 'an ongoing exchange needs no hint');
 });
@@ -526,6 +526,9 @@ test('send finds the one open conversation a hint describes, and refuses to gues
   const retry = await rejection(named({ target_hint: 'send-path fixture', message_id: 'again', retry_failed: true }));
   assert.equal(retry.outcome.reason, 'invalid_argument');
   assert.equal(setup.userFrames().length, 0);
+  const unsure = await rejection(named({ app: undefined, target_hint: 'send-path fixture' }));
+  assert.equal(unsure.outcome.reason, 'recipient_unconfirmed', 'an app that cannot be searched could hold a better match');
+  assert.match(unsure.message, /Could not search: /); assert.ok(unsure.message.includes(setup.record.sessionId)); assert.equal(setup.userFrames().length, 0);
   const sent = await named({ target_hint: 'send-path fixture' });
   assert.deepEqual([sent.delivery.to.app, sent.delivery.to.id], ['claude', setup.record.sessionId]);
   assert.equal(setup.userFrames().length, 1);

@@ -7,7 +7,7 @@ Your **Claude Code**, **Codex**, **Google Antigravity** and **OpenCode** chats c
 This is a fork of [KeeVeeG/multi-agent-bridge](https://github.com/KeeVeeG/multi-agent-bridge), which built the transports, the delivery ledger and the safety model. This fork adds:
 
 - **Finding the right agent.** `find_conversations` searches every app at once by folder, title, task or branch, and `send` accepts a description instead of an ID. The first message to a conversation must describe who it is for, and a description that does not fit the ID is refused before anything is sent.
-- **Knowing who is writing.** Each message states the sender's folder, branch and current request, and whom it was meant for.
+- **Knowing who is writing.** Each message states the sender's folder and branch, and whom it was meant for.
 - **Tasks.** Replies are linked to the request they answer and say where the work stands, using the task states of the [A2A protocol](https://a2a-protocol.org). This is not an A2A server: nothing listens on the network.
 - **A status board.** `list_activity` shows what each conversation is working on, its plan file, changed files and subagents, and which files two conversations both changed in the last hour. App hooks fill it in, so agents do not have to remember to.
 - **Antigravity fixes.** With several `agy` windows open, a message goes only through the window that owns the conversation. A [shell function](docs/REFERENCE.md#start-the-host-with-agy) connects each `agy` window as it opens.

@@ -226,7 +226,7 @@ The bridge writes privacy-preserving operational diagnostics under `<stateDir>/d
 
 `find_conversations` searches titles, folders and the status board. A hyphenated name is one word, so `store` does not match `store-api`, and `store-api` does not match `store-api-v2`. Results that match every word come first, then open conversations, then recently active ones. `match` is `one` when a single result is best, `several` when they tie, and `none`. Apps that could not be read are named in `unavailable`.
 
-`send` can do this search itself: without `target_id` it uses `target_hint`, and delivers only when exactly one open conversation matches every word. Some hosts expose only `send` to a conversation, and this keeps it usable there.
+`send` can do this search itself: without `target_id` it uses `target_hint`, and delivers only when exactly one open conversation matches every word and every app could be searched. Otherwise it returns the candidates, and a second `send` with `app` and `target_id` settles it. Naming `app` limits the search to that app. Some hosts expose only `send` to a conversation, and this keeps it usable there.
 
 `target_hint` is checked the same way: every meaningful word must describe the conversation behind `target_id`. It is needed only for a first message, not for a reply with `in_reply_to` or for a conversation you have already exchanged messages with. A conversation that its app does not list is not checked.
 

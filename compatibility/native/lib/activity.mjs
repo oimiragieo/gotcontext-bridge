@@ -19,10 +19,13 @@ export const ACTIVITY_STATES = Object.freeze(['working', 'waiting', 'idle', 'unk
 export const activityOff = env => /^(off|0|false)$/i.test(env.GOTCONTEXT_BRIDGE_ACTIVITY ?? '');
 
 const PLAN = /(?:^|\/)(?:\.wayfinder\/.+|docs\/superpowers\/(?:plans|specs)\/.+|\.build\/[^/]+\/.+|\.claude\/plans\/.+|plans?\/[^/]+|PLAN|implementation_plan)\.md$/i;
-const SECRET = /\b(?:sk|pk|rk|ghp|gho|ghs|github_pat|glpat|xox[a-z]|hf|AKIA|AIza)[-_A-Za-z0-9]{10,}|\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?|\bBearer\s+\S+|\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}|((?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*)\S+/gi;
+const SECRET = /\b(?:sk|pk|rk|ghp|gho|ghs|github_pat|glpat|xox[a-z]|hf|AKIA|AIza)[-_A-Za-z0-9]{10,}|\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?|\b(?:Bearer|Basic)\s+[\w+/.=-]{8,}|(?<=\b[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@|\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}|((?:password|passwd|pwd|secret|token|api[_-]?key)["']?\s*[:=]\s*)(?:"[^"]*"?|'[^']*'?|\S+)/gi;
 const oneLine = (value, max) => sanitizeSingleLine(String(value ?? '').replace(SECRET, (_, label) => `${label ?? ''}[redacted]`), max, '');
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const slashes = file => file.replace(/\\/g, '/');
+/** Opening a network or device path can send the user's Windows credentials to another machine. */
+const localPath = file => !/^[\\/]{2}/.test(file);
+const readSmall = file => { if (fs.statSync(file).size > 4096) throw invalid(); return fs.readFileSync(file, 'utf8'); };
 const fileKey = file => (process.platform === 'win32' ? slashes(file).toLowerCase() : file);
 
 const rootOf = stateDir => path.join(stateDir, 'activity');
@@ -49,7 +52,7 @@ function toolPaths(input, cwd) {
 
 function planAt(file, now) {
   let version;
-  try { if (fs.statSync(file).size <= MAX_PLAN_BYTES) version = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12); } catch { /* not written yet */ }
+  try { if (localPath(file) && fs.statSync(file).size <= MAX_PLAN_BYTES) version = crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12); } catch { /* not written yet */ }
   return { path: file, ...(version ? { version } : {}), at: now };
 }
 
@@ -131,13 +134,18 @@ export function recordActivity(stateDir, hook, now = Date.now()) {
 
 /** Read the checked-out branch without running git. A worktree's .git is a file naming its real folder. */
 function branchOf(cwd) {
-  if (!cwd) return undefined;
+  if (!cwd || !localPath(cwd)) return undefined;
   for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
     try {
       let git = path.join(dir, '.git');
-      if (fs.statSync(git).isFile()) git = path.resolve(dir, fs.readFileSync(git, 'utf8').match(/^gitdir: (.+)$/m)?.[1].trim() ?? '');
-      const head = fs.readFileSync(path.join(git, 'HEAD'), 'utf8').trim();
-      return { root: dir, branch: oneLine(head.match(/^ref: refs\/heads\/(.+)$/)?.[1] ?? head.slice(0, 12), 200) };
+      if (fs.statSync(git).isFile()) {
+        const target = readSmall(git).match(/^gitdir: (.+)$/m)?.[1].trim();
+        if (!target || !localPath(target)) return undefined;
+        git = path.resolve(dir, target);
+        if (!localPath(git)) return undefined;
+      }
+      const [, branch, commit] = readSmall(path.join(git, 'HEAD')).trim().match(/^(?:ref: refs\/heads\/(.+)|([a-f0-9]{40,64}))$/) ?? [];
+      return branch || commit ? { root: dir, branch: oneLine(branch ?? commit.slice(0, 12), 200) } : undefined;
     } catch { /* no repository here; look one folder up */ }
     if (dir === path.dirname(dir)) return undefined;
   }
