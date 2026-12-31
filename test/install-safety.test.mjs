@@ -122,11 +122,12 @@ test('OpenCode keeps a disabled bridge from opencode.json when opencode.jsonc on
   json(higher, { model: 'preserve' });
   const prepared = prepareInstallation({ ...f.options, opencode: true, claude: false, codex: false });
   assert.equal(JSON.parse(read(higher)).mcp.servers[PLUGIN_NAME].disabled, true);
-  const refs = [...read(prepared.opencodeSkillPath).matchAll(/\]\((\.\.\/\.\.\/[^)#]+)/g)];
+  // The skill is installed away from the runtime, so its links are web links to files that exist in this repository.
+  const refs = [...read(prepared.opencodeSkillPath).matchAll(/\]\(([^)#]+)/g)];
   assert.ok(refs.length > 0);
   for (const [, ref] of refs) {
-    const file = path.resolve(path.dirname(prepared.opencodeSkillPath), ref);
-    assert.ok(file.startsWith(prepared.opencodeDestination + path.sep) && fs.existsSync(file));
+    const [, file] = ref.match(/^https:\/\/github\.com\/oimiragieo\/gotcontext-bridge\/blob\/main\/(.+)$/) ?? [];
+    assert.ok(file && fs.existsSync(path.join(prepared.opencodeDestination, file)), ref);
   }
   prepared.undo();
   fs.writeFileSync(higher, '// preserve\n{}');

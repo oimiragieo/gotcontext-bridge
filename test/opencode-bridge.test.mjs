@@ -868,8 +868,8 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
     full.conversations.map(c => [c.id, c.title, c.status]),
     [
       ['ses_ch1_a', 'Primary A', 'running'],
-      ['ses_shared_dup', 'Shared From Primary', 'idle'],
       ['ses_ch2_b', 'Dev B', 'running'],
+      ['ses_shared_dup', 'Shared From Primary', 'idle'],
       ['ses_ch2_c', 'Dev C', 'idle'],
     ],
   );
@@ -877,7 +877,7 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
 
   // 2. Limit stopping mid-channel (limit=3) warns cleanly that additional sessions may remain beyond limit.
   const cappedMid = await executeBridgeTool('list_conversations', { app: 'opencode', limit: 3 }, claudeContext);
-  assert.deepEqual(cappedMid.conversations.map(c => c.id), ['ses_ch1_a', 'ses_shared_dup', 'ses_ch2_b']);
+  assert.deepEqual(cappedMid.conversations.map(c => c.id), ['ses_ch1_a', 'ses_ch2_b', 'ses_shared_dup']);
   assert.equal(cappedMid.warnings.length, 1);
   assert.match(cappedMid.warnings[0], /additional OpenCode sessions/i);
 
@@ -911,7 +911,7 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
     password: 'FAILING_SECRET_PW',
   }));
   const degraded = await executeBridgeTool('list_conversations', { app: 'opencode', limit: 10 }, claudeContext);
-  assert.deepEqual(degraded.conversations.map(c => c.id), ['ses_ch1_a', 'ses_shared_dup', 'ses_ch2_b', 'ses_ch2_c']);
+  assert.deepEqual(degraded.conversations.map(c => c.id), ['ses_ch1_a', 'ses_ch2_b', 'ses_shared_dup', 'ses_ch2_c']);
   assert.ok(degraded.warnings.some(w => /registration files could not be verified/i.test(w)));
   assert.ok(degraded.warnings.some(w => /service channels could not be queried/i.test(w)));
   assert.doesNotMatch(JSON.stringify(degraded), /PRIMARY_SECRET_PW|DEV_SECRET_PW|FAILING_SECRET_PW|service-broken|127\.0\.0\.1/);
