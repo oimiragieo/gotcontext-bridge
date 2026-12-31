@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import https from 'node:https';
+import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -359,6 +360,9 @@ function validateHostRecord(record) {
   if (record.lsKey !== undefined && (typeof record.lsKey !== 'string' || !LS_KEY_RE.test(record.lsKey))) {
     throw failure('Antigravity host registry contains invalid Language Server key.', 'state_unavailable');
   }
+  if (record.conversationId !== undefined && (typeof record.conversationId !== 'string' || !UUID_RE.test(record.conversationId))) {
+    throw failure('Antigravity host registry contains invalid conversation ID.', 'state_unavailable');
+  }
   return {
     schemaVersion: 1,
     pid: record.pid,
@@ -368,6 +372,7 @@ function validateHostRecord(record) {
     publishedAt: record.publishedAt,
     ...(record.lsKey ? { lsKey: record.lsKey } : {}),
     ...(record.callerRoles === true ? { callerRoles: true } : {}),
+    ...(record.conversationId ? { conversationId: record.conversationId } : {}),
   };
 }
 
@@ -1270,6 +1275,7 @@ export async function startAntigravityHostServer({
         publishedAt,
         lsKey,
         callerRoles: true,
+        ...(UUID_RE.test(env?.ANTIGRAVITY_CONVERSATION_ID ?? '') ? { conversationId: env.ANTIGRAVITY_CONVERSATION_ID } : {}),
       });
       if (dedupLsKey) {
         const duplicate = live.find(host => host.lsKey === record.lsKey && host.callerRoles === true && host.pid !== process.pid);
@@ -1831,6 +1837,18 @@ export async function listAntigravityConversations({ stateDir, env = process.env
   return listFromHostGroups(groups, { limit, signal });
 }
 
+// agy holds an exclusive lock on this file while a window shows the conversation.
+// shortcut: only Windows makes that lock visible to a read; elsewhere this says false.
+function isOpenInCliWindow(conversationId) {
+  if (!UUID_RE.test(conversationId)) return false;
+  try {
+    fs.readFileSync(path.join(os.homedir(), '.gemini', 'antigravity-cli', 'presence', `${conversationId}.lock`));
+    return false;
+  } catch (error) {
+    return error?.code === 'EBUSY';
+  }
+}
+
 async function getFromHostGroups(groups, conversationId, signal, forCaller = false, { hasDirect = false } = {}) {
   const body = forCaller ? { conversationId, forCaller } : { conversationId };
   const baseTimeoutMs = forCaller ? CALLER_GET_TIMEOUT_MS : LIST_HOST_TIMEOUT_MS;
@@ -1889,6 +1907,17 @@ async function getFromHostGroups(groups, conversationId, signal, forCaller = fal
     return { lastError, unknownRole };
   }));
   throwIfStopped(signal);
+  if (!forCaller) {
+    // CLI windows share conversations on disk, so every window's server claims to know
+    // every one of them. Sending through the wrong server runs the conversation twice.
+    const owner = outcomes.find(entry => entry.result && entry.host.conversationId === conversationId);
+    if (owner) return owner;
+    if (outcomes.some(entry => entry.result) && isOpenInCliWindow(conversationId)) {
+      throw failure('This Antigravity conversation is open in a window that did not start its bridge host from it. '
+        + 'Nothing was sent. Close that window and reopen it with: agy --conversation ' + conversationId,
+      'target_unavailable', { deliveryUnknown: false });
+    }
+  }
   let selected;
   let archivedError;
   let targetMissingError;

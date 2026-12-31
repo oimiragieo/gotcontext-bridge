@@ -1225,6 +1225,39 @@ test('Wave 1B: listFromHostGroups runs distinct lsKey groups in parallel, preser
   assert.ok(elapsed < 2_500, `parallel host listing should finish promptly, took ${elapsed}ms`);
 });
 
+test('two CLI windows that both know a conversation: only the window that owns it is used', async t => {
+  const fixture = await nativeFixture(t);
+  const binary = { command: process.execPath, prefixArgs: [fakeCliPath, 'agentapi'] };
+  const [convA, convB, convC] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+  const conversations = new Map([convA, convB, convC].map(conversationId =>
+    [conversationId, { conversationId, annotations: { title: 't' }, state: { runState: 'RUN_STATE_IDLE' } }]));
+  const open = async (csrfToken, conversationId) => {
+    const ls = await mockLsServer(t, { csrfToken, conversations });
+    const host = await startAntigravityHostServer({
+      stateDir: fixture.stateDir, lsAddress: ls.lsAddress, csrfToken, binary, env: { ANTIGRAVITY_CONVERSATION_ID: conversationId },
+    });
+    t.after(() => host.close());
+    return computeLsKey(ls.lsAddress, csrfToken);
+  };
+  const keyA = await open('tok-window-a', convA);
+  const keyB = await open('tok-window-b', convB); // newest: used to win every tie
+  const call = startCall({ deadlineMs: 10_000 });
+  t.after(() => call.dispose());
+  const resolve = conversationId => resolveAntigravityTarget({ stateDir: fixture.stateDir, env: {}, conversationId, signal: call.signal });
+
+  assert.equal((await resolve(convA)).host.lsKey, keyA);
+  assert.equal((await resolve(convB)).host.lsKey, keyB);
+  assert.equal((await resolve(convC)).host.lsKey, keyB, 'a closed conversation keeps the newest-host rule');
+
+  const read = fs.readFileSync;
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+    if (String(file).endsWith('.lock') && String(file).includes('presence')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+    return read(file, ...rest);
+  });
+  assert.equal((await resolve(convA)).host.lsKey, keyA, 'an open conversation with its own host is still reachable');
+  await assert.rejects(resolve(convC), error => error.reason === 'target_unavailable' && /Nothing was sent/.test(error.message));
+});
+
 test('Wave 1B: resolveAntigravityTarget + sendToAntigravity(preferredHost) skips redundant multi-host scan and fails over once on pre-write death', async t => {
   const fixture = await nativeFixture(t);
   const log1 = path.join(fixture.root, 'pref-1.jsonl');
