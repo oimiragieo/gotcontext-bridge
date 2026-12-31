@@ -14,7 +14,7 @@ import { executeBridgeTool } from '../lib/bridge-service.mjs';
 import { manualSend } from '../lib/manual-service.mjs';
 import { canonicalClaudeSocket } from '../lib/providers/claude/sessions.mjs';
 import { deadlineOf, startCall } from '../lib/call-time.mjs';
-import { recordActivity } from '../lib/activity.mjs';
+import { readHook, recordActivity } from '../lib/activity.mjs';
 import { createSession, finishMessage, getMessages, getSession, ledgerAt, recordMessage } from '../lib/store.mjs';
 import { ledgerIdOf, listTasks } from '../lib/tasks.mjs';
 import { nativeFixture, mockPipe, encodeFrame, messageTool } from './native-helpers.mjs';
@@ -40,13 +40,15 @@ function writeClaudeRecord(registryDir, record) {
 }
 
 /** A Codex Desktop task that sends to one Claude Code session; `probe.answer` scripts the process check. */
-async function codexToClaude(t, { inbox: inboxOptions } = {}) {
+async function codexToClaude(t, { inbox: inboxOptions, listsThreads = false } = {}) {
   const fixture = await nativeFixture(t);
   const inbox = await mockPipe(t, inboxOptions);
   const notices = [];
   const codex = await mockPipe(t, { framed: true, onMessage(message, socket) {
-    if (message.method === 'tools/list') socket.write(encodeFrame({ jsonrpc: '2.0', id: message.id, result: { tools: [messageTool] } }));
-    else {
+    if (message.method === 'tools/list') socket.write(encodeFrame({ jsonrpc: '2.0', id: message.id, result: { tools: listsThreads ? [messageTool, { name: 'list_threads', namespace: 'codex_app' }] : [messageTool] } }));
+    else if (message.params?.tool === 'list_threads') {
+      socket.write(encodeFrame({ jsonrpc: '2.0', id: message.id, result: { success: true, contentItems: [{ type: 'inputText', text: JSON.stringify({ threads: [] }) }] } }));
+    } else {
       notices.push(message.params);
       socket.write(encodeFrame({ jsonrpc: '2.0', id: message.id, result: { success: true, contentItems: [] } }));
     }
@@ -515,7 +517,7 @@ test('a reply is linked to the request it answers, and the requester can list it
 });
 
 test('send finds the one open conversation a hint describes, and refuses to guess', nativeOnly, async t => {
-  const setup = await codexToClaude(t);
+  const setup = await codexToClaude(t, { listsThreads: true });
   const named = args => executeBridgeTool('send', { app: 'claude', message: 'Hello', ...args }, { ...setup.context, confirmRecipient: true });
   const missing = await rejection(named({}));
   assert.equal(missing.outcome.reason, 'invalid_argument'); assert.match(missing.message, /target_hint/);
@@ -526,12 +528,20 @@ test('send finds the one open conversation a hint describes, and refuses to gues
   const retry = await rejection(named({ target_hint: 'send-path fixture', message_id: 'again', retry_failed: true }));
   assert.equal(retry.outcome.reason, 'invalid_argument');
   assert.equal(setup.userFrames().length, 0);
+  // Codex, Antigravity and OpenCode are absent here. Only a hook report of a matching chat makes that a doubt.
+  const board = id => recordActivity(setup.stateDir, { ...readHook('antigravity', { conversationId: id, cwd: setup.cwd, lastUserInput: 'Send-path fixture work' }), event: 'PreInvocation' });
+  board('hidden-chat');
   const unsure = await rejection(named({ app: undefined, target_hint: 'send-path fixture' }));
   assert.equal(unsure.outcome.reason, 'recipient_unconfirmed', 'an app that cannot be searched could hold a better match');
   assert.match(unsure.message, /Could not fully search: /); assert.ok(unsure.message.includes(setup.record.sessionId)); assert.equal(setup.userFrames().length, 0);
-  const sent = await named({ target_hint: 'send-path fixture' });
-  assert.deepEqual([sent.delivery.to.app, sent.delivery.to.id], ['claude', setup.record.sessionId]);
+  fs.rmSync(path.join(setup.stateDir, 'activity'), { recursive: true });
+  const sent = await named({ app: undefined, target_hint: 'send-path fixture', message_id: 'by-description' });
+  assert.deepEqual([sent.delivery.to.app, sent.delivery.to.id], ['claude', setup.record.sessionId], 'apps that are not running do not block a send');
   assert.equal(setup.userFrames().length, 1);
+  // The same message_id keeps its first recipient, even when the description no longer finds it.
+  setup.writeRecord({ name: 'Renamed' });
+  const again = await named({ app: undefined, target_hint: 'send-path fixture', message_id: 'by-description' });
+  assert.deepEqual([again.delivery.to.id, setup.userFrames().length], [setup.record.sessionId, 1]);
 });
 
 test('two conversations of one app can message each other, but never themselves', nativeOnly, async t => {

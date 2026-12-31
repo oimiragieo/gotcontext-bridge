@@ -637,7 +637,7 @@ export async function openDaemon({ env = process.env, command, args, signal, tim
   return opened;
 }
 
-const isThreadNotFound = (code, message) => code === -32600 && /^thread not found(?::|$)/i.test(message);
+const isThreadNotFound = (code, message) => code === -32600 && /^(?:thread not found(?::|$)|session \S+ is archived)/i.test(message);
 
 /** A validated app-server error, shared by the local proxy and SSH. Keep its structured data internal. */
 export function appServerError(source, { code, message, data }) {

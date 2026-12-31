@@ -175,9 +175,13 @@ test('an Antigravity conversation shows its request, model, files and subagents 
   agy('PostToolUse', { ...child, ...edit('b.js') });
   agy('Stop', { fullyIdle: false });
   let seen = one();
-  assert.deepEqual([seen.id, seen.task, seen.model, seen.state], ['parent', 'Fix the login bug', 'gemini-4-neon-medium', 'working']);
+  assert.deepEqual([seen.id, seen.task, seen.model, seen.state], ['parent', 'Fix the login bug', 'gemini-4-neon-medium', 'idle'], 'a background command keeps fullyIdle false, so it cannot mean working');
   assert.deepEqual(seen.files.map(file => path.basename(file.path)), ['b.js', 'a.js']);
   assert.deepEqual(seen.subagents.map(({ id, type, task, state }) => [id, type, task, state]), [['child', 'research', 'File Reader', 'working']]);
+  agy('Stop', { ...child, fullyIdle: true });
+  assert.equal(one().subagents[0].state, 'done');
+  agy('PreInvocation', child);
+  assert.equal(one().subagents[0].state, 'working', 'a finished subagent can be resumed');
   agy('Stop', { ...child, fullyIdle: true });
   agy('Stop', { fullyIdle: true });
   seen = one();

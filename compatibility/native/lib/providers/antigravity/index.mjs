@@ -12,7 +12,7 @@ import { ownerId } from '../../store.mjs';
 import { validateAntigravityMessageArgs } from './binary.mjs';
 import { hasFreshAntigravityCaller } from './caller.mjs';
 import { ANTIGRAVITY_PARTIAL_LIST_WARNING, ANTIGRAVITY_STALE_LIST_WARNING } from './client.mjs';
-import { getAntigravityHosts, isOpenInCliWindow, listAntigravityConversations, probeAntigravityHost, resolveAntigravityTarget, sendToAntigravity } from './host.mjs';
+import { getAntigravityConversation, getAntigravityHosts, isOpenInCliWindow, listAntigravityConversations, probeAntigravityHost, resolveAntigravityTarget, sendToAntigravity } from './host.mjs';
 
 const runtimeVersion = JSON.parse(fs.readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')).version;
 const baseVersion = value => (typeof value === 'string' && value ? value.split('+')[0] : null);
@@ -143,6 +143,18 @@ function openIn(id, startedFrom) {
   return open === undefined ? {} : { open };
 }
 
+const UUID = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const publicConversation = ({ conversation_id, title = '', status = 'unknown', project_id = '', updated_at = '' }, folders) => ({
+  id: conversation_id,
+  app: 'antigravity',
+  title,
+  status,
+  cwd: sanitizeSingleLine(folders.get(conversation_id) ?? '', 512, '').toWellFormed(),
+  project_id,
+  updated_at,
+  ...openIn(conversation_id, folders),
+});
+
 // Operations
 export async function list(args, context, config) {
   const limit = args.limit ?? 20;
@@ -162,17 +174,24 @@ export async function list(args, context, config) {
   const hosts = await getAntigravityHosts({ stateDir: config.stateDir, signal: context.signal }).catch(() => []);
   throwIfStopped(context.signal);
   const folders = new Map(hosts.map(host => [host.conversationId, host.cwd]));
-  const conversations = (res.conversations ?? []).map(({ conversation_id, title = '', status = 'unknown', project_id = '', updated_at = '' }) => ({
-    id: conversation_id,
-    app: 'antigravity',
-    title,
-    status,
-    cwd: sanitizeSingleLine(folders.get(conversation_id) ?? '', 512, '').toWellFormed(),
-    project_id,
-    updated_at,
-    ...openIn(conversation_id, folders),
-  }));
+  const conversations = (res.conversations ?? []).map(entry => publicConversation(entry, folders));
   return { app: 'antigravity', conversations, warnings: res.warnings ?? [], ...(issues.length ? { issues } : {}) };
+}
+
+/**
+ * The target and every conversation a window shows: enough to check a description in one short round,
+ * where a full listing makes each window read all saved conversations. Undefined when the target is not open.
+ */
+export async function listOpen(targetId, context, config) {
+  if (config.antigravity || !UUID.test(targetId)) return undefined;
+  const hosts = await getAntigravityHosts({ stateDir: config.stateDir, signal: context.signal });
+  const folders = new Map(hosts.map(host => [host.conversationId, host.cwd]));
+  if (openIn(targetId, folders).open !== true) return undefined;
+  const found = await Promise.allSettled([...new Set([targetId, ...folders.keys()])].filter(value => UUID.test(value)).map(conversationId =>
+    getAntigravityConversation({ stateDir: config.stateDir, env: config.env, conversationId, signal: context.signal, platform: config.platform })));
+  throwIfStopped(context.signal);
+  if (found[0].status === 'rejected') return undefined;
+  return { conversations: found.filter(entry => entry.status === 'fulfilled').map(({ value }) => publicConversation(value, folders)) };
 }
 
 export async function listPanelCatalog({ config, exchange, signal }) {
@@ -438,6 +457,7 @@ export const antigravityProvider = Object.freeze({
   validateHistoryId,
   isRelevant,
   list,
+  listOpen,
   listPanelCatalog,
   validateSend,
   deliver,

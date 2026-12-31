@@ -1717,7 +1717,7 @@ async function listFromHostGroups(groups, { limit, signal, direct }) {
         : body;
       try {
         const response = await requestAntigravityHost(host, '/list', hostBody, { signal, timeoutMs: hostTimeoutMs });
-        return { ok: true, result: response.result ?? { conversations: [], warnings: [] } };
+        return { ok: true, shows: new Set(group.map(entry => entry.conversationId)), result: response.result ?? { conversations: [], warnings: [] } };
       } catch (error) {
         if (signal?.aborted) return { ok: false, aborted: true, error };
         groupError = pickPriorityError(groupError, error);
@@ -1764,6 +1764,10 @@ async function listFromHostGroups(groups, { limit, signal, direct }) {
       lastError = pickPriorityError(lastError, entry.error);
       pushIssue(issues, entry.error.reason);
     }
+  }
+  // The window showing a conversation knows its status; the others only read it from disk.
+  for (const { shows, result } of outcomes) {
+    for (const conv of (shows && result.conversations) ?? []) if (shows.has(conv?.conversation_id)) merged.set(conv.conversation_id, conv);
   }
   if (succeeded === 0) {
     throw pickPriorityError(local?.error, lastError) ?? failure('No registered Antigravity host answered the listing request.', 'route_unavailable');
@@ -1850,7 +1854,29 @@ export function isOpenInCliWindow(conversationId) {
   }
 }
 
-async function getFromHostGroups(groups, conversationId, signal, forCaller = false, { hasDirect = false } = {}) {
+const openElsewhere = conversationId => failure('This Antigravity conversation is open in a window that did not start its bridge host from it. '
+  + 'Nothing was sent. Close that window and reopen it with: agy --conversation ' + conversationId,
+'target_unavailable', { deliveryUnknown: false });
+
+/**
+ * CLI windows share conversations on disk, so every window's server claims to know every one of them, and
+ * sending through the wrong one runs the conversation twice. Ask the window that shows it first; another may
+ * answer only when that window is known to have closed.
+ */
+async function getFromHostGroups(groups, conversationId, signal, forCaller = false, options) {
+  const owns = group => group.some(host => host.conversationId === conversationId);
+  const owners = forCaller ? [] : groups.filter(owns);
+  if (!owners.length) return askHostGroups(groups, conversationId, signal, forCaller, options);
+  const found = await askHostGroups(owners, conversationId, signal, false, options);
+  if (found.result) return { ...found, owner: true };
+  const others = groups.filter(group => !owns(group));
+  if (found.archivedError || !found.lastError || (others.length && isOpenInCliWindow(conversationId) === false)) {
+    return found.archivedError || !others.length ? found : askHostGroups(others, conversationId, signal, false, options);
+  }
+  throw found.lastError;
+}
+
+async function askHostGroups(groups, conversationId, signal, forCaller, { hasDirect = false } = {}) {
   const body = forCaller ? { conversationId, forCaller } : { conversationId };
   const baseTimeoutMs = forCaller ? CALLER_GET_TIMEOUT_MS : LIST_HOST_TIMEOUT_MS;
   const rem = remainingMs(signal);
@@ -1909,14 +1935,10 @@ async function getFromHostGroups(groups, conversationId, signal, forCaller = fal
   }));
   throwIfStopped(signal);
   if (!forCaller) {
-    // CLI windows share conversations on disk, so every window's server claims to know
-    // every one of them. Sending through the wrong server runs the conversation twice.
     const owner = outcomes.find(entry => entry.result && entry.host.conversationId === conversationId);
     if (owner) return owner;
     if (outcomes.some(entry => entry.result) && isOpenInCliWindow(conversationId)) {
-      throw failure('This Antigravity conversation is open in a window that did not start its bridge host from it. '
-        + 'Nothing was sent. Close that window and reopen it with: agy --conversation ' + conversationId,
-      'target_unavailable', { deliveryUnknown: false });
+      throw openElsewhere(conversationId);
     }
   }
   let selected;
@@ -1968,13 +1990,15 @@ async function resolveWithDirectLs({ stateDir, env, conversationId, signal, forC
       .filter(group => group.length > 0);
   }
   if (!groups.length) {
+    if (direct && !forCaller && isOpenInCliWindow(conversationId)) throw openElsewhere(conversationId);
     if (direct) return { target: direct, host: null };
     throw failedPreferredError ?? directError;
   }
   annotateDiag({ counts: { hosts: groups.reduce((sum, group) => sum + group.length, 0), groups: groups.length } });
   const found = await getFromHostGroups(groups, conversationId, signal, forCaller, { hasDirect: Boolean(direct) });
   // Listing puts direct first on ties. Use the same winner for precheck and standalone sends.
-  if (direct && (!found.result || !preferConversation(found.result, direct))) return { target: direct, host: null };
+  if (direct && !forCaller && !found.result && isOpenInCliWindow(conversationId)) throw openElsewhere(conversationId);
+  if (direct && !found.owner && (!found.result || !preferConversation(found.result, direct))) return { target: direct, host: null };
   annotateDiag({ transport: 'host' });
   if (found.result) return { target: found.result, host: found.host };
   if (found.archivedError) throw found.archivedError;
@@ -2056,6 +2080,8 @@ export async function sendToAntigravity({
         throw error;
       }
       throwIfStopped(signal);
+      // The window showing this conversation went away mid-send; another may take over only once it has closed.
+      if (preferredHost.conversationId === conversationId && isOpenInCliWindow(conversationId) !== false) throw error;
       failedPreferredError = error;
     }
   }

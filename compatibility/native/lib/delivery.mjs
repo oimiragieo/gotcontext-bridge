@@ -1,3 +1,4 @@
+import { REASONS } from './outcome.mjs';
 import { publicTask } from './tasks.mjs';
 
 /** Public projection only; the durable record and transport receipts stay internal. */
@@ -13,6 +14,8 @@ export function publicDelivery(record) {
     ...(acceptedIntoQueue ? { accepted_into_queue: true } : {}),
     ...(typeof record.manual === 'boolean' ? { manual: record.manual } : {}),
     ...(record.task ? { task: publicTask(record.task) } : {}),
+    ...(record.status === 'failed' && Object.hasOwn(REASONS, record.reason ?? '') ? { reason: record.reason, retry: record.retry ?? REASONS[record.reason].retry }
+      : ['failed', 'uncertain'].includes(record.status) ? { retry: 'inspect' } : {}),
     created_at: record.createdAt,
     ...(record.updatedAt !== undefined ? { updated_at: record.updatedAt } : {}),
     ...(error !== undefined && error !== null ? { error: typeof error === 'string' ? error

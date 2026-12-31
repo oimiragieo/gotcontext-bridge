@@ -29,7 +29,8 @@ import {
 import { MAX_CODEX_CHAT_LIMIT } from '../lib/providers/codex/desktop.mjs';
 // Load tool modules at startup: late imports could mix versions after an in-place update.
 import { warmLedgerWorker } from '../lib/call-store.mjs';
-import { PANEL_CATALOG, executeBridgeTool, hasCodexCallerMetadata, usesClaudeIdentity } from '../lib/bridge-service.mjs';
+import { PANEL_CATALOG } from '../lib/panel.mjs';
+import { executeBridgeTool, hasCodexCallerMetadata, usesClaudeIdentity } from '../lib/bridge-service.mjs';
 import { ALL_DIRECTIONS, DEFAULT_PANEL_APP, ISSUE_SOURCES, PEER_DIRECTIONS, PEER_PROVIDER_IDS, PROVIDER_IDS, PROVIDERS } from '../lib/providers/index.mjs';
 import { ACTIVITY_STATES } from '../lib/activity.mjs';
 import { REPORTED_STATES, TASK_STATES } from '../lib/tasks.mjs';
@@ -88,7 +89,8 @@ const delivery = schema({
   accepted_into_queue: { type: 'boolean', description: 'The recipient confirmed queue admission at send time. This receipt remains true after processing.' },
   task: taskLink,
   created_at: { type: 'integer' }, updated_at: { type: 'integer' },
-  status: { type: 'string', enum: ['sending', 'submitted', 'failed', 'uncertain'] }, error: outputText,
+  status: { type: 'string', enum: ['sending', 'submitted', 'failed', 'uncertain'] }, error: outputText, reason: outputText,
+  retry: { type: 'string', enum: ['same_id', 'after_fix', 'new_id', 'inspect', 'no'], description: 'What to do about a failed or uncertain send; as in outcome.' },
 }, ['message_id', 'from', 'to', 'message', 'created_at', 'status']);
 const listedConversation = schema({
   id: outputText,
@@ -270,7 +272,7 @@ export const TOOLS = [
     inputSchema: schema({ task_id: taskId, context_id: contextId,
       limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Maximum tasks, newest first (default 20).' } }),
     outputSchema: schema({ tasks: { type: 'array', items: schema({ task_id: outputText, to: endpoint, request: outputText,
-      state: { type: 'string', enum: [...REPORTED_STATES], description: 'submitted = no answer yet; answered = replied without stating a state.' },
+      state: { type: 'string', enum: [...REPORTED_STATES], description: 'submitted = no answer yet; uncertain = it may not have arrived; answered = replied without stating a state.' },
       replies: { type: 'integer' }, created_at: { type: 'integer' }, updated_at: { type: 'integer' }, context_id: outputText,
       last_reply_id: outputText, artifacts: artifacts('Results named in the latest reply.') },
     ['task_id', 'to', 'request', 'state', 'replies', 'created_at', 'updated_at']) },
@@ -376,6 +378,9 @@ export const TOOLS = [
   },
 ];
 
+/** The panel exists only in Codex Desktop; other apps refuse its tools, so they are not offered there. */
+const PEER_TOOLS = TOOLS.filter(({ name }) => !name.includes('panel'));
+
 // Sends are destructive: they cannot be recalled or safely repeated. bridge_doctor only
 // registers the calling task, which a repeat leaves unchanged.
 const SENDING = ['send', 'panel_send', 'panel_retry_notice'];
@@ -390,7 +395,7 @@ function validateValue(value, specification, name) {
     if (typeof value !== 'string') throw new Error(`${name} must be a string.`);
     if (specification.minLength && (!value.trim() || value.length < specification.minLength)) throw new Error(`${name} must not be empty.`);
     if (specification.maxLength && value.length > specification.maxLength) throw new Error(`${name} is too long.`);
-    if (specification.enum && !specification.enum.includes(value)) throw new Error(`${name} has an unsupported value.`);
+    if (specification.enum && !specification.enum.includes(value)) throw new Error(`${name} must be one of: ${specification.enum.join(', ')}.`);
     if (specification.pattern && !new RegExp(specification.pattern).test(value)) throw new Error(`${name} has an invalid format.`);
     if (specification.not?.enum?.includes(value)) throw new Error(`${name} is reserved.`);
   } else if (specification.type === 'boolean') {
@@ -419,7 +424,7 @@ function validateArguments(args, tool) {
   if (!object(args)) throw new Error('Tool arguments must be an object.');
   const specification = tool.inputSchema;
   for (const name of Object.keys(args)) {
-    if (!Object.hasOwn(specification.properties, name)) throw new Error('Unknown argument. Use only the fields in this tool’s input schema.');
+    if (!Object.hasOwn(specification.properties, name)) throw new Error(`Unknown argument. ${tool.name} accepts: ${Object.keys(specification.properties).join(', ') || 'no arguments'}.`);
     validateValue(args[name], specification.properties[name], name);
   }
   for (const name of specification.required) {
@@ -813,7 +818,7 @@ export async function runMcpServer({ input = process.stdin, output = process.std
     }
     if (method === 'tools/list') {
       return params?.cursor !== undefined ? rpcError(id, -32602, 'This tool catalog does not use pagination.')
-        : respond({ tools: claudeClient ? [...TOOLS, modInboxTool] : TOOLS });
+        : respond({ tools: claudeClient ? [...PEER_TOOLS, modInboxTool] : antigravityClient || opencodeClient ? PEER_TOOLS : TOOLS });
     }
     if (method === 'tools/call') return callTool(message, request);
     return rpcError(id, -32601, 'Method not found.');

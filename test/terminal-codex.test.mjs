@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import childProcess from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import { performance } from 'node:perf_hooks';
 import { PassThrough } from 'node:stream';
@@ -659,6 +659,29 @@ claudeTest('auto routing refuses an unloaded conversation before reserving a mes
   assert.deepEqual((await executeBridgeTool('list_deliveries', {}, setup.context)).deliveries, []);
   const sent = await executeBridgeTool('send', { app: 'codex', target_id: setup.termId, transport: 'terminal', message: 'changed text', message_id: 'ambiguous' }, setup.context);
   assert.equal(sent.delivery.status, 'submitted', 'the refused message ID must remain reusable');
+});
+
+test('a session open outside the daemon is listed as open and gets messages through its queue; a closed one is refused', { skip: process.platform !== 'win32' }, async t => {
+  const setup = await queueSetup(t, 'ok');
+  const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-home-'));
+  let holder;
+  t.after(async () => {
+    if (holder?.kill()) await once(holder, 'exit');
+    fs.rmSync(codexHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const context = { ...setup.context, env: { ...setup.context.env, CODEX_HOME: codexHome } };
+  const lock = path.join(codexHome, 'thread-writer-locks', `${setup.termId}.lock`);
+  fs.mkdirSync(path.dirname(lock)); fs.writeFileSync(lock, 'x');
+  const send = message_id => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id }, context);
+  await assert.rejects(() => send('closed'), error => error.outcome.reason === 'target_unavailable' && error.outcome.delivered === false && /not open now/.test(error.message));
+  assert.deepEqual(setup.queueCalls(), []);
+  holder = childProcess.spawn('powershell.exe', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${lock}','Open','ReadWrite','ReadWrite'); $f.Lock(0,1); 'held'; [Console]::In.ReadLine()`],
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
+  await once(holder.stdout, 'data');
+  const { conversations } = await executeBridgeTool('list_conversations', { app: 'codex' }, context);
+  assert.equal(conversations.find(entry => entry.id === setup.termId)?.open, true);
+  assert.equal((await send('open')).delivery.status, 'submitted');
+  assert.equal(setup.queueCalls().length, 1);
 });
 
 claudeTest('explicit terminal delivery queues a Desktop-created conversation by exact ID', async t => {

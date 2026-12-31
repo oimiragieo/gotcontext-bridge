@@ -534,6 +534,8 @@ test('public deliveries expose only the stable shape and turn legacy errors into
   const record = { id: 'm', route: { from: { kind: 'claude', id: 'c' }, to: { kind: 'codex', id: 'x', host_id: 'ssh:host' } }, message: 'text', status: 'failed', manual: true,
     createdAt: 1, updatedAt: 2, error: { message: 'Readable failure', code: 42 }, pairId: 'private', senderPid: 5, fingerprint: 'private', receipt: {}, direction: 'to_codex' };
   assert.deepEqual(publicDelivery(record), { message_id: 'm', from: { app: 'claude', id: 'c' }, to: { app: 'codex', id: 'x', host_id: 'ssh:host' }, message: 'text', status: 'failed', manual: true,
-    created_at: 1, updated_at: 2, error: 'Readable failure' });
+    retry: 'inspect', created_at: 1, updated_at: 2, error: 'Readable failure' });
+  const refused = publicDelivery({ ...record, reason: 'target_unavailable' });
+  assert.deepEqual([refused.reason, typeof refused.retry], ['target_unavailable', 'string']);
   for (const error of [42, false, [], { code: 42 }]) assert.equal(typeof publicDelivery({ ...record, error }).error, 'string');
 });
