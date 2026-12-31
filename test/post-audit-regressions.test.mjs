@@ -575,11 +575,10 @@ test('Chaos H3/M1/M2/M3/M4/L1/L2: legacy Codex env vars, stale direct LS fallbac
   });
   assert.match(terminalFramed, /Return transport to the sender’s Codex session not verified\./);
 
-  // M2 & L2: docs/REFERENCE.md has marketplace remove + retiring bridge-claude-codex@keeveeg
+  // The reference says how to remove each marketplace registration
   const refDoc = fs.readFileSync(path.join(projectRoot, 'docs', 'REFERENCE.md'), 'utf8');
   assert.match(refDoc, /claude plugin marketplace remove gotcontext-bridge-local/);
-  assert.match(refDoc, /codex plugin marketplace remove keeveeg/);
-  assert.match(refDoc, /bridge-claude-codex@keeveeg/);
+  assert.match(refDoc, /codex plugin marketplace remove gotcontext-bridge`/);
 
   // M4: Zero "both apps" strings in runtime lock/store/state-dir/bridge-service diagnostics
   for (const rel of ['lib/state-lock.mjs', 'lib/store.mjs', 'lib/state-directory.mjs', 'lib/bridge-service.mjs']) {

@@ -172,7 +172,7 @@ test('failed installations do not prune any older backups', async t => {
           return '[]';
         };
       }
-      await assert.rejects(main([], options), expected);
+      await assert.rejects(main(['--claude', '--codex'], options), expected);
       for (const filename of marketplaceBackups) assert.equal(fs.readFileSync(filename, 'utf8'), 'previous catalog');
       for (const directory of stagedBackups) assert.ok(fs.existsSync(path.join(directory, '.bridge-installed')));
     });
@@ -525,7 +525,6 @@ test('Claude permission grant refuses exact deny or ask conflicts without removi
 test('Claude permission grant respects wildcard and whole-server deny or ask rules', async t => {
   for (const [name, field, rule] of [
     ['wildcard deny', 'deny', 'mcp__*__send'],
-    ['legacy wildcard deny', 'deny', 'mcp__*__send_to_codex'],
     ['wildcard ask', 'ask', `${CLAUDE_SEND_PERMISSION.slice(0, CLAUDE_SEND_PERMISSION.lastIndexOf('__'))}__*`],
     ['whole server deny', 'deny', CLAUDE_SEND_PERMISSION.slice(0, CLAUDE_SEND_PERMISSION.lastIndexOf('__'))],
   ]) {

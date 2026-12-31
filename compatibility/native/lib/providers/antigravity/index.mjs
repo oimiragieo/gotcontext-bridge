@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { beforeWrite, remainingMs, startCall, throwIfStopped } from '../../call-time.mjs';
-import { isLocalAbsolutePath } from '../../child-env.mjs';
+import { isLocalAbsolutePath, readEnvLast } from '../../child-env.mjs';
 import { diagSpan, hashRef } from '../../diagnostics.mjs';
 import { failure } from '../../outcome.mjs';
 import { codexPeerContent, formatSenderLabel, quoted, sanitizeSingleLine } from '../../peer-framing.mjs';
@@ -78,14 +78,6 @@ function parseEpochMsOrNull(value) {
     return validEpochMs(Date.parse(value));
   }
   return null;
-}
-
-function readEnvLast(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return undefined;
-  if (platform !== 'win32') return Object.hasOwn(env, name) ? env[name] : undefined;
-  const upper = name.toUpperCase();
-  const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
-  return match !== undefined ? env[match] : undefined;
 }
 
 export async function isRelevant(config, { who, application, signal } = {}) {

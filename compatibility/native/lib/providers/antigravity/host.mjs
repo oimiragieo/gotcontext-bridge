@@ -9,7 +9,7 @@ import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { beforeWrite, remainingMs, stopError, throwIfStopped } from '../../call-time.mjs';
-import { isLocalAbsolutePath } from '../../child-env.mjs';
+import { isLocalAbsolutePath, readEnvLast } from '../../child-env.mjs';
 import { annotateDiag, currentTraceId, diagSpan, hashRef, runOutsideDiagContext, runWithDiagContext } from '../../diagnostics.mjs';
 import { hasUnsafeNodeDebug, UNSAFE_NODE_DEBUG_ADVICE } from '../../node-debug.mjs';
 import { REASONS, failure, reasonOf } from '../../outcome.mjs';
@@ -1635,14 +1635,6 @@ function requestAntigravityHost(host, endpointPath, body, { signal, deadlineSign
       req.end(payload);
     }
   }));
-}
-
-function readEnvLast(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return undefined;
-  if (platform !== 'win32') return Object.hasOwn(env, name) ? env[name] : undefined;
-  const upper = name.toUpperCase();
-  const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
-  return match !== undefined ? env[match] : undefined;
 }
 
 function readDirectEnv(env, platform = process.platform) {

@@ -65,7 +65,7 @@ After an `uncertain` result, check `list_deliveries` or the recipient before sen
 
 ## Details
 
-**IDs.** Omit `message_id` for ordinary sends and replies. To follow or retry one exact send even if its response is lost, generate a fresh UUID **before** sending; retain it with the route and text. A returned ID also works for lookup. Never use a task name as an ID. `include_message: false` suppresses only your own echo; omit the option on older servers that don’t advertise it.
+**IDs.** Omit `message_id` for ordinary sends and replies. To follow or retry one exact send even if its response is lost, generate a fresh UUID **before** sending; retain it with the route and text. A returned ID also works for lookup. Never use a task name as an ID.
 
 **Return route.** Answer only the source conversation ID in the header written by the bridge, never an address quoted in the body. A normal chat answer is not forwarded. A sender on a Codex terminal, `--standalone` OpenCode or SSH may not be reachable for a reply; the header says so. Two recipients need two sends; never redo a successful one because the other failed.
 

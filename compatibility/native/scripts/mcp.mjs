@@ -38,6 +38,7 @@ import { publishCodexHost, getCodexHosts } from '../lib/providers/codex/host.mjs
 import { hasAntigravityCallerMetadata } from '../lib/providers/antigravity/caller.mjs';
 import { startAntigravityHostServer } from '../lib/providers/antigravity/host.mjs';
 import { hasOpenCodeCallerMetadata } from '../lib/providers/opencode/caller.mjs';
+import { readEnvLast } from '../lib/child-env.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const manifestUrl = ['../plugin.json', '../config/plugin-source.json', '../.claude-plugin/plugin.json']
@@ -56,7 +57,7 @@ const idField = description => ({ ...textProperty(description, 100),
   pattern: '^[a-zA-Z0-9_-]{1,100}$', not: { enum: ['prototype', ...Object.getOwnPropertyNames(Object.prototype)] } });
 const messageId = idField('Omit for a new send or reply. For tracking, choose a UUID before the first send; reuse that ID for lookup or retry.');
 const retryFailed = { type: 'boolean', default: false, description: 'For an eligible recorded no-write failure, use true with the original ID, route and text.' };
-const includeMessage = { type: 'boolean', default: true, description: 'Use false to omit your text from this receipt only.' };
+const includeMessage = { type: 'boolean', default: false, description: 'Use true to repeat your text in this receipt.' };
 const messageText = textProperty('Text to send; at most 65,536 UTF-8 bytes.', 65536);
 const schema = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const outputText = { type: 'string' };
@@ -185,13 +186,6 @@ const uiMessage = schema({ id: outputText, direction: { type: 'string', enum: [.
   primary_note: { type: 'string', const: 'settlement_failed' },
   manual: { type: 'boolean' }, notice_status: outputText, notice_retryable: { type: 'boolean' }, notice_claimed: { type: 'boolean' },
   notice_reason: { type: 'string', enum: Object.keys(REASONS) }, notice_omitted: noticeOmitted }, ['id', 'direction', 'message', 'created_at', 'status']);
-export function readEnvLast(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return undefined;
-  if (platform !== 'win32') return Object.hasOwn(env, name) ? env[name] : undefined;
-  const upper = name.toUpperCase();
-  const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
-  return match !== undefined ? env[match] : undefined;
-}
 const registryOf = (env, platform = process.platform) => readEnvLast(env, 'GOTCONTEXT_BRIDGE_REGISTRY_DIR', platform) ||
   path.join(readEnvLast(env, 'CLAUDE_CONFIG_DIR', platform) || path.join(os.homedir(), '.claude'), 'sessions');
 const appToolMeta = { ui: { visibility: ['app'] }, 'openai/widgetAccessible': true };

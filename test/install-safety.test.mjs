@@ -1,4 +1,3 @@
-import { legacyStage } from './fixtures/legacy-stage.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -10,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { main, prepareInstallation, installApplications, opencodeStageKind, PLUGIN_NAME, RUNTIME_FILES, writeJsonAtomic } from '../scripts/install.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const legacy = 'codex-claude-desktop-bridge';
+const legacy = 'someone-elses-plugin';
 const json = (name, value) => { fs.mkdirSync(path.dirname(name), { recursive: true }); fs.writeFileSync(name, JSON.stringify(value)); };
 const read = name => fs.readFileSync(name, 'utf8');
 function fixture(t) {
@@ -56,19 +55,6 @@ test('Installer privacy keeps client errors private during installation and roll
   assert.ok(f.logs.some(line => line.includes('Prepared')));
   assert.ok(f.logs.every(line => !line.includes(f.homeDir) && !line.includes('PRIVATE')));
   assert.equal(fs.existsSync(f.stage), false);
-});
-
-test('Installer privacy keeps failed legacy cleanup separate from successful installation', async t => {
-  const f = fixture(t);
-  let versionChecks = 0;
-  const result = await main(['--claude'], { ...f.options, execute(app, args) {
-    if (args[0] === '--version' && ++versionChecks === 2) throw new Error(`PRIVATE ${f.homeDir}\nclient stderr`);
-    return '[]';
-  } });
-  assert.equal(result.cleanupPending, true);
-  assert.ok(f.logs.some(line => /legacy cleanup is incomplete.*claude --version failed/.test(line)));
-  assert.ok(f.logs.every(line => !line.includes(f.homeDir) && !/PRIVATE|client stderr/.test(line)));
-  assert.equal(result.destination, f.stage);
 });
 
 test('OpenCode rejects a junction above the parent of an explicit external configuration directory', async t => {
@@ -184,7 +170,7 @@ test('I01: a source copy under the current plugin name is not a stage, even with
   assert.deepEqual(mutations(f.calls), []);
 });
 
-test('A01/A02: malformed catalog and preparation-only cannot unregister or displace a legacy checkout', async t => {
+test('A01/A02: malformed catalog and preparation-only cannot unregister or displace an unrelated checkout', async t => {
   const f = fixture(t); const old = path.join(f.homeDir, 'plugins', legacy); json(path.join(old, 'work.json'), { keep: true });
   const oldRow = { name: legacy, source: { source: 'local', path: `./plugins/${legacy}` } };
   json(f.catalog, {}); await assert.rejects(main([], f.options), /marketplace/);
@@ -333,18 +319,6 @@ test('I04c: pruneInstallationBackups retries transient Windows sharing errors be
   assert.equal(fs.existsSync(result.backupDirectory), true);
 });
 
-test('I05: a held legacy plugin replaces one quoted boolean and refuses an unsupported multiline edit', async t => {
-  for (const key of ['"enabled"', "'enabled'", 'unsupported']) {
-    const f = fixture(t); const config = path.join(f.homeDir, '.codex/config.toml'); fs.mkdirSync(path.dirname(config), { recursive: true });
-    legacyStage(f.homeDir); json(f.catalog, { name: 'personal', plugins: [{ name: legacy, source: { source: 'local', path: `./plugins/${legacy}` } }] });
-    const target = `${legacy}@personal`, original = `[plugins."${target}"]\n${key === 'unsupported' ? 'note = """\ninside string\n"""' : `${key} = true # keep`}\n`;
-    fs.writeFileSync(config, original);
-    const result = await main(['--codex'], { ...f.options, execute(app, args) { if (args[1] === 'remove') throw new Error('held fixture'); return '[]'; } });
-    assert.equal(read(config), key === 'unsupported' ? original : original.replace('true', 'false'));
-    if (key === 'unsupported') assert.equal(result.cleanupPending, true);
-  }
-});
-
 test('PR03/PR08: private settings backup is bounded; similarly named unmanaged copies survive', t => {
   const f = fixture(t); const file = path.join(f.homeDir, 'settings.json');
   fs.writeFileSync(file, '{}\n', { mode: 0o600 }); const extra = `${file}.backup-00000000000000000-12345678-1234-4123-8123-123456789abc`; fs.writeFileSync(extra, 'keep');
@@ -406,17 +380,6 @@ test('rollback removes only its own catalog row after another writer adds an unr
   assert.deepEqual(JSON.parse(read(f.catalog)).plugins, [keep]); assert.equal(fs.existsSync(f.stage), false);
 });
 
-test('an old marketplace name on a different source cannot retire user registrations', async t => {
-  const f = fixture(t), foreign = path.join(f.homeDir, 'user-authored'); fs.mkdirSync(foreign);
-  const result = await main(['--claude'], { ...f.options, execute(app, args) {
-    f.calls.push([app, ...args]);
-    if (args[1] === 'list') return JSON.stringify([{ id: `${legacy}@user-catalog`, scope: 'user' }]);
-    if (args[1] === 'marketplace' && args[2] === 'list') return JSON.stringify([{ name: 'codex-claude-desktop-local', source: { source: 'directory', path: foreign } }]);
-    return '[]';
-  } });
-  assert.equal(result.cleanupPending, true); assert.equal(f.calls.some(args => args.includes('uninstall') || args.includes('remove')), false);
-});
-
 test('Windows stages and their backups do not inherit a shared plugins-folder reader', { skip: process.platform !== 'win32' }, async t => {
   const f = fixture(t), parent = path.dirname(f.stage); fs.mkdirSync(parent);
   assert.equal(spawnSync('icacls.exe', [parent, '/grant', '*S-1-5-32-545:(OI)(CI)(RX)'], { stdio: 'ignore', windowsHide: true }).status, 0);
@@ -424,4 +387,40 @@ test('Windows stages and their backups do not inherit a shared plugins-folder re
   const program = "$me=[Security.Principal.WindowsIdentity]::GetCurrent().User;foreach($file in @($env:FIXTURE_NOW,$env:FIXTURE_OLD)){foreach($r in (Get-Acl -LiteralPath $file).GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])){if ($r.AccessControlType -eq 'Allow' -and $r.IdentityReference -ne $me){exit 2}}};exit 0";
   const file = dir => path.join(dir, 'config/mcp-source.json');
   assert.equal(spawnSync('powershell.exe', ['-NoProfile','-NonInteractive','-Command',program], { env: { ...process.env, FIXTURE_NOW: file(f.stage), FIXTURE_OLD: file(backupDirectory) }, stdio: 'ignore', windowsHide: true }).status, 0);
+});
+
+test('a default install skips an app that is not installed, and refuses only when none is found', async t => {
+  const f = fixture(t);
+  const without = missing => ({ ...f.options, execute(app, args) {
+    if (missing.includes(app)) throw new Error('not found');
+    return f.options.execute(app, args);
+  } });
+  const result = await main([], without(['codex']));
+  assert.deepEqual([Boolean(result.claude), Boolean(result.codex)], [true, false]);
+  assert.ok(f.logs.some(line => /^Skipped Codex/.test(line)));
+  await assert.rejects(main([], without(['claude', 'codex'])), /No supported app was found/);
+  await assert.rejects(main(['--codex'], without(['codex'])), /codex --version failed/, 'an app asked for by name is never skipped');
+});
+
+test('a stage from a release with files this one no longer ships is upgraded', async t => {
+  const f = fixture(t);
+  await main(['--claude'], f.options);
+  const retired = path.join(f.stage, 'lib', 'legacy-environment.mjs');
+  fs.writeFileSync(retired, 'export {};\n');
+  await main(['--claude'], f.options);
+  assert.equal(fs.existsSync(retired), false);
+});
+
+test('installing beside the upstream bridge says how to remove it and changes nothing of it', async t => {
+  const f = fixture(t), plugin = path.join(f.homeDir, '.gemini', 'config', 'plugins', 'multi-agent-bridge');
+  await main(['--claude'], f.options);
+  assert.equal(f.logs.some(line => line.includes('multi-agent-bridge')), false);
+  fs.mkdirSync(plugin, { recursive: true });
+  const settings = path.join(f.homeDir, '.claude', 'settings.json');
+  json(settings, { ...JSON.parse(read(settings)), enabledPlugins: { 'multi-agent-bridge@private-name': true } });
+  await main(['--claude'], f.options);
+  const notice = f.logs.find(line => line.startsWith('multi-agent-bridge is also installed'));
+  assert.match(notice, /claude plugin uninstall multi-agent-bridge; delete ~\/\.gemini\/config\/plugins\/multi-agent-bridge\./);
+  assert.doesNotMatch(notice, /private-name|codex|OpenCode/);
+  assert.ok(fs.existsSync(plugin)); assert.equal(f.calls.some(call => call.includes('uninstall')), false);
 });

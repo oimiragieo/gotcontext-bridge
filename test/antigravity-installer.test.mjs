@@ -570,7 +570,6 @@ test('Installer H3 / M5 / M6: unmanaged sidecar refused, no Claude hooks in Anti
   // M6 + 2B-L1: Failed --antigravity preflight (including ${...} env overrides) must NOT create ~/.gemini/config/ or ~/.gemini/.
   for (const [label, makeEnv] of [
     ['invalid SSH alias', () => ({ GOTCONTEXT_BRIDGE_SSH_HOST: '-bad-option' })],
-    ['legacy env var', () => ({ CLAUDE_CODEX_BRIDGE_STATE_DIR: '/tmp/legacy' })],
     ['${...} stateDir override', homeDir => ({ GOTCONTEXT_BRIDGE_STATE_DIR: path.join(homeDir, '${SECRET}', 'state') })],
     ['${...} antigravity bin override', homeDir => ({ GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: path.join(homeDir, '${SECRET}', 'agy') })],
   ]) {

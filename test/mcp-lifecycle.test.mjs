@@ -11,7 +11,8 @@ import { setImmediate as turn } from 'node:timers/promises';
 import test from 'node:test';
 import { WRITE_RESERVE_MS } from '../lib/call-time.mjs';
 import { outcome } from '../lib/outcome.mjs';
-import { readEnvLast, runMcpServer } from '../scripts/mcp.mjs';
+import { readEnvLast } from '../lib/child-env.mjs';
+import { runMcpServer } from '../scripts/mcp.mjs';
 
 // Promise.withResolvers is not available on the supported Node 20 runtime.
 function deferred() {

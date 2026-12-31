@@ -7,7 +7,6 @@ import { Worker } from 'node:worker_threads';
 import test from 'node:test';
 import { getBridgeConversation } from '../lib/bridge-history.mjs';
 import { listMessages, lookupMessage, repairSettlement, retainSettlement, routedRecord, saveJson } from '../lib/call-store.mjs';
-import { defaultStateDir, ensureStateDirectory, legacyStatePaths } from '../lib/state-directory.mjs';
 import { replaceTextSync } from '../lib/state-files.mjs';
 import { allocateOrder, createSession, finishMessage, getSession, readSession, recordMessage, withStateLock, withStateLockAsync } from '../lib/store.mjs';
 import { nativeFixture } from './native-helpers.mjs';
@@ -150,21 +149,6 @@ test('a waiter polls a held lock without repeatedly creating and deleting public
   assert.equal(withStateLock(root, () => 'done', { probe: () => null }), 'done');
   assert.ok(publications <= 2);
   assert.equal(fs.existsSync(file), false);
-});
-
-test('a pinned legacy root cannot be redirected through a new junction between calls', async t => {
-  const { root } = await nativeFixture(t);
-  const [legacy] = legacyStatePaths(root);
-  const alternate = path.join(root, 'alternate');
-  fs.mkdirSync(legacy, { recursive: true });
-  fs.mkdirSync(alternate);
-  const select = () => defaultStateDir({ homeDir: root, env: { GOTCONTEXT_BRIDGE_STATE_DIR: legacy } });
-  const selected = select();
-  fs.renameSync(legacy, path.join(root, 'original'));
-  fs.symlinkSync(alternate, legacy, process.platform === 'win32' ? 'junction' : 'dir');
-  assert.throws(() => ensureStateDirectory(path.join(selected, 'sender')), { reason: 'state_unavailable' });
-  assert.throws(select, { reason: 'state_unavailable' });
-  assert.deepEqual(fs.readdirSync(alternate), []);
 });
 
 test('a warm worker cannot follow a replaced session directory to an unchanged ledger', async t => {

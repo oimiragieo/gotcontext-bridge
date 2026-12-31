@@ -676,24 +676,6 @@ test('R7-1: non-existent stateDir canonicalizes existing ancestors before/after 
   assert.equal(lookupMessage(owner, draft).prior.status, 'submitted');
 });
 
-test('R7-6: ensureStateDirectory verify() tags untagged inspectDirectory errors as state_unavailable', async t => {
-  const root = await nativeFixture(t);
-  const homeDir = path.join(root.root, 'r7-6-home');
-  const legacyV1 = path.join(homeDir, '.local', 'share', 'claude-codex-bridge');
-  fs.mkdirSync(legacyV1, { recursive: true });
-  assert.equal(
-    defaultStateDir({ homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: legacyV1 } }),
-    fs.realpathSync.native(legacyV1),
-  );
-  // Replace pinned legacy directory with a regular file so inspectDirectory(root) throws untagged Error.
-  fs.rmSync(legacyV1, { recursive: true, force: true });
-  fs.writeFileSync(legacyV1, 'replaced-with-file');
-  assert.throws(
-    () => ensureStateDirectory(path.join(legacyV1, 'nested')),
-    err => err.reason === 'state_unavailable' && /moved or changed/.test(err.message),
-  );
-});
-
 test('R7-7: state-lock retries external lockDir ENOENT with symlink safety, avoids false verifiedLive, and avoids killing Windows helper on lock release', async t => {
   // 7a. External lockDir removal between ensureStateDirectory and publish(lock, owner) recreates and succeeds.
   {
@@ -959,4 +941,57 @@ test('R7-7: state-lock retries external lockDir ENOENT with symlink safety, avoi
     });
     assert.equal(res.stderr, '');
   }
+});
+
+const deadOwner = () => JSON.stringify({ pid: 2147483647, token: randomUUID(), createdAt: 1 });
+
+test('a lock whose owner and cleaner both died is recovered once, even by many processes at the same moment', async t => {
+  const { owner } = await setup(t), dir = path.join(owner.stateDir, 'crashed'), counter = path.join(dir, 'counter');
+  fs.mkdirSync(dir, { recursive: true });
+  const program = `import fs from 'node:fs';
+    import { withStateLockAsync } from ${JSON.stringify(new URL('../lib/state-lock.mjs', import.meta.url).href)};
+    const [dir, counter] = process.argv.slice(1);
+    await withStateLockAsync(dir, async () => {
+      const seen = Number(fs.readFileSync(counter, 'utf8'));
+      await new Promise(done => setTimeout(done, 20));
+      fs.writeFileSync(counter, String(seen + 1));
+    }, { waitMs: 30_000 });`;
+  const run = promisify(execFile);
+  for (let round = 0; round < 3; round++) {
+    fs.writeFileSync(counter, '0');
+    fs.writeFileSync(path.join(dir, 'state.lock'), deadOwner());
+    fs.writeFileSync(path.join(dir, 'state.lock.recovery'), deadOwner());
+    await Promise.all(Array.from({ length: 8 }, () => run(process.execPath, ['--input-type=module', '-e', program, dir, counter], { timeout: 60_000, windowsHide: true })));
+    assert.equal(fs.readFileSync(counter, 'utf8'), '8', 'every process held the lock alone');
+    assert.deepEqual(fs.readdirSync(dir), ['counter'], 'no lock, guard or claim is left');
+  }
+});
+
+test('a cleaner that died while removing a dead cleaner still needs offline recovery', async t => {
+  const { owner } = await setup(t), dir = path.join(owner.stateDir, 'crashed-twice'); fs.mkdirSync(dir, { recursive: true });
+  const guard = deadOwner();
+  fs.writeFileSync(path.join(dir, 'state.lock'), deadOwner());
+  fs.writeFileSync(path.join(dir, 'state.lock.recovery'), guard);
+  fs.writeFileSync(path.join(dir, `state.lock.recovery.${JSON.parse(guard).token}`), deadOwner());
+  await assert.rejects(withStateLockAsync(dir, () => assert.fail('no takeover')), { code: 'LOCK_RECOVERY_INTERRUPTED' });
+});
+
+test('a new send drops messages settled over 30 days ago and leftover temporary files, and nothing else', async t => {
+  const { owner, session } = await setup(t);
+  const route = { from: { kind: 'codex', id: owner.threadId }, to: { kind: 'claude', id: 'peer' } };
+  const add = id => calls.recordMessage(session, { id, direction: 'to_claude', message: id, route });
+  for (const id of ['old-sent', 'old-failed', 'old-uncertain', 'old-panel', 'new-sent']) await add(id);
+  const old = Date.now() - 31 * 24 * 60 * 60 * 1000;
+  updateSession(session, state => {
+    for (const record of Object.values(state.messages)) {
+      record.status = record.id === 'old-failed' ? 'failed' : record.id === 'old-uncertain' ? 'uncertain' : 'submitted';
+      if (record.id === 'old-panel') record.manual = true;
+      if (record.id.startsWith('old')) record.createdAt = record.updatedAt = old;
+    }
+  });
+  const stray = path.join(session.dir, `state.json.1.${randomUUID()}.tmp`), other = path.join(session.dir, 'notes.tmp');
+  fs.writeFileSync(stray, 'x'); fs.writeFileSync(other, 'x');
+  await add('next');
+  assert.deepEqual(Object.values(readSession(session).messages).map(record => record.id).sort(), ['new-sent', 'next', 'old-panel', 'old-uncertain']);
+  assert.deepEqual([fs.existsSync(stray), fs.existsSync(other)], [false, true]);
 });

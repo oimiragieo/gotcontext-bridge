@@ -20,7 +20,7 @@ export const COMMON_RUNTIME_FILES = [
   'hooks/activity.mjs', 'hooks/antigravity-caller.mjs', 'hooks/hooks.json', 'hooks/receive.js',
   'lib/activity.mjs', 'lib/bridge-history.mjs', 'lib/bridge-service.mjs', 'lib/call-store.mjs', 'lib/call-time.mjs',
   'lib/child-env.mjs', 'lib/delivery.mjs', 'lib/diagnostics.mjs', 'lib/directory.mjs', 'lib/entry-point.mjs', 'lib/history-ledger-reader.mjs',
-  'lib/ledger-worker.mjs', 'lib/legacy-environment.mjs', 'lib/local-socket.mjs', 'lib/manual-ledger.mjs',
+  'lib/ledger-worker.mjs', 'lib/local-socket.mjs', 'lib/manual-ledger.mjs',
   'lib/manual-service.mjs', 'lib/node-debug.mjs', 'lib/outcome.mjs', 'lib/panel.mjs', 'lib/peer-framing.mjs',
   'lib/provider-ids.mjs',
   'lib/state-directory.mjs', 'lib/state-files.mjs', 'lib/state-lock.mjs', 'lib/store.mjs', 'lib/tasks.mjs',
@@ -67,13 +67,6 @@ export const LOCAL_CONFIG_ENV_VARS = [
   'GOTCONTEXT_BRIDGE_LOG',
 ];
 const PINNED_CONFIG_ENV_VARS = ['GOTCONTEXT_BRIDGE_INSTALL_ROOT', 'GOTCONTEXT_BRIDGE_CLIENT'];
-export const LEGACY_CODEX_ENV_VARS = [
-  'CLAUDE_CODEX_BRIDGE_STATE_DIR', 'CODEX_CLAUDE_BRIDGE_STATE_DIR',
-  'CLAUDE_CODEX_BRIDGE_REGISTRY_DIR', 'CODEX_CLAUDE_BRIDGE_REGISTRY_DIR',
-  'CLAUDE_CODEX_BRIDGE_CODEX_BIN', 'CODEX_CLAUDE_BRIDGE_CODEX_BIN',
-  'CLAUDE_CODEX_BRIDGE_DAEMON', 'CODEX_CLAUDE_BRIDGE_DAEMON',
-  'CLAUDE_CODEX_BRIDGE_SSH_HOST', 'CODEX_CLAUDE_BRIDGE_SSH_HOST',
-];
 export const CODEX_CONTEXT_ENV_VARS = [
   'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_THREAD_ID', 'CODEX_HOME', 'USERPROFILE', 'HOME', 'PATH', 'XDG_STATE_HOME',
   'CLAUDE_CONFIG_DIR', 'GOTCONTEXT_BRIDGE_STATE_DIR', 'GOTCONTEXT_BRIDGE_REGISTRY_DIR',
@@ -82,13 +75,8 @@ export const CODEX_CONTEXT_ENV_VARS = [
   'GOTCONTEXT_BRIDGE_OPENCODE_URL', 'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE',
   'GOTCONTEXT_BRIDGE_OPENCODE_USERNAME', 'GOTCONTEXT_BRIDGE_OPENCODE_BIN',
   'GOTCONTEXT_BRIDGE_LOG',
-  ...LEGACY_CODEX_ENV_VARS,
 ];
 export const CLAUDE_CONTEXT_ENV_VARS = ['CLAUDE_CODE_MESSAGING_SOCKET', ...LOCAL_CONFIG_ENV_VARS];
-// Runtime-injected by Antigravity itself; never written as static values or forwarded in Claude/Codex manifests.
-export const ANTIGRAVITY_CONTEXT_ENV_VARS = [
-  'ANTIGRAVITY_LS_ADDRESS', 'ANTIGRAVITY_CSRF_TOKEN', 'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_PROJECT_ID',
-];
 const BUNDLED_ASSET_PATHS = new Set(COMMON_RUNTIME_FILES.filter(name => name.startsWith('assets/')).map(name => `./${name}`));
 const INTERFACE_ASSET_FIELDS = ['composerIcon', 'composerIconDark', 'logo', 'logoDark'];
 const INTERFACE_TEXT_FIELDS = ['displayName', 'shortDescription', 'longDescription', 'developerName', 'category'];

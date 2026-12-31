@@ -118,8 +118,15 @@ const pauseOrderRetry = async (ms, signal) => {
   await delay(ms, undefined, { signal }).catch(e => { throwIfStopped(signal); throw e; });
   throwIfStopped(signal);
 };
+/** A process killed between write and rename leaves a full copy of the ledger behind. Only the lock holder writes these. */
+function sweepTemporary(dir) {
+  try {
+    for (const name of fs.readdirSync(dir)) if (/^state\.json\..+\.tmp$/.test(name)) fs.rmSync(path.join(dir, name), { force: true });
+  } catch { /* housekeeping never blocks a send */ }
+}
 export function recordMessage(session, input, { signal } = {}) {
   return store.withStateLockAsync(session.dir, async () => {
+    sweepTemporary(session.dir);
     const order = input.reconcileOnly ? undefined : await store.allocateOrder(session, {
       lock: store.withStateLockAsync,
       save: saveJson,

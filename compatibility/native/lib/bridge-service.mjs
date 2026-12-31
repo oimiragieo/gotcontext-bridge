@@ -9,7 +9,6 @@ import { checkSettlementCapacity, createSession, finishMessage, listMessages, lo
 import { CALL_DEADLINE_MS, deadlineOf, ensureCall, isCancelledError, linkCallSignal, remainingMs, setCallPhase, startCall, stopError, throwIfStopped, waitForSettlement } from './call-time.mjs';
 import { publicDelivery } from './delivery.mjs';
 import { annotateDiag, currentTraceId, diagSpan, hashRef, readRecentDoctorDiagnostics, runWithDiagContext } from './diagnostics.mjs';
-import { legacyEnvironmentWarnings } from './legacy-environment.mjs';
 import { REASONS, errorOutcome, failure, isRetryableFailedOutcome, outcome, sendErrorText } from './outcome.mjs';
 import { antigravityConversationId, hasAntigravityCallerMetadata, hasAntigravitySubagentMetadata, resolveAntigravityCaller } from './providers/antigravity/caller.mjs';
 import { callerSessionId, resolveClaudeCaller } from './providers/claude/sessions.mjs';
@@ -19,20 +18,13 @@ import { readEnv } from './providers/opencode/binary.mjs';
 import { hasOpenCodeCallerMetadata, resolveOpenCodeCaller } from './providers/opencode/caller.mjs';
 import { antigravityProvider, claudeProvider, codexProvider, DEFAULT_PANEL_APP, getProvider, opencodeProvider, PEER_PROVIDER_IDS, PROVIDER_IDS, PROVIDERS } from './providers/index.mjs';
 import { PANEL_TOOLS, runPanelTool } from './panel.mjs';
-import { ensureStateDirectory, stateDirectoryPrivacyWarning, stateDirectoryWarning } from './state-directory.mjs';
+import { ensureStateDirectory, stateDirectoryPrivacyWarning } from './state-directory.mjs';
 import { inspectStateLocks } from './state-lock.mjs';
 import { defaultStateDir, ledgerAt } from './store.mjs';
 import { hadContact, ledgerIdOf, listTasks, resolveTask, taskLine } from './tasks.mjs';
+import { readEnvLast } from './child-env.mjs';
 
 export { codexIdentity, hasCodexCallerMetadata, shouldReportTerminalUnavailable };
-
-function readEnvLast(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return undefined;
-  if (platform !== 'win32') return Object.hasOwn(env, name) ? env[name] : undefined;
-  const upper = name.toUpperCase();
-  const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
-  return match !== undefined ? env[match] : undefined;
-}
 
 function settings(context) {
   const env = context.env || process.env;
@@ -389,9 +381,6 @@ async function bridgeDoctor(context, config) {
     const privacy = state.status === 'fail' ? Promise.resolve()
       : stateDirectoryPrivacyWarning(config.stateDir, { signal: doctorAbort.signal }).catch(error => { throwIfStopped(signal); throw error; });
     privacy.catch(() => {});
-    const migrationWarning = stateDirectoryWarning(config.stateDir);
-    if (migrationWarning) add('state_migration', 'warning', migrationWarning, 'setup_incomplete');
-    for (const warning of legacyEnvironmentWarnings(config.env)) add('legacy_environment', 'warning', warning, 'setup_incomplete');
     const doctorMeta = context.metadata || {};
     const explicitOcClient = isExplicitClient(context, config.env, 'opencode', config.platform);
     const explicitAgClient = isExplicitClient(context, config.env, 'antigravity', config.platform);
@@ -1152,7 +1141,7 @@ async function runBridgeTool(name, args, context) {
   const sent = await sendMessage(args.target_id === undefined ? await resolveRecipient(args, context, config, who) : args, context, config, who);
   if (context.manual) return sent;
   // The public projection is fresh: change no reserved row, transport body, or panel receipt.
-  if (args.include_message === false) delete sent.delivery.message;
+  if (args.include_message !== true) delete sent.delivery.message;
   return { ...sent, summary: sent.delivery.accepted_into_queue
     ? 'Accepted into the recipient’s queue. No resend needed.'
     : 'Handed off; recipient outcome unknown.' };

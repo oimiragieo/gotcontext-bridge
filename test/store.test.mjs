@@ -17,7 +17,7 @@ import { readBoundedJson, replaceTextSync, syncParentDirSync } from '../lib/stat
 import { isLocalAbsolutePath, pinnedPowerShellPath, scrubChildEnv } from '../lib/child-env.mjs';
 import { hasUnsafeNodeDebug, UNSAFE_NODE_DEBUG_ADVICE } from '../lib/node-debug.mjs';
 import { formatSenderLabel, truncateEscaped } from '../lib/peer-framing.mjs';
-import { defaultStatePath, ensureStateDirectory, stateDirectoryPrivacyWarning, stateDirectoryWarning } from '../lib/state-directory.mjs';
+import { stateDirectoryPrivacyWarning } from '../lib/state-directory.mjs';
 import { nativeFixture as fixture } from './native-helpers.mjs';
 
 test('both Windows desktop packages use the same home-based state directory', async t => {
@@ -461,70 +461,6 @@ test('persistent Windows replacement contention stops at the retry deadline and 
     assert.equal(readSession(session).changed, undefined);
     assert.deepEqual(fs.readdirSync(session.dir), ['state.json']);
   });
-
-test('H5 (win32): lowercase drive-letter GOTCONTEXT_BRIDGE_STATE_DIR cannot bypass legacy 1.x state dir detection',
-  { skip: process.platform !== 'win32' && 'Windows drive-letter casing is platform-specific.' }, async t => {
-    const setup = await fixture(t);
-    const homeDir = path.join(setup.root, 'h5-home');
-    const legacyV1 = path.join(homeDir, '.local', 'share', 'claude-codex-bridge');
-    fs.mkdirSync(legacyV1, { recursive: true });
-    const destination = defaultStatePath(homeDir);
-    const flipDrive = p => (/^[A-Z]:/.test(p) ? p[0].toLowerCase() : p[0].toUpperCase()) + p.slice(1);
-    const lowerDest = flipDrive(destination);
-
-    assert.throws(
-      () => defaultStateDir({ homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: lowerDest } }),
-      err => err.reason === 'state_unavailable' && /claude-codex-bridge/.test(err.message),
-    );
-    assert.equal(fs.existsSync(destination), false);
-
-    // Pinning via lowercase drive letter still warns and registers the pin for ensureStateDirectory.
-    const lowerLegacy = flipDrive(legacyV1);
-    assert.equal(defaultStateDir({ homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: lowerLegacy } }).toLowerCase(), legacyV1.toLowerCase());
-    assert.match(stateDirectoryWarning(lowerLegacy, { homeDir }), /claude-codex-bridge/);
-    fs.renameSync(legacyV1, destination);
-    assert.throws(
-      () => ensureStateDirectory(path.join(lowerLegacy, 'sub')),
-      err => err.reason === 'state_unavailable',
-    );
-    assert.equal(fs.existsSync(legacyV1), false);
-  });
-
-test('2A-L8: rejected legacy pin does not pollute legacyPins after offline reconciliation', async t => {
-  const setup = await fixture(t);
-  const homeDir = path.join(setup.root, 'l8-home');
-  const legacyV1 = path.join(homeDir, '.local', 'share', 'claude-codex-bridge');
-  const destination = defaultStatePath(homeDir);
-  fs.mkdirSync(legacyV1, { recursive: true });
-  fs.mkdirSync(destination, { recursive: true });
-
-  // 1. Separate legacy + current default rejects via verifyLegacyPeers and must NOT pin legacyV1's inode.
-  assert.throws(
-    () => defaultStateDir({ homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: legacyV1 } }),
-    err => err.reason === 'state_unavailable' && /separate/.test(err.message),
-  );
-
-  // 2. Mismatched old state env var rejects via oldVariables loop and must NOT pin legacyV1's inode either.
-  fs.rmdirSync(destination);
-  assert.throws(
-    () => defaultStateDir({
-      homeDir,
-      env: {
-        GOTCONTEXT_BRIDGE_STATE_DIR: legacyV1,
-        CLAUDE_CODEX_BRIDGE_STATE_DIR: path.join(homeDir, 'other-dir'),
-      },
-    }),
-    err => err.reason === 'state_unavailable' && /points away/.test(err.message),
-  );
-
-  // 3. Offline reconciliation replaces legacyV1 with a freshly reconciled directory (new inode; keep old dir alive to prevent inode reuse).
-  const archivedOld = path.join(homeDir, 'archived-legacy-v1');
-  fs.renameSync(legacyV1, archivedOld);
-  fs.mkdirSync(legacyV1, { recursive: true });
-
-  // Must succeed cleanly instead of falsely throwing movedPin() from the earlier rejected calls.
-  assert.equal(defaultStateDir({ homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: legacyV1 } }), legacyV1);
-});
 
 test('C4-P1#2: createSession refuses a symlink/junction session directory before writing state.json', async t => {
   const setup = await fixture(t);
@@ -1066,39 +1002,6 @@ test('R8 C7-P2-2: createSession falls back to realpathSync.native(state.cwd) for
     () => createSession({ stateDir: setup.stateDir, threadId: 'r8-alias-cwd', cwd: setup.cwd }),
     { reason: 'state_unavailable' },
   );
-});
-
-test('R8 C7-P2-3: stateDirectoryWarning detects symlink and Windows junction legacy default state directories', async t => {
-  const setup = await fixture(t);
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-
-  // 1. Symlink/junction at ~/.local/share/claude-codex-bridge -> realStateDir is detected whether caller passes real path or link path.
-  const homeDir = path.join(setup.root, 'r8-legacy-link-home');
-  const shareDir = path.join(homeDir, '.local', 'share');
-  const realStateDir = path.join(setup.root, 'real-legacy-target');
-  fs.mkdirSync(shareDir, { recursive: true });
-  fs.mkdirSync(realStateDir, { recursive: true });
-  const legacyLink = path.join(shareDir, 'claude-codex-bridge');
-  fs.symlinkSync(realStateDir, legacyLink, linkType);
-
-  assert.equal(fs.lstatSync(legacyLink).isSymbolicLink(), true);
-  assert.match(stateDirectoryWarning(realStateDir, { homeDir }), /claude-codex-bridge/);
-  assert.match(stateDirectoryWarning(legacyLink, { homeDir }), /claude-codex-bridge/);
-
-  // 2. Unrelated directory does not warn.
-  const otherDir = path.join(setup.root, 'unrelated-state-dir');
-  fs.mkdirSync(otherDir, { recursive: true });
-  assert.equal(stateDirectoryWarning(otherDir, { homeDir }), undefined);
-
-  // 3. Unusable first legacy candidate (regular file) does not hide a valid symlink/junction second legacy candidate.
-  const homeDir2 = path.join(setup.root, 'r8-legacy-link-home-2');
-  const shareDir2 = path.join(homeDir2, '.local', 'share');
-  const realStateDir2 = path.join(setup.root, 'real-legacy-target-2');
-  fs.mkdirSync(shareDir2, { recursive: true });
-  fs.mkdirSync(realStateDir2, { recursive: true });
-  fs.writeFileSync(path.join(shareDir2, 'claude-codex-bridge'), 'not-a-dir');
-  fs.symlinkSync(realStateDir2, path.join(shareDir2, 'codex-claude-desktop-bridge'), linkType);
-  assert.match(stateDirectoryWarning(realStateDir2, { homeDir: homeDir2 }), /codex-claude-desktop-bridge/);
 });
 
 test('R8 C8-P2-3: NODE_OPTIONS splits strictly on ASCII space (0x20), never on tab or NBSP', () => {

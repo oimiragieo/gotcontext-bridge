@@ -127,26 +127,6 @@ test('ST06: the lock inspector reports a reused guard PID, distinguishes an inco
   assert.equal(fs.readFileSync(file, 'utf8'), bytes);
 });
 
-test('ST01: a real 1.0.6 contender recognizes the published Mac owner across a rollback with no start token', { skip: !process.env.BRIDGE_TEST_106_ROOT && 'Requires the pinned release export.' }, async t => {
-  const root = process.env.BRIDGE_TEST_106_ROOT, f = await nativeFixture(t);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version, '1.0.6');
-  const released = await import(pathToFileURL(path.join(root, 'lib/store.mjs')).href);
-  const actual = '2026-03-14T15:09:26.000Z', platform = Object.getOwnPropertyDescriptor(process, 'platform');
-  t.mock.method(Date, 'now', () => Date.parse(actual) - 120_000);
-  // Exercise actual publication and the released reader; only Darwin's platform and OS probe are simulated on Windows.
-  try {
-    Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
-    for (const token of [actual, null]) {
-      const { withStateLock } = await import(`../lib/state-lock.mjs?mac-owner=${Boolean(token)}`);
-      withStateLock(f.root, () => {
-        const owner = JSON.parse(fs.readFileSync(path.join(f.root, 'state.lock'), 'utf8'));
-        assert.equal(released.macLockOwnerAlive(owner, { readStart: () => actual }), true);
-        assert.equal(owner.procStartUtc, token);
-      }, { probe: () => token });
-    }
-  } finally { Object.defineProperty(process, 'platform', platform); }
-});
-
 test('ST07: warm exact selection uses only the indexed ID but retains independent damage reporting', async t => {
   const f = await nativeFixture(t), session = createSession({ ...f, threadId: 'sender' });
   recordMessage(session, draft); recordMessage(session, { ...draft, id: 'other' });
