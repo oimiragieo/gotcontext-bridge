@@ -142,7 +142,8 @@ test('a busy mod delivers accepted messages after their Codex sender processes e
       assert.ok(prompts[index].startsWith('[From Codex terminal session "' + threadId + '"; bridge message "' + args.message_id + '"'));
       assert.equal(prompts[index].split('\n\n').at(-1), args.message);
     }
-    assert.equal(native.connections.length, 0, 'no alternate native delivery');
+    // Looking up a first recipient opens the inbox to see that it is alive; it must never write to it.
+    assert.equal(native.connections.reduce((sum, socket) => sum + socket.bytesRead, 0), 0, 'no alternate native delivery');
   } finally {
     release();
     await mod.end();
