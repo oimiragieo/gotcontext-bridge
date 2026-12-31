@@ -159,7 +159,7 @@ On macOS, the manual panel sends to the selected peer and records the delivery, 
 
 ### Receive peer messages in Claude
 
-The Claude bridge mod receiver is on by default for incoming Codex, Antigravity, and OpenCode messages and confirms `accepted_into_queue: true` once queued in memory. To use Claude's native inbox exclusively, open `/config` and turn off **Use bridge receiver for peer messages** (`receivePeerMessages`) for `gotcontext-bridge`.
+The Claude bridge mod receiver is on by default for incoming Codex, Antigravity, and OpenCode messages and confirms `accepted_into_queue: true` once queued in memory. A message still waiting there is lost if that chat is closed or cleared before Claude takes it, and the sender is not told. To use Claude's native inbox exclusively, open `/config` and turn off **Use bridge receiver for peer messages** (`receivePeerMessages`) for `gotcontext-bridge`.
 
 If inbound policy (`crossSessionInbound`) switches to `hold` or `refuse`, or the mod stops responding for 30 seconds, the receiver attempts to forward pending messages in order to that window's native inbox. It retries at most twice, only when the target is busy or unverified and no write occurred. An uncertain write is never replayed. A persistent failure or shutdown can still lose an in-memory message. Check the receiving chat before resending. Print-mode (`claude -p`) and older installs use the native inbox directly.
 
@@ -189,6 +189,7 @@ If inbound policy (`crossSessionInbound`) switches to `hold` or `refuse`, or the
 | `queued_message_too_long` | The wrapped text exceeds the native queue or CLI argument limit. | Shorten it; use a new ID for changed text if the original ID has a record. |
 | `recipient_unconfirmed` | A first message has no `target_hint`, or a `target_hint` without `target_id` does not settle on one open conversation, or Claude or Codex does not know the `target_id` (Antigravity and OpenCode answer `target_unavailable`). The error describes any candidates. | Send again with the right `app` and `target_id`, plus `target_hint`. |
 | `recipient_mismatch` | `target_hint` does not fit the conversation behind `target_id`, or also fits another open one. | Get the right ID from `find_conversations`, or add a word only the right one has. |
+| `too_many_messages` | An agent sent one conversation 30 messages within an hour or 100 within 24 hours, which can mean two agents keep answering each other. | Stop and tell the user. Messages the user types in the panel are not limited. |
 | `wrong_tool` | This caller cannot use that tool, or addressed its own conversation. | Choose another conversation, or the tool for the indicated client. |
 | `caller_unverified` | The sender's identity could not be verified. | Retry from the intended conversation. |
 | `caller_invalid` | The calling process is not a usable registered client. | Reload the bridge in the intended client. |

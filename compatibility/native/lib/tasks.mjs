@@ -9,6 +9,11 @@ export const TASK_STATES = Object.freeze(['working', 'input_required', 'complete
 export const TERMINAL_STATES = new Set(['completed', 'failed', 'rejected', 'canceled']);
 const ALL_ROWS = Number.MAX_SAFE_INTEGER;
 
+// Two agents can answer each other without end, and every message costs both a model turn. Limits on each
+// direction between two chats also stop a circle of several. The daily one catches slow exchanges.
+const HOUR_MS = 60 * 60_000;
+export const SEND_LIMITS = Object.freeze([{ count: 30, ms: HOUR_MS, span: 'an hour' }, { count: 100, ms: 24 * HOUR_MS, span: '24 hours' }]);
+
 /** What list_tasks can report: the stated states, plus the two that need no statement. */
 export const REPORTED_STATES = Object.freeze(['submitted', 'uncertain', 'answered', ...TASK_STATES]);
 
@@ -74,11 +79,23 @@ export async function hadContact({ from, to }, read) {
   return false;
 }
 
+/** The limit an agent has used up for one recipient, if any. What the user typed in the panel is not counted. */
+export function reachedLimit(rows, to, now = Date.now()) {
+  const sent = rows.filter(row => same(row?.route?.to, to) && !row.manual && row.status !== 'failed' && row.createdAt <= now);
+  return SEND_LIMITS.find(({ count, ms }) => sent.filter(row => row.createdAt > now - ms).length >= count);
+}
+
+/** Refuse one more message in an exchange that looks like a loop. Runs under the ledger lock, so sends made together all count. */
+export function checkLoop(rows, to) {
+  const limit = reachedLimit(rows, to);
+  if (limit) throw failure(`Nothing was sent. This conversation has sent that one ${limit.count} messages within ${limit.span}, which can mean two agents keep answering each other. Stop and tell the user. Sending works again once enough of those messages are older than that.`, 'too_many_messages');
+}
+
 /** One bridge-authored line for the recipient. Every value is quoted, so it cannot end the line. */
 export function taskLine(task) {
   if (!task) return '';
   const parts = [];
-  if (task.inReplyTo) parts.push(`Answers ${quoted(task.inReplyTo)}, task ${quoted(task.id)}${task.state ? `, state ${task.state} (the sender’s claim)` : ''}.`);
+  if (task.inReplyTo) parts.push(`Answers ${quoted(task.inReplyTo)}, task ${quoted(task.id)}${task.state ? `, state ${task.state} (the sender’s claim)` : ''}.${TERMINAL_STATES.has(task.state) ? ' No answer is needed.' : ''}`);
   if (task.contextId) parts.push(`Context ${quoted(task.contextId)}.`);
   if (task.artifacts) parts.push(`Artifacts named by the sender: ${task.artifacts.map(file => `${quoted(file.name)} at ${quoted(file.uri)}${file.version ? ` version ${quoted(file.version)}` : ''}`).join('; ')}.`);
   return parts.join(' ');

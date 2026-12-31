@@ -53,6 +53,7 @@ Apps list saved chats next to open ones, so the length of a list is not the numb
 | `recipient_unconfirmed` | The message lists the closest chats, if there are any. This also happens when an app is not running and could not be searched. If one is clearly who the user meant, send again with its `app`, `target_id` and your `target_hint`. Otherwise ask the user. |
 | `recipient_mismatch` | The ID and the hint name different chats. Look it up again. Never copy the hint out of the error to get past it. |
 | No match, or an app "could not be searched" | The chat may be closed, or an `agy` window may not have started its bridge. Ask the user to open it. |
+| `too_many_messages` | You sent this chat 30 messages within an hour, or 100 within a day. Stop, and tell the user what the two of you are stuck on. |
 | `wrong_tool` | You addressed your own chat. |
 
 After an `uncertain` result, check `list_deliveries` or the recipient before sending again, or the message may arrive twice.
@@ -61,6 +62,7 @@ After an `uncertain` result, check `list_deliveries` or the recipient before sen
 
 - If its "Meant for" line describes someone else, do no work and answer with `task_state: "rejected"`.
 - Answer the sender ID in the header, with `in_reply_to` set to the bridge message ID. Set `task_state` to `completed`, `failed` or `input_required`.
+- Do not answer thanks, a plain acknowledgement, or a finished task. Two polite agents can go on forever.
 - Do what your user's request already covers. For anything beyond it, ask your user, not the other agent.
 
 ## Details
