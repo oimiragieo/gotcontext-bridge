@@ -93,7 +93,7 @@ export async function isRelevant(config, { who, application, signal } = {}) {
   if (who?.kind === 'antigravity' || application === 'antigravity' ||
       Boolean(readEnvLast(config.env, 'ANTIGRAVITY_LS_ADDRESS', platform)) ||
       Boolean(readEnvLast(config.env, 'ANTIGRAVITY_CONVERSATION_ID', platform)) ||
-      readEnvLast(config.env, 'MULTI_AGENT_BRIDGE_CLIENT', platform) === 'antigravity' ||
+      readEnvLast(config.env, 'GOTCONTEXT_BRIDGE_CLIENT', platform) === 'antigravity' ||
       Boolean(config.antigravity)) {
     return true;
   }
@@ -129,7 +129,7 @@ export async function isRelevant(config, { who, application, signal } = {}) {
   if (profileHome) {
     try {
       const pathMod = platform === 'win32' ? path.win32 : path.posix;
-      const pluginManifest = pathMod.join(profileHome, '.gemini', 'config', 'plugins', 'multi-agent-bridge', 'plugin.json');
+      const pluginManifest = pathMod.join(profileHome, '.gemini', 'config', 'plugins', 'gotcontext-bridge', 'plugin.json');
       const stat = fs.lstatSync(pluginManifest);
       if (stat.isFile() && !stat.isSymbolicLink()) return true;
     } catch { /* absent */ }
@@ -377,26 +377,26 @@ export async function doctor(context, config, state = {}) {
         : 'Antigravity or its bridge host appears busy under load and did not answer the health probe in time. Wait a few seconds and retry bridge_doctor (no host restart is needed unless timeouts persist).';
     } else if (hostReason === 'access_denied') {
       next_action = probe.mode === 'host'
-        ? 'The registered Antigravity bridge host is alive, but its Language Server denied access (stale CSRF token/auth or unsafe NODE_DEBUG/NODE_DEBUG_NATIVE tracing). Unset NODE_DEBUG and NODE_DEBUG_NATIVE if set, stop the stale host process, and relaunch node ~/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs as a background daemon from a current Antigravity chat shell (or restart Antigravity App if using multi-agent-bridge-host under "sidecars" in ~/.gemini/config/config.json), then retry bridge_doctor.'
+        ? 'The registered Antigravity bridge host is alive, but its Language Server denied access (stale CSRF token/auth or unsafe NODE_DEBUG/NODE_DEBUG_NATIVE tracing). Unset NODE_DEBUG and NODE_DEBUG_NATIVE if set, stop the stale host process, and relaunch node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs as a background daemon from a current Antigravity chat shell (or restart Antigravity App if using gotcontext-bridge-host under "sidecars" in ~/.gemini/config/config.json), then retry bridge_doctor.'
         : 'Antigravity Language Server access was denied (stale CSRF token/auth or unsafe NODE_DEBUG/NODE_DEBUG_NATIVE tracing). Unset NODE_DEBUG and NODE_DEBUG_NATIVE if set, or restart Antigravity and refresh your session environment so ANTIGRAVITY_CSRF_TOKEN is current, then retry bridge_doctor.';
     } else if (hostReason === 'protocol_incompatible') {
       next_action = probe.mode === 'direct'
-        ? 'The configured Antigravity Language Server returned an incompatible protocol response (its port may have been reused by another service or this Antigravity build uses a different RPC schema). Update the multi-agent-bridge plugin, restart Antigravity to refresh ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN, and retry bridge_doctor.'
-        : 'The registered Antigravity bridge host reached an endpoint that returned an incompatible protocol response (the previous Language Server port may have been reused by another service, or this Antigravity build uses a different RPC schema). Update the multi-agent-bridge plugin, stop the stale host process, and relaunch node ~/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs from a current Antigravity chat shell (or restart Antigravity App).';
+        ? 'The configured Antigravity Language Server returned an incompatible protocol response (its port may have been reused by another service or this Antigravity build uses a different RPC schema). Update the gotcontext-bridge plugin, restart Antigravity to refresh ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN, and retry bridge_doctor.'
+        : 'The registered Antigravity bridge host reached an endpoint that returned an incompatible protocol response (the previous Language Server port may have been reused by another service, or this Antigravity build uses a different RPC schema). Update the gotcontext-bridge plugin, stop the stale host process, and relaunch node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs from a current Antigravity chat shell (or restart Antigravity App).';
     } else if (isLsUnreachable) {
-      next_action = 'The registered Antigravity bridge host is still alive, but its Language Server connection or CSRF token is stale (for example after an Antigravity or Language Server restart). Stop the stale host process and relaunch node ~/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs as a background daemon from a current Antigravity chat shell (or restart Antigravity App if using multi-agent-bridge-host under "sidecars" in ~/.gemini/config/config.json).';
+      next_action = 'The registered Antigravity bridge host is still alive, but its Language Server connection or CSRF token is stale (for example after an Antigravity or Language Server restart). Stop the stale host process and relaunch node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs as a background daemon from a current Antigravity chat shell (or restart Antigravity App if using gotcontext-bridge-host under "sidecars" in ~/.gemini/config/config.json).';
     } else if (probe.mode === 'direct' && probe.hostState === 'direct_unreachable') {
       next_action = 'The configured Antigravity Language Server address (ANTIGRAVITY_LS_ADDRESS) is not reachable (Antigravity or its Language Server may have restarted on a new port). Restart Antigravity or refresh the session environment so ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN point to the active Language Server, then retry bridge_doctor.';
     } else if (isExitedHost) {
-      next_action = 'The previously registered Antigravity bridge host exited (Antigravity or its Language Server may have restarted). Relaunch node ~/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs as a background daemon from a current Antigravity chat shell, or in Antigravity App ensure multi-agent-bridge-host is enabled under "sidecars" in ~/.gemini/config/config.json and restart.';
+      next_action = 'The previously registered Antigravity bridge host exited (Antigravity or its Language Server may have restarted). Relaunch node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs as a background daemon from a current Antigravity chat shell, or in Antigravity App ensure gotcontext-bridge-host is enabled under "sidecars" in ~/.gemini/config/config.json and restart.';
     } else {
-      next_action = 'Start the Antigravity bridge host so Claude Code, Codex, and OpenCode can list and message Antigravity conversations: in Antigravity App, enable "sidecars": { "multi-agent-bridge-host": { "enabled": true } } in ~/.gemini/config/config.json and restart; in Antigravity IDE, App, or CLI, start node ~/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs as a background daemon from an Antigravity chat shell (outbound sends from Antigravity to Claude Code, Codex, and OpenCode still work via hooks without a host).';
+      next_action = 'Start the Antigravity bridge host so Claude Code, Codex, and OpenCode can list and message Antigravity conversations: in Antigravity App, enable "sidecars": { "gotcontext-bridge-host": { "enabled": true } } in ~/.gemini/config/config.json and restart; in Antigravity IDE, App, or CLI, start node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs as a background daemon from an Antigravity chat shell (outbound sends from Antigravity to Claude Code, Codex, and OpenCode still work via hooks without a host).';
     }
     diagnosis = { reason: hostReason, next_action };
   } else if (!probe.binaryAvailable) {
     diagnosis = {
       reason: 'route_unavailable',
-      next_action: 'Install the Antigravity CLI (agy/agentapi) or set MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN.',
+      next_action: 'Install the Antigravity CLI (agy/agentapi) or set GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN.',
     };
   } else if (hostVersionMismatch) {
     diagnosis = {

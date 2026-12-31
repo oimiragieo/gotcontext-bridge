@@ -122,7 +122,7 @@ export function resolveCodexExecutable({ env = process.env, exists, read = readS
   const isWin = platform === 'win32';
   const pathMod = isWin ? path.win32 : path.posix;
   const delimiter = isWin ? ';' : ':';
-  const rawOverride = readEnv(env, 'MULTI_AGENT_BRIDGE_CODEX_BIN', { caseInsensitive: isWin });
+  const rawOverride = readEnv(env, 'GOTCONTEXT_BRIDGE_CODEX_BIN', { caseInsensitive: isWin });
   const override = typeof rawOverride === 'string' ? rawOverride : '';
   if (override) {
     if (!isLocalAbsolutePath(override, platform)) return null;

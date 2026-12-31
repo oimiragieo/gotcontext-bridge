@@ -231,10 +231,10 @@ async function setupCodexDesktopPipe(h, { threadId = `codex-${crypto.randomUUID(
 async function spawnSidecar(h, { lsAddress, csrfToken, fakeBin, cliLogFile }) {
   const hostFile = path.join(h.stateDir, 'antigravity-host.json');
   const env = cleanBaseEnv(h.root, {
-    MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
+    GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
     ANTIGRAVITY_LS_ADDRESS: lsAddress,
     ANTIGRAVITY_CSRF_TOKEN: csrfToken,
-    MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: fakeBin.binPath,
+    GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: fakeBin.binPath,
     FAKE_ANTIGRAVITY_LOG_FILE: cliLogFile,
     FAKE_ANTIGRAVITY_MODE: 'ok',
   });
@@ -399,7 +399,7 @@ function runHookSubprocess(payload, { env, cwd = repoRoot, args = [] }) {
 
 async function fireCallMcpToolHook(h, {
   conversationId,
-  serverName = 'multi-agent-bridge_multi-agent-bridge',
+  serverName = 'gotcontext-bridge_gotcontext-bridge',
   toolName,
   argumentsObj,
   toolCallId = `call_${crypto.randomUUID().slice(0, 12)}`,
@@ -416,7 +416,7 @@ async function fireCallMcpToolHook(h, {
         ...(argumentsObj !== undefined ? { Arguments: argumentsObj } : {}),
       },
     },
-  }, { env: cleanBaseEnv(h.root, { MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir }), args: ['--event=PreToolUse'] });
+  }, { env: cleanBaseEnv(h.root, { GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir }), args: ['--event=PreToolUse'] });
   assert.equal(output, '');
 }
 
@@ -491,8 +491,8 @@ test('Scenario 1: Full 3-way ping-pong relay (Claude Code <-> Codex Desktop <-> 
   // Spawn 3 real MCP servers: Claude Code, Codex Desktop (parentProxy so ppid != Claude pid), Antigravity (exact live Desktop env: ZERO ANTIGRAVITY_*)
   const claudeMcp = await spawnMcpClient(h, {
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
       CLAUDE_CODE_MESSAGING_SOCKET: claude.claudePipe.pipePath,
     }),
     clientInfo: { name: 'claude-code', version: '2.1.335' },
@@ -501,8 +501,8 @@ test('Scenario 1: Full 3-way ping-pong relay (Claude Code <-> Codex Desktop <-> 
   const codexMcp = await spawnMcpClient(h, {
     parentProxy: true,
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
       CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath,
       CODEX_THREAD_ID: codex.threadId,
     }),
@@ -511,8 +511,8 @@ test('Scenario 1: Full 3-way ping-pong relay (Claude Code <-> Codex Desktop <-> 
 
   const agMcp = await spawnMcpClient(h, {
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
     }),
     clientInfo: { name: 'antigravity-client', version: 'v1.0.0' },
   });
@@ -611,7 +611,7 @@ test('Scenario 1: Full 3-way ping-pong relay (Claude Code <-> Codex Desktop <-> 
   assert.match(agCalls2[1].content, new RegExp(`from-kind="codex" from-id="${codex.threadId}" bridge-message="s1-cx-to-ag"`));
 
   // Directions 5 & 6: Claude -> Codex Desktop and Antigravity -> Codex Desktop
-  // (Local Desktop pipe on Windows; macOS enforces SSH-only Codex routing when MULTI_AGENT_BRIDGE_SSH_HOST is unset.)
+  // (Local Desktop pipe on Windows; macOS enforces SSH-only Codex routing when GOTCONTEXT_BRIDGE_SSH_HOST is unset.)
   const agToCxArgs = {
     app: 'codex',
     target_id: codex.threadId,
@@ -650,11 +650,11 @@ test('Scenario 1: Full 3-way ping-pong relay (Claude Code <-> Codex Desktop <-> 
       arguments: { app: 'codex', target_id: codex.threadId, message: 'macOS SSH policy check', message_id: 's1-cl-to-cx' },
     });
     assert.equal(clToCxMac.result.isError, true);
-    assert.equal(clToCxMac.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'setup_incomplete');
+    assert.equal(clToCxMac.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'setup_incomplete');
 
     const agToCxMac = await agMcp.request('tools/call', { name: 'send', arguments: agToCxArgs });
     assert.equal(agToCxMac.result.isError, true);
-    assert.equal(agToCxMac.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'setup_incomplete');
+    assert.equal(agToCxMac.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'setup_incomplete');
   }
 
   // Verify all 3 isolated ledgers via list_deliveries
@@ -699,15 +699,15 @@ test('Scenario 2: 3 simultaneous parallel Antigravity conversations sharing one 
   h.runHook = runHookStreams;
   const claude = await setupClaudeRegistry(h, { name: 'Claude Target S2' });
   const codex = await setupCodexDesktopPipe(h, { threadId: 'codex-s2-thread' });
-  const hookEnv = cleanBaseEnv(h.root, { MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir });
+  const hookEnv = cleanBaseEnv(h.root, { GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir });
 
   // Publish Codex Desktop host on Windows via a real Codex MCP initialize
   if (process.platform === 'win32') {
     const codexMcp = await spawnMcpClient(h, {
       parentProxy: true,
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
         CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath,
         CODEX_THREAD_ID: codex.threadId,
       }),
@@ -719,8 +719,8 @@ test('Scenario 2: 3 simultaneous parallel Antigravity conversations sharing one 
   // One shared real Antigravity MCP process (exact live antigravity-client, ZERO ANTIGRAVITY_* env!)
   const agMcp = await spawnMcpClient(h, {
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
     }),
     clientInfo: { name: 'antigravity-client', version: 'v1.0.0' },
   });
@@ -825,7 +825,7 @@ test('Scenario 2: 3 simultaneous parallel Antigravity conversations sharing one 
   await fireCallMcpToolHook(h, { conversationId: convB, toolName: 'list_deliveries', argumentsObj: {} });
   const ambiguousList = await agMcp.request('tools/call', { name: 'list_deliveries', arguments: {} });
   assert.equal(ambiguousList.result.isError, true);
-  assert.equal(ambiguousList.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'caller_unverified');
+  assert.equal(ambiguousList.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'caller_unverified');
 });
 
 test('Scenario 3: Claude Code launched inside Antigravity integrated terminal stays Claude, sends cross-app, receives via claude_mod_inbox, and publishes no duplicate host', async t => {
@@ -851,8 +851,8 @@ test('Scenario 3: Claude Code launched inside Antigravity integrated terminal st
     const codexMcp = await spawnMcpClient(h, {
       parentProxy: true,
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
         CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath,
         CODEX_THREAD_ID: codex.threadId,
       }),
@@ -866,11 +866,11 @@ test('Scenario 3: Claude Code launched inside Antigravity integrated terminal st
   const claudeMcp = await spawnMcpClient(h, {
     cwd: fakeBin.cwd,
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
       ANTIGRAVITY_LS_ADDRESS: ls.lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
-      MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: fakeBin.binPath,
+      GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: fakeBin.binPath,
       FAKE_ANTIGRAVITY_LOG_FILE: cliLogFile,
       FAKE_ANTIGRAVITY_MODE: 'ok',
     }),
@@ -916,8 +916,8 @@ test('Scenario 3: Claude Code launched inside Antigravity integrated terminal st
 
   const agMcp = await spawnMcpClient(h, {
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
     }),
     clientInfo: { name: 'antigravity-client', version: 'v1.0.0' },
   });
@@ -955,8 +955,8 @@ test('Scenario 4: Codex Desktop panel (bridge_panel, panel_send, panel_history) 
   const codexMcp = await spawnMcpClient(h, {
     parentProxy: true,
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
       CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath,
       CODEX_THREAD_ID: codex.threadId,
     }),
@@ -1062,8 +1062,8 @@ test('Scenario 5: 3 simultaneous Antigravity surfaces (App + IDE + CLI) merge ne
   const claude = await setupClaudeRegistry(h, { name: 'Claude 3-Surface' });
   const claudeMcp = await spawnMcpClient(h, {
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
       CLAUDE_CODE_MESSAGING_SOCKET: claude.claudePipe.pipePath,
     }),
     clientInfo: { name: 'claude-code', version: '2.1.335' },
@@ -1134,8 +1134,8 @@ test('Scenario 6: Antigravity before sidecar is enabled handles pre-init server/
     const codexMcp = await spawnMcpClient(h, {
       parentProxy: true,
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
         CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath,
         CODEX_THREAD_ID: codex.threadId,
       }),
@@ -1151,8 +1151,8 @@ test('Scenario 6: Antigravity before sidecar is enabled handles pre-init server/
   const agMcp = await spawnMcpClient(h, {
     autoInit: false,
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
     }),
   });
 
@@ -1207,7 +1207,7 @@ test('Scenario 6: Antigravity before sidecar is enabled handles pre-init server/
     assert.equal(codex.receivedPrompts.length, 1);
   } else {
     assert.equal(sentCx.result.isError, true);
-    assert.equal(sentCx.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'setup_incomplete');
+    assert.equal(sentCx.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'setup_incomplete');
   }
 
   // 5. bridge_doctor reports application: 'antigravity', ready: false, and guides starting the Antigravity bridge host
@@ -1222,7 +1222,7 @@ test('Scenario 6: Antigravity before sidecar is enabled handles pre-init server/
   assert.equal(doc.result.structuredContent.checks.find(c => c.name === 'caller')?.status, 'pass');
   assert.equal(doc.result.structuredContent.checks.find(c => c.name === 'antigravity_host')?.status, 'fail');
   assert.equal(doc.result.structuredContent.diagnosis?.reason, 'route_unavailable');
-  assert.match(doc.result.structuredContent.diagnosis?.next_action ?? '', /multi-agent-bridge-host.*config\.json/i);
+  assert.match(doc.result.structuredContent.diagnosis?.next_action ?? '', /gotcontext-bridge-host.*config\.json/i);
   assert.match(doc.result.structuredContent.diagnosis?.next_action ?? '', /antigravity-host\.mjs/i);
   assert.doesNotMatch(doc.result.structuredContent.diagnosis?.next_action ?? '', /Automations/i);
   assert.match(doc.result.structuredContent.diagnosis?.next_action ?? '', /outbound sends.*hooks/i);

@@ -24,7 +24,7 @@ const starts = { [process.pid]: windows ? '133700000000000000' : 'Thu Oct  8 02:
 const processProbe = async pid => starts[pid] ? { start: starts[pid] } : { missing: true };
 const listTool = { name: 'list_threads', namespace: 'codex_app', inputSchema: { type: 'object', properties: { limit: { type: 'integer' } } } };
 const codexCaller = { 'x-codex-turn-metadata': JSON.stringify({ thread_id: 'codex-caller' }) };
-const unusedPipe = () => windows ? `\\\\.\\pipe\\multi-agent-bridge-test-${randomUUID()}` : `/tmp/codex-claude-test-${randomUUID()}.sock`;
+const unusedPipe = () => windows ? `\\\\.\\pipe\\gotcontext-bridge-test-${randomUUID()}` : `/tmp/codex-claude-test-${randomUUID()}.sock`;
 
 /** A temporary Claude registry and bridge state beside a Codex daemon that is not running. */
 async function world(t) {
@@ -33,7 +33,7 @@ async function world(t) {
   fs.mkdirSync(registryDir);
   // The Codex route under test is local. Claude identity and sockets still use the actual OS.
   const context = { platform: 'win32', processProbe, registryDir, stateDir: daemon.stateDir, daemon: daemon.daemon, parentPid: process.pid,
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: daemon.stateDir, MULTI_AGENT_BRIDGE_REGISTRY_DIR: registryDir } };
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: daemon.stateDir, GOTCONTEXT_BRIDGE_REGISTRY_DIR: registryDir } };
   return { ...daemon, registryDir, context };
 }
 
@@ -118,7 +118,7 @@ test('F02: with only an earlier launch, or no registration at all, discovery and
   // Use the supported no-daemon configuration. Cold proxy startup must
   // not contribute to the budget for rejecting a closed Desktop pipe.
   delete setup.context.daemon;
-  setup.context.env.MULTI_AGENT_BRIDGE_DAEMON = 'off';
+  setup.context.env.GOTCONTEXT_BRIDGE_DAEMON = 'off';
   const inbox = await mockPipe(t);
   claudeWindow(setup, { socketPath: inbox.pipePath });
   await assert.rejects(sendCodex(setup, 'f02-none'), error => error.outcome.reason === 'route_unavailable' &&

@@ -155,7 +155,7 @@ async function setupUnifiedPanelFixture(t, { withClaude = true, antigravityConve
     env: {
       CODEX_APP_TOOLS_PIPE_PATH: codexPipe.pipePath,
       CLAUDE_CONFIG_DIR: claudeConfigDir,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
     processProbe: async () => ({ start: procStart }),
     antigravity,
@@ -890,7 +890,7 @@ test('runCoalescedPanelScan isolates differing env/adapters and isolates Caller 
     stateDir: fixture.stateDir,
     registryDir: regA,
     metadata: { 'x-codex-turn-metadata': { thread_id: owner } },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeA, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeA, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity: g1.adapter,
   });
   await g1.started;
@@ -898,7 +898,7 @@ test('runCoalescedPanelScan isolates differing env/adapters and isolates Caller 
     stateDir: fixture.stateDir,
     registryDir: regA,
     metadata: { 'x-codex-turn-metadata': { thread_id: owner } },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeA, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeA, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity: g2.adapter,
   });
   await g2.started;
@@ -934,7 +934,7 @@ test('runCoalescedPanelScan isolates differing env/adapters and isolates Caller 
     stateDir: fixture.stateDir,
     registryDir: regA,
     metadata: { 'x-codex-turn-metadata': { thread_id: owner } },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeA, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeA, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity: sharedEnvAdapter,
   });
   await waitE1;
@@ -943,7 +943,7 @@ test('runCoalescedPanelScan isolates differing env/adapters and isolates Caller 
     stateDir: fixture.stateDir,
     registryDir: regA,
     metadata: { 'x-codex-turn-metadata': { thread_id: owner } },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeB, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeB, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity: sharedEnvAdapter,
   });
   await waitE2;
@@ -952,7 +952,7 @@ test('runCoalescedPanelScan isolates differing env/adapters and isolates Caller 
     stateDir: fixture.stateDir,
     registryDir: regB,
     metadata: { 'x-codex-turn-metadata': { thread_id: owner } },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeA, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeA, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity: sharedEnvAdapter,
   });
   await waitE3;
@@ -985,7 +985,7 @@ test('runCoalescedPanelScan isolates differing env/adapters and isolates Caller 
     stateDir: isoStateDir,
     registryDir: regA,
     metadata: { 'x-codex-turn-metadata': { thread_id: owner } },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeA, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: pipePath, CLAUDE_CONFIG_DIR: claudeA, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity: diagAdapter,
   };
   const ac1 = new AbortController();
@@ -1167,7 +1167,7 @@ test('R7-2: panelScanKey isolates NODE_DEBUG/NODE_DEBUG_NATIVE, absent vs empty 
   const baseEnv = {
     CODEX_APP_TOOLS_PIPE_PATH: pipePath,
     CLAUDE_CONFIG_DIR: claudeDir,
-    MULTI_AGENT_BRIDGE_DAEMON: 'off',
+    GOTCONTEXT_BRIDGE_DAEMON: 'off',
   };
   const baseCtx = env => ({
     stateDir: fixture.stateDir,
@@ -1193,7 +1193,7 @@ test('R7-2: panelScanKey isolates NODE_DEBUG/NODE_DEBUG_NATIVE, absent vs empty 
   await runConcurrentPair(baseCtx({ ...baseEnv }), baseCtx({ ...baseEnv, HOME: '' }));
 
   // 3. config.env === process.env vs shallow copy { ...process.env } never coalesce.
-  const envKeys = ['CODEX_APP_TOOLS_PIPE_PATH', 'CLAUDE_CONFIG_DIR', 'MULTI_AGENT_BRIDGE_DAEMON'];
+  const envKeys = ['CODEX_APP_TOOLS_PIPE_PATH', 'CLAUDE_CONFIG_DIR', 'GOTCONTEXT_BRIDGE_DAEMON'];
   const savedEnv = Object.fromEntries(envKeys.map(k => [k, process.env[k]]));
   t.after(() => {
     for (const k of envKeys) {
@@ -1208,7 +1208,7 @@ test('R7-2: panelScanKey isolates NODE_DEBUG/NODE_DEBUG_NATIVE, absent vs empty 
   );
 });
 
-test('R7-3: list_conversations propagates every OpenCode caller error and matches win32 MULTI_AGENT_BRIDGE_CLIENT case-insensitively', async t => {
+test('R7-3: list_conversations propagates every OpenCode caller error and matches win32 GOTCONTEXT_BRIDGE_CLIENT case-insensitively', async t => {
   const fixture = await nativeFixture(t);
   let lists = 0;
   const opencode = {
@@ -1216,7 +1216,7 @@ test('R7-3: list_conversations propagates every OpenCode caller error and matche
     async get() { return null; },
   };
 
-  // 1. Spoofed OpenCode caller metadata without opencodeClient or MULTI_AGENT_BRIDGE_CLIENT must reject (never swallowed!).
+  // 1. Spoofed OpenCode caller metadata without opencodeClient or GOTCONTEXT_BRIDGE_CLIENT must reject (never swallowed!).
   await assert.rejects(
     executeBridgeTool('list_conversations', { app: 'opencode' }, {
       stateDir: fixture.stateDir,
@@ -1238,14 +1238,14 @@ test('R7-3: list_conversations propagates every OpenCode caller error and matche
     { reason: 'caller_invalid' },
   );
 
-  // 3. Lowercase multi_agent_bridge_client on win32 is recognized by isExplicitClient even with inherited CLAUDE_CODE_MESSAGING_SOCKET.
+  // 3. Lowercase gotcontext_bridge_client on win32 is recognized by isExplicitClient even with inherited CLAUDE_CODE_MESSAGING_SOCKET.
   await assert.rejects(
     executeBridgeTool('list_conversations', { app: 'opencode' }, {
       platform: 'win32',
       stateDir: fixture.stateDir,
       env: {
         CLAUDE_CODE_MESSAGING_SOCKET: 'stale-parent-socket',
-        multi_agent_bridge_client: 'opencode',
+        gotcontext_bridge_client: 'opencode',
       },
       metadata: { [OPENCODE_META_KEY]: 'ses_missing_on_server' },
       opencode,
@@ -1301,7 +1301,7 @@ test('R11 C8-P2-2: executeBridgeTool preserves diagnostic ok/lvl/reason/delivere
   ]);
   const f = await setupUnifiedPanelFixture(t, { withClaude: false, antigravityConversations: agConvs });
   t.after(() => resetDiagnosticsCache());
-  const warnContext = { ...f.context, env: { ...f.context.env, MULTI_AGENT_BRIDGE_LOG: 'warn' } };
+  const warnContext = { ...f.context, env: { ...f.context.env, GOTCONTEXT_BRIDGE_LOG: 'warn' } };
 
   // 1. Healthy panel_send produces 0 disk writes at default warn level.
   const okSend = await executeBridgeTool('panel_send', {
@@ -1437,9 +1437,9 @@ test('R11 C1-P2-1: bridge-service forwards platform to defaultStateDir and uses 
     registryDir: absentRegistry,
     parentPid: 2_147_483_647,
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: badStateFile,
-      multi_agent_bridge_state_dir: goodState,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_STATE_DIR: badStateFile,
+      gotcontext_bridge_state_dir: goodState,
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   assert.equal(winOverrideWins.checks.find(c => c.name === 'state_directory')?.status, 'pass');
@@ -1449,9 +1449,9 @@ test('R11 C1-P2-1: bridge-service forwards platform to defaultStateDir and uses 
     registryDir: absentRegistry,
     parentPid: 2_147_483_647,
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: goodState,
-      multi_agent_bridge_state_dir: badStateFile,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_STATE_DIR: goodState,
+      gotcontext_bridge_state_dir: badStateFile,
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   assert.equal(winLowerBadWins.checks.find(c => c.name === 'state_directory')?.status, 'fail');
@@ -1461,9 +1461,9 @@ test('R11 C1-P2-1: bridge-service forwards platform to defaultStateDir and uses 
     registryDir: absentRegistry,
     parentPid: 2_147_483_647,
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: goodState,
-      multi_agent_bridge_state_dir: badStateFile,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_STATE_DIR: goodState,
+      gotcontext_bridge_state_dir: badStateFile,
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   assert.equal(darwinIgnoresLower.checks.find(c => c.name === 'state_directory')?.status, 'pass');
@@ -1482,7 +1482,7 @@ test('R11 C1-P2-1: bridge-service forwards platform to defaultStateDir and uses 
     parentPid: 2_147_483_647,
     env: {
       antigravity_conversation_id: 'ag-lower-hint',
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   assert.equal(agWinLower.application, 'antigravity');
@@ -1495,7 +1495,7 @@ test('R11 C1-P2-1: bridge-service forwards platform to defaultStateDir and uses 
     env: {
       ANTIGRAVITY_CONVERSATION_ID: 'ag-stale',
       antigravity_conversation_id: '',
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   assert.equal(agWinCleared.application, 'unknown');
@@ -1507,7 +1507,7 @@ test('R11 C1-P2-1: bridge-service forwards platform to defaultStateDir and uses 
     parentPid: 2_147_483_647,
     env: {
       antigravity_conversation_id: 'ag-lower-hint',
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   assert.equal(agDarwinLower.application, 'unknown');
@@ -1520,7 +1520,7 @@ test('R11 C1-P2-1: bridge-service forwards platform to defaultStateDir and uses 
     parentPid: 2_147_483_647,
     env: {
       codex_thread_id: 'startup-lower-only',
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   assert.match(codexWinLower.checks.find(c => c.name === 'caller')?.detail ?? '', /Codex task context/);
@@ -1533,7 +1533,7 @@ test('R11 C1-P2-1: bridge-service forwards platform to defaultStateDir and uses 
     env: {
       CODEX_THREAD_ID: 'startup-stale',
       codex_thread_id: '',
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   assert.doesNotMatch(codexWinCleared.checks.find(c => c.name === 'caller')?.detail ?? '', /Codex task context/);
@@ -1545,7 +1545,7 @@ test('R11 C1-P2-1: bridge-service forwards platform to defaultStateDir and uses 
     parentPid: 2_147_483_647,
     env: {
       codex_thread_id: 'startup-lower-only',
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   assert.doesNotMatch(codexDarwinLower.checks.find(c => c.name === 'caller')?.detail ?? '', /Codex task context/);

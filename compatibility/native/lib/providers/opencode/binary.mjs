@@ -96,7 +96,7 @@ function defaultFileProbe(platform) {
 export function findOpenCodeBinary(env = process.env, { platform = process.platform, homeDir, exists } = {}) {
   const pathMod = platform === 'win32' ? path.win32 : path.posix;
   const probe = exists ?? defaultFileProbe(platform);
-  const override = readEnv(env, 'MULTI_AGENT_BRIDGE_OPENCODE_BIN', platform).trim();
+  const override = readEnv(env, 'GOTCONTEXT_BRIDGE_OPENCODE_BIN', platform).trim();
   if (override) {
     if (!isLocalAbsolutePath(override, platform)) return null;
     return probe(override) ? override : null;

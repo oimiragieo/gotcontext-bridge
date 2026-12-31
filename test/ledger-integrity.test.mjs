@@ -158,7 +158,7 @@ test('a pinned legacy root cannot be redirected through a new junction between c
   const alternate = path.join(root, 'alternate');
   fs.mkdirSync(legacy, { recursive: true });
   fs.mkdirSync(alternate);
-  const select = () => defaultStateDir({ homeDir: root, env: { MULTI_AGENT_BRIDGE_STATE_DIR: legacy } });
+  const select = () => defaultStateDir({ homeDir: root, env: { GOTCONTEXT_BRIDGE_STATE_DIR: legacy } });
   const selected = select();
   fs.renameSync(legacy, path.join(root, 'original'));
   fs.symlinkSync(alternate, legacy, process.platform === 'win32' ? 'junction' : 'dir');

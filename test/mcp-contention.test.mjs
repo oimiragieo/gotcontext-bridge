@@ -121,8 +121,8 @@ for (const ledger of ['sender', 'manual', 'host']) for (const mode of ['cancel',
       HOME: dirs.home, USERPROFILE: dirs.home, APPDATA: dirs.roaming, LOCALAPPDATA: dirs.local,
       XDG_CONFIG_HOME: dirs.config, XDG_DATA_HOME: dirs.local, XDG_STATE_HOME: dirs.state, XDG_CACHE_HOME: dirs.tmp,
       TEMP: dirs.tmp, TMP: dirs.tmp, CLAUDE_CONFIG_DIR: dirs.claude, CODEX_HOME: dirs.codex,
-      MULTI_AGENT_BRIDGE_STATE_DIR: dirs.state, MULTI_AGENT_BRIDGE_REGISTRY_DIR: dirs.registry,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off', CODEX_APP_TOOLS_PIPE_PATH: codex.pipePath,
+      GOTCONTEXT_BRIDGE_STATE_DIR: dirs.state, GOTCONTEXT_BRIDGE_REGISTRY_DIR: dirs.registry,
+      GOTCONTEXT_BRIDGE_DAEMON: 'off', CODEX_APP_TOOLS_PIPE_PATH: codex.pipePath,
       FIXTURE_PROCESS_START: processStart, FIXTURE_HELD_LOCK: lock,
       ...(mode === 'deadline' && { FIXTURE_DEADLINE_MS: String(deadlineMs) }),
       // Optional file URL to scripts/mcp.mjs in the source tree being tested.
@@ -162,7 +162,7 @@ for (const ledger of ['sender', 'manual', 'host']) for (const mode of ['cancel',
         assert.equal(result?.isError, true);
         const machine = { outcome: { reason: 'deadline', delivered: false, retry: 'same_id' } };
         assert.deepEqual(JSON.parse(result.content[1].text), machine);
-        assert.deepEqual(result._meta['multi-agent-bridge/outcome'], machine);
+        assert.deepEqual(result._meta['gotcontext-bridge/outcome'], machine);
         assert.match(result.content[0].text, /message not sent|no message was sent/i);
         const settled = await client.event('settled');
         assert.ok(settled.stop === 'BRIDGE_DEADLINE' || settled.remainingMs <= 0, 'the deadline timer or monotonic check stopped the call');

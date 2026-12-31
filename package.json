@@ -1,15 +1,15 @@
 {
-  "name": "multi-agent-bridge",
+  "name": "gotcontext-bridge",
   "version": "2.1.2",
-  "author": "KeeVeeG",
+  "author": "oimiragieo",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/KeeVeeG/multi-agent-bridge.git"
+    "url": "git+https://github.com/oimiragieo/gotcontext-bridge.git"
   },
-  "homepage": "https://github.com/KeeVeeG/multi-agent-bridge#readme",
+  "homepage": "https://github.com/oimiragieo/gotcontext-bridge#readme",
   "bugs": {
-    "url": "https://github.com/KeeVeeG/multi-agent-bridge/issues"
+    "url": "https://github.com/oimiragieo/gotcontext-bridge/issues"
   },
   "private": true,
   "type": "module",

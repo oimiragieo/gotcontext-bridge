@@ -40,14 +40,14 @@ export function hasOpenCodeCallerMetadata(meta) {
 function hasExplicitServiceOverride({ env, opencode, platform }) {
   return Boolean(
     opencode ||
-    readEnv(env, 'MULTI_AGENT_BRIDGE_OPENCODE_URL', platform) ||
-    readEnv(env, 'MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE', platform).trim(),
+    readEnv(env, 'GOTCONTEXT_BRIDGE_OPENCODE_URL', platform) ||
+    readEnv(env, 'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE', platform).trim(),
   );
 }
 
 /**
  * Resolve and verify the calling OpenCode conversation from per-call MCP metadata.
- * - Requires trusted OpenCode context (opencodeClient === true || env.MULTI_AGENT_BRIDGE_CLIENT === 'opencode').
+ * - Requires trusted OpenCode context (opencodeClient === true || env.GOTCONTEXT_BRIDGE_CLIENT === 'opencode').
  * - Fails closed if _meta['ai.opencode/sessionID'] is missing or malformed.
  * - Verifies existence, rejects subagent sessions (parentID -> access_denied), and rejects archived sessions
  *   whenever an explicit override, live service registration, or damaged registration exists.
@@ -66,7 +66,7 @@ export async function resolveOpenCodeCaller({
   fallbackToOsHome,
 } = {}) {
   throwIfStopped(signal);
-  const trustedClient = opencodeClient === true || readEnv(env, 'MULTI_AGENT_BRIDGE_CLIENT', platform) === 'opencode';
+  const trustedClient = opencodeClient === true || readEnv(env, 'GOTCONTEXT_BRIDGE_CLIENT', platform) === 'opencode';
   const hasMeta = hasOpenCodeCallerMetadata(metadata);
 
   if (!trustedClient && !hasMeta) {

@@ -29,7 +29,7 @@ class InstallerError extends Error {}
 function installerMessage(error) {
   if (error instanceof InstallerError) return error.message;
   if (error?.reason === 'state_unavailable') {
-    return 'Cannot verify the shared bridge state directory. Stop all bridge apps and installers, back up existing state and reconcile old and current delivery records before selecting MULTI_AGENT_BRIDGE_STATE_DIR in every client. Do not resend messages during recovery.';
+    return 'Cannot verify the shared bridge state directory. Stop all bridge apps and installers, back up existing state and reconcile old and current delivery records before selecting GOTCONTEXT_BRIDGE_STATE_DIR in every client. Do not resend messages during recovery.';
   }
   const code = error?.code;
   if (typeof code === 'string' && Object.hasOwn(os.constants.errno, code)) {
@@ -38,8 +38,8 @@ function installerMessage(error) {
   return 'The installer could not complete this operation. Check the installation source and the configuration of each selected client.';
 }
 
-const CLAUDE_MARKETPLACE = 'multi-agent-local';
-const ANTIGRAVITY_SIDECAR_ID = 'multi-agent-bridge-host';
+const CLAUDE_MARKETPLACE = 'gotcontext-bridge-local';
+const ANTIGRAVITY_SIDECAR_ID = 'gotcontext-bridge-host';
 const TOOL_PREFIX = `mcp__plugin_${PLUGIN_NAME}_${PLUGIN_NAME}`;
 const LEGACY_RELEASES = [
   {
@@ -56,13 +56,13 @@ const LEGACY_RELEASES = [
     packageName: 'claude-codex-bridge',
     localMarketplace: 'claude-codex-local',
     gitMarketplace: 'keeveeg',
-    repos: ['KeeVeeG/claude-codex-bridge', 'KeeVeeG/multi-agent-bridge'],
+    repos: ['KeeVeeG/claude-codex-bridge'],
     retireGitMarketplaceRepos: ['KeeVeeG/claude-codex-bridge'],
     prefix: 'mcp__plugin_bridge-claude-codex_bridge-claude-codex',
   },
 ];
 const LEGACY_SEND_PERMISSIONS = LEGACY_RELEASES.map(entry => `${entry.prefix}__send_to_codex`);
-const publicMarkets = new Set(['personal', CLAUDE_MARKETPLACE, ...LEGACY_RELEASES.flatMap(entry => [entry.localMarketplace, entry.gitMarketplace])]);
+const publicMarkets = new Set(['personal', PLUGIN_NAME, CLAUDE_MARKETPLACE, ...LEGACY_RELEASES.flatMap(entry => [entry.localMarketplace, entry.gitMarketplace])]);
 
 // Only known bridge selectors may appear in copyable commands. Private marketplace
 // names (including extra fields returned by a CLI) stay in the actual invocation.
@@ -1123,7 +1123,7 @@ function contained(parent, child) {
 
 // Recognize installer output before moving it. A name, a plugin manifest, or a backup suffix is not ownership.
 const stageMarker = '.bridge-installed';
-const markerText = 'multi-agent-bridge installer v2\n';
+const markerText = 'gotcontext-bridge installer v2\n';
 const stageStamp = /^\d+\.\d+\.\d+\+codex\.\d{17}$/;
 const backupSuffix = /^\d{17}-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 function namedBackup(name) {
@@ -1270,10 +1270,10 @@ export function antigravityStageKind(directory, { allowEmptySubdirs = true } = {
     const read = name => readJson(path.join(directory, name));
     const agManifest = read('plugin.json'), sourceManifest = read('config/plugin-source.json'), pkg = read('package.json');
     const mcpConfig = read('mcp_config.json'), hooks = read('hooks.json');
-    if (agManifest.name !== PLUGIN_NAME || agManifest.displayName !== 'Multi-Agent Bridge' || agManifest.logo !== 'assets/bridge.svg' ||
+    if (agManifest.name !== PLUGIN_NAME || agManifest.displayName !== 'GotContext Bridge' || agManifest.logo !== 'assets/bridge.svg' ||
         sourceManifest.name !== PLUGIN_NAME || sourceManifest.version !== agManifest.version ||
         pkg.name !== PLUGIN_NAME || pkg.version !== agManifest.version ||
-        mcpConfig?.mcpServers?.[PLUGIN_NAME]?.command !== 'node' || !object(hooks?.['multi-agent-bridge-caller'])) return null;
+        mcpConfig?.mcpServers?.[PLUGIN_NAME]?.command !== 'node' || !object(hooks?.['gotcontext-bridge-caller'])) return null;
     return 'owned';
   } catch { return null; }
 }
@@ -1392,7 +1392,7 @@ export function opencodeStageKind(directory, { allowEmptySubdirs = true } = {}) 
     const sourceManifest = read('config/plugin-source.json'), sourceMcp = read('config/mcp-source.json'), pkg = read('package.json');
     const server = sourceMcp?.mcpServers?.[PLUGIN_NAME];
     if (sourceManifest.name !== PLUGIN_NAME || pkg.name !== PLUGIN_NAME || pkg.version !== sourceManifest.version ||
-        server?.command !== 'node' || server.env?.MULTI_AGENT_BRIDGE_CLIENT !== 'opencode') return null;
+        server?.command !== 'node' || server.env?.GOTCONTEXT_BRIDGE_CLIENT !== 'opencode') return null;
     return 'owned';
   } catch { return null; }
 }
@@ -1499,7 +1499,7 @@ function refuseLink(filename) {
 }
 
 // Backup ownership is explicit. Never glob or remove older sibling backups: their names are not proof.
-const backupFolder = '.multi-agent-bridge-backups';
+const backupFolder = '.gotcontext-bridge-backups';
 const secureWindowsDirectory = `
 $ErrorActionPreference = 'Stop'
 # One complete input line; no EOF wait or module discovery in a fresh Windows profile.
@@ -2572,7 +2572,7 @@ function planOpenCodeConfig({ configDir, serverEntry }) {
   const nextDoc = structuredClone(parsed);
   const mcp = { ...(nextDoc.mcp ?? {}) };
   const servers = { ...(mcp.servers ?? {}) };
-  // Migrate any legacy flat v1 mcp["multi-agent-bridge"] entry to v2 mcp.servers["multi-agent-bridge"]
+  // Migrate any legacy flat v1 mcp["gotcontext-bridge"] entry to v2 mcp.servers["gotcontext-bridge"]
   // while preserving all other v1 flat mcp.<other> and v2 mcp.servers.<other> entries.
   if (Object.hasOwn(mcp, PLUGIN_NAME)) delete mcp[PLUGIN_NAME];
   servers[PLUGIN_NAME] = effectiveEntry;
@@ -2628,8 +2628,8 @@ function prepareOpenCodeStage({ root, bundle, homeDir, env, baseEnv, build, live
   const ocPortableMcp = structuredClone(bundle.mcp);
   ocPortableMcp.mcpServers[PLUGIN_NAME].env = {
     ...baseEnv,
-    MULTI_AGENT_BRIDGE_INSTALL_ROOT: ocDestination,
-    MULTI_AGENT_BRIDGE_CLIENT: 'opencode',
+    GOTCONTEXT_BRIDGE_INSTALL_ROOT: ocDestination,
+    GOTCONTEXT_BRIDGE_CLIENT: 'opencode',
   };
   const serverEntry = opencodeMcpServerEntry({
     mcpScriptPath: path.join(ocDestination, 'scripts', 'mcp.mjs'),
@@ -3097,8 +3097,8 @@ function prepareAntigravityStage({ root, bundle, homeDir, stateDir, baseEnv, bui
   const agPortableMcp = structuredClone(bundle.mcp);
   agPortableMcp.mcpServers[PLUGIN_NAME].env = {
     ...baseEnv,
-    MULTI_AGENT_BRIDGE_INSTALL_ROOT: agDestination,
-    MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
+    GOTCONTEXT_BRIDGE_INSTALL_ROOT: agDestination,
+    GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
   };
   const agGenerated = antigravityPluginFiles(agManifest, agPortableMcp, { stateDir, installRoot: agDestination });
   try {
@@ -3441,44 +3441,44 @@ function prepareAntigravityStage({ root, bundle, homeDir, stateDir, baseEnv, bui
 
 function resolveInstallEnv({ bundle, homeDir, env, log = () => {} }) {
   let sshAlias;
-  const sshEntry = readEnvPresence(env, 'MULTI_AGENT_BRIDGE_SSH_HOST', process.platform);
+  const sshEntry = readEnvPresence(env, 'GOTCONTEXT_BRIDGE_SSH_HOST', process.platform);
   if (sshEntry.present) {
     try { sshAlias = validateSshHostAlias(sshEntry.value); }
-    catch { throw new InstallerError('MULTI_AGENT_BRIDGE_SSH_HOST must be an SSH host alias without options or shell characters.'); }
+    catch { throw new InstallerError('GOTCONTEXT_BRIDGE_SSH_HOST must be an SSH host alias without options or shell characters.'); }
   }
   const supplied = bundle.mcp.mcpServers[PLUGIN_NAME].env;
   // Installer output carries the previous profile's pins. Do not transplant them into a second profile.
-  const rawSourceConfig = bundle.native && supplied?.MULTI_AGENT_BRIDGE_INSTALL_ROOT ? {} : { ...(supplied ?? {}) };
-  delete rawSourceConfig.MULTI_AGENT_BRIDGE_CLIENT;
+  const rawSourceConfig = bundle.native && supplied?.GOTCONTEXT_BRIDGE_INSTALL_ROOT ? {} : { ...(supplied ?? {}) };
+  delete rawSourceConfig.GOTCONTEXT_BRIDGE_CLIENT;
   const sourceConfig = rawSourceConfig;
   const stateEnv = { ...sourceConfig, ...env };
-  const configuredStateDir = readValidatedPathEnv(stateEnv, 'MULTI_AGENT_BRIDGE_STATE_DIR');
+  const configuredStateDir = readValidatedPathEnv(stateEnv, 'GOTCONTEXT_BRIDGE_STATE_DIR');
   if (process.platform === 'win32') {
     for (const key of Object.keys(stateEnv)) {
-      if (key.toUpperCase() === 'MULTI_AGENT_BRIDGE_STATE_DIR') delete stateEnv[key];
+      if (key.toUpperCase() === 'GOTCONTEXT_BRIDGE_STATE_DIR') delete stateEnv[key];
     }
   } else {
-    delete stateEnv.MULTI_AGENT_BRIDGE_STATE_DIR;
+    delete stateEnv.GOTCONTEXT_BRIDGE_STATE_DIR;
   }
-  if (configuredStateDir) stateEnv.MULTI_AGENT_BRIDGE_STATE_DIR = configuredStateDir;
+  if (configuredStateDir) stateEnv.GOTCONTEXT_BRIDGE_STATE_DIR = configuredStateDir;
   const stateDir = path.resolve(defaultStateDir({ homeDir, env: stateEnv, log }));
-  const baseEnv = { ...sourceConfig, MULTI_AGENT_BRIDGE_STATE_DIR: stateDir };
-  if (sshAlias !== undefined) baseEnv.MULTI_AGENT_BRIDGE_SSH_HOST = sshAlias;
-  if (baseEnv.MULTI_AGENT_BRIDGE_SSH_HOST !== undefined) {
-    try { baseEnv.MULTI_AGENT_BRIDGE_SSH_HOST = validateSshHostAlias(baseEnv.MULTI_AGENT_BRIDGE_SSH_HOST); }
-    catch { throw new InstallerError('MULTI_AGENT_BRIDGE_SSH_HOST must be an SSH host alias without options or shell characters.'); }
+  const baseEnv = { ...sourceConfig, GOTCONTEXT_BRIDGE_STATE_DIR: stateDir };
+  if (sshAlias !== undefined) baseEnv.GOTCONTEXT_BRIDGE_SSH_HOST = sshAlias;
+  if (baseEnv.GOTCONTEXT_BRIDGE_SSH_HOST !== undefined) {
+    try { baseEnv.GOTCONTEXT_BRIDGE_SSH_HOST = validateSshHostAlias(baseEnv.GOTCONTEXT_BRIDGE_SSH_HOST); }
+    catch { throw new InstallerError('GOTCONTEXT_BRIDGE_SSH_HOST must be an SSH host alias without options or shell characters.'); }
   }
-  for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'MULTI_AGENT_BRIDGE_REGISTRY_DIR']) {
+  for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GOTCONTEXT_BRIDGE_REGISTRY_DIR']) {
     const validated = readValidatedPathEnv(env, key);
     if (validated) baseEnv[key] = path.resolve(validated);
   }
   readValidatedPathEnv(env, 'XDG_CONFIG_HOME');
   for (const key of [
-    'MULTI_AGENT_BRIDGE_CODEX_BIN', 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN',
-    'MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE', 'MULTI_AGENT_BRIDGE_OPENCODE_BIN',
+    'GOTCONTEXT_BRIDGE_CODEX_BIN', 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN',
+    'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE', 'GOTCONTEXT_BRIDGE_OPENCODE_BIN',
   ]) {
     const raw = readEnv(env, key, process.platform);
-    const openCode = key.startsWith('MULTI_AGENT_BRIDGE_OPENCODE_');
+    const openCode = key.startsWith('GOTCONTEXT_BRIDGE_OPENCODE_');
     const candidate = openCode ? raw.trim() || baseEnv[key]?.trim() : raw || baseEnv[key];
     if (/[\r\n\0]/.test(raw) || (candidate && (!isLocalAbsolutePath(candidate) ||
         /^[\\/]{2}/.test(candidate) || (process.platform === 'win32' && /^\\\\/.test(path.resolve(candidate))) ||
@@ -3486,33 +3486,33 @@ function resolveInstallEnv({ bundle, homeDir, env, log = () => {} }) {
       throw new InstallerError(`Invalid ${key}: must be a local absolute path.`);
     }
     if (candidate) {
-      if (key === 'MULTI_AGENT_BRIDGE_CODEX_BIN' && process.platform === 'win32' && !/\.exe$/i.test(candidate)) {
-        throw new InstallerError('MULTI_AGENT_BRIDGE_CODEX_BIN must point to a native Codex .exe, not a .cmd/.bat shim or script.');
+      if (key === 'GOTCONTEXT_BRIDGE_CODEX_BIN' && process.platform === 'win32' && !/\.exe$/i.test(candidate)) {
+        throw new InstallerError('GOTCONTEXT_BRIDGE_CODEX_BIN must point to a native Codex .exe, not a .cmd/.bat shim or script.');
       }
       baseEnv[key] = openCode ? path.resolve(candidate) : candidate;
     }
   }
-  if (readEnv(env, 'MULTI_AGENT_BRIDGE_DAEMON', process.platform) === 'off') baseEnv.MULTI_AGENT_BRIDGE_DAEMON = 'off';
-  if (readEnv(env, 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST', process.platform) === 'off') baseEnv.MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST = 'off';
-  const openCodeUrl = readEnv(env, 'MULTI_AGENT_BRIDGE_OPENCODE_URL', process.platform);
+  if (readEnv(env, 'GOTCONTEXT_BRIDGE_DAEMON', process.platform) === 'off') baseEnv.GOTCONTEXT_BRIDGE_DAEMON = 'off';
+  if (readEnv(env, 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST', process.platform) === 'off') baseEnv.GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST = 'off';
+  const openCodeUrl = readEnv(env, 'GOTCONTEXT_BRIDGE_OPENCODE_URL', process.platform);
   if (openCodeUrl !== '') {
-    try { baseEnv.MULTI_AGENT_BRIDGE_OPENCODE_URL = validateLoopbackUrl(openCodeUrl); }
-    catch { throw new InstallerError('MULTI_AGENT_BRIDGE_OPENCODE_URL must be a loopback http:// URL with an explicit port and no credentials or path.'); }
+    try { baseEnv.GOTCONTEXT_BRIDGE_OPENCODE_URL = validateLoopbackUrl(openCodeUrl); }
+    catch { throw new InstallerError('GOTCONTEXT_BRIDGE_OPENCODE_URL must be a loopback http:// URL with an explicit port and no credentials or path.'); }
   }
-  const openCodeUser = readEnv(env, 'MULTI_AGENT_BRIDGE_OPENCODE_USERNAME', process.platform);
+  const openCodeUser = readEnv(env, 'GOTCONTEXT_BRIDGE_OPENCODE_USERNAME', process.platform);
   if (openCodeUser !== '') {
     if (!openCodeUser.trim() || /[:\r\n\0]/.test(openCodeUser) || openCodeUser.includes('${')) {
-      throw new InstallerError('Invalid MULTI_AGENT_BRIDGE_OPENCODE_USERNAME value.');
+      throw new InstallerError('Invalid GOTCONTEXT_BRIDGE_OPENCODE_USERNAME value.');
     }
-    baseEnv.MULTI_AGENT_BRIDGE_OPENCODE_USERNAME = openCodeUser;
+    baseEnv.GOTCONTEXT_BRIDGE_OPENCODE_USERNAME = openCodeUser;
   }
-  const rawLog = readEnv(env, 'MULTI_AGENT_BRIDGE_LOG', process.platform);
+  const rawLog = readEnv(env, 'GOTCONTEXT_BRIDGE_LOG', process.platform);
   if (rawLog !== '') {
     const trimmed = rawLog.trim();
     if (/[\r\n\0]/.test(rawLog) || !LOG_CONFIG_PATTERN.test(trimmed)) {
-      throw new InstallerError('MULTI_AGENT_BRIDGE_LOG must be off, error, warn, info, or debug (optionally with ,stderr).');
+      throw new InstallerError('GOTCONTEXT_BRIDGE_LOG must be off, error, warn, info, or debug (optionally with ,stderr).');
     }
-    baseEnv.MULTI_AGENT_BRIDGE_LOG = trimmed.toLowerCase();
+    baseEnv.GOTCONTEXT_BRIDGE_LOG = trimmed.toLowerCase();
   }
   if (stateDir.includes('${') || Object.values(baseEnv).some(value => typeof value !== 'string' || value.includes('${'))) {
     throw new InstallerError('Invalid local MCP environment: only supported nonsecret bridge configuration may be supplied as literals.');
@@ -3561,7 +3561,7 @@ export function prepareInstallation({ sourceRoot = projectRoot, homeDir = os.hom
     const portableServer = portableMcp.mcpServers[PLUGIN_NAME];
     // Preserve the shared home-profile state despite application-specific MSIX
     // environments. Regenerate both native adapters from this pinned source.
-    portableServer.env = { ...baseEnv, MULTI_AGENT_BRIDGE_INSTALL_ROOT: destination };
+    portableServer.env = { ...baseEnv, GOTCONTEXT_BRIDGE_INSTALL_ROOT: destination };
     const generated = new Set(['package.json', ...Object.keys(bundle.files)]);
     const sources = COMMON_RUNTIME_FILES.filter(relative => !generated.has(relative)).map(relative => ({ relative, filename: checkedSource(root, relative) }));
     refuseLink(pluginsDir);
@@ -3814,13 +3814,13 @@ function clientRunner(env) {
 
 function run(command, args, { cwd, env = process.env } = {}) {
   checkInstallerTracing(env);
-  const codexBin = readEnv(env, 'MULTI_AGENT_BRIDGE_CODEX_BIN', process.platform);
+  const codexBin = readEnv(env, 'GOTCONTEXT_BRIDGE_CODEX_BIN', process.platform);
   if (command === 'codex' && process.platform === 'win32' && codexBin && !/\.exe$/i.test(codexBin)) {
-    throw new InstallerError('MULTI_AGENT_BRIDGE_CODEX_BIN must point to a native Codex .exe, not a .cmd/.bat shim or script.');
+    throw new InstallerError('GOTCONTEXT_BRIDGE_CODEX_BIN must point to a native Codex .exe, not a .cmd/.bat shim or script.');
   }
   const resolveCodex = command === 'codex' && (process.platform === 'win32' || codexBin);
   const executable = resolveCodex ? resolveCodexExecutable({ env }) : process.platform === 'win32' ? `${command}.exe` : command;
-  if (!executable) throw new InstallerError('Cannot find the native Codex executable. Install Codex or set MULTI_AGENT_BRIDGE_CODEX_BIN.');
+  if (!executable) throw new InstallerError('Cannot find the native Codex executable. Install Codex or set GOTCONTEXT_BRIDGE_CODEX_BIN.');
   const result = spawnSync(executable, args, {
     cwd, env: scrubChildEnv(env), shell: false, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 120000, maxBuffer: 4 * 1024 * 1024,
@@ -4124,8 +4124,8 @@ async function install(args, { homeDir = os.homedir(), env = process.env,
     env,
     log: () => {},
   });
-  const selectedBinary = preflightBaseEnv.MULTI_AGENT_BRIDGE_CODEX_BIN;
-  invoke ??= clientRunner(selectedBinary ? { ...env, MULTI_AGENT_BRIDGE_CODEX_BIN: selectedBinary } : env);
+  const selectedBinary = preflightBaseEnv.GOTCONTEXT_BRIDGE_CODEX_BIN;
+  invoke ??= clientRunner(selectedBinary ? { ...env, GOTCONTEXT_BRIDGE_CODEX_BIN: selectedBinary } : env);
   if (selection.antigravity) {
     const geminiDir = path.resolve(homeDir, '.gemini');
     const agConfigDir = antigravityConfigDir(homeDir);
@@ -4151,8 +4151,8 @@ async function install(args, { homeDir = os.homedir(), env = process.env,
     const agPortableMcp = structuredClone(preflightBundle.mcp);
     agPortableMcp.mcpServers[PLUGIN_NAME].env = {
       ...preflightBaseEnv,
-      MULTI_AGENT_BRIDGE_INSTALL_ROOT: agDestination,
-      MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
+      GOTCONTEXT_BRIDGE_INSTALL_ROOT: agDestination,
+      GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
     };
     antigravityPluginFiles(agManifest, agPortableMcp, { stateDir: preflightStateDir, installRoot: agDestination });
     antigravitySidecarConfig({ installRoot: agDestination });
@@ -4174,8 +4174,8 @@ async function install(args, { homeDir = os.homedir(), env = process.env,
       mcpScriptPath: path.join(ocDestination, 'scripts', 'mcp.mjs'),
       env: {
         ...preflightBaseEnv,
-        MULTI_AGENT_BRIDGE_INSTALL_ROOT: ocDestination,
-        MULTI_AGENT_BRIDGE_CLIENT: 'opencode',
+        GOTCONTEXT_BRIDGE_INSTALL_ROOT: ocDestination,
+        GOTCONTEXT_BRIDGE_CLIENT: 'opencode',
       },
     });
     planOpenCodeConfig({ configDir: ocConfigDir, serverEntry: ocServerEntry });
@@ -4264,10 +4264,10 @@ function installSelected(args, { homeDir, env, execute, log, selection, liveUpgr
   let prior = {};
   // Refuse an invalid source or route before removing a working legacy install.
   checkManifests(projectRoot, { checkNative: false, allowConfiguredSource: true });
-  const sshHostEnv = readEnvPresence(env, 'MULTI_AGENT_BRIDGE_SSH_HOST', process.platform);
+  const sshHostEnv = readEnvPresence(env, 'GOTCONTEXT_BRIDGE_SSH_HOST', process.platform);
   if (sshHostEnv.present) {
     try { validateSshHostAlias(sshHostEnv.value); }
-    catch { throw new InstallerError('MULTI_AGENT_BRIDGE_SSH_HOST must be an SSH host alias without options or shell characters.'); }
+    catch { throw new InstallerError('GOTCONTEXT_BRIDGE_SSH_HOST must be an SSH host alias without options or shell characters.'); }
   }
   const implicitAll = !args.some(arg => ['--claude', '--codex', '--antigravity', '--opencode'].includes(arg));
   if (!args.includes('--prepare-only')) {
@@ -4412,16 +4412,16 @@ function installSelected(args, { homeDir, env, execute, log, selection, liveUpgr
     if (prepared.codex) log('Fully quit Codex Desktop, not only its window, and reopen it: until then new tasks still start the old version. Restart terminal Codex sessions when convenient to load updated tools.');
     if (prepared.antigravity) {
       if (prepared.antigravityInPlaceReplaced) {
-        log('Antigravity plugin files were updated in place while Antigravity was running. Restart Antigravity (App, IDE, or CLI) and any running antigravity-host.mjs process for the new version to take effect. For inbound Claude/Codex/OpenCode -> Antigravity messaging and list_conversations({ app: "antigravity" }): in Antigravity App, add "sidecars": { "multi-agent-bridge-host": { "enabled": true } } to ~/.gemini/config/config.json and restart; in Antigravity IDE, App, or CLI, start node ~/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs as a background daemon from an Antigravity chat shell (outbound sends from Antigravity still work via hooks without a host).');
+        log('Antigravity plugin files were updated in place while Antigravity was running. Restart Antigravity (App, IDE, or CLI) and any running antigravity-host.mjs process for the new version to take effect. For inbound Claude/Codex/OpenCode -> Antigravity messaging and list_conversations({ app: "antigravity" }): in Antigravity App, add "sidecars": { "gotcontext-bridge-host": { "enabled": true } } to ~/.gemini/config/config.json and restart; in Antigravity IDE, App, or CLI, start node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs as a background daemon from an Antigravity chat shell (outbound sends from Antigravity still work via hooks without a host).');
       } else {
-        log('Restart Antigravity (App, IDE, or CLI) or reload its plugins/MCP connection to load Multi-Agent Bridge from ~/.gemini/config/plugins/multi-agent-bridge. For inbound Claude/Codex/OpenCode -> Antigravity messaging and list_conversations({ app: "antigravity" }): in Antigravity App, add "sidecars": { "multi-agent-bridge-host": { "enabled": true } } to ~/.gemini/config/config.json and restart; in Antigravity IDE, App, or CLI, start node ~/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs as a background daemon from an Antigravity chat shell (outbound sends from Antigravity still work via hooks without a host).');
+        log('Restart Antigravity (App, IDE, or CLI) or reload its plugins/MCP connection to load GotContext Bridge from ~/.gemini/config/plugins/gotcontext-bridge. For inbound Claude/Codex/OpenCode -> Antigravity messaging and list_conversations({ app: "antigravity" }): in Antigravity App, add "sidecars": { "gotcontext-bridge-host": { "enabled": true } } to ~/.gemini/config/config.json and restart; in Antigravity IDE, App, or CLI, start node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs as a background daemon from an Antigravity chat shell (outbound sends from Antigravity still work via hooks without a host).');
       }
     }
     if (prepared.opencode) {
       if (prepared.opencodeInPlaceReplaced) {
         log('OpenCode runtime files were updated in place while OpenCode was running. Quit and reopen OpenCode (TUI, Desktop, Web, or ACP), and run `opencode service restart` if the OpenCode v2 background service is running so the new version takes effect.');
       } else {
-        log('Quit and reopen OpenCode (TUI, Desktop, Web, or ACP), and run `opencode service restart` if the OpenCode v2 background service is running so it loads Multi-Agent Bridge.');
+        log('Quit and reopen OpenCode (TUI, Desktop, Web, or ACP), and run `opencode service restart` if the OpenCode v2 background service is running so it loads GotContext Bridge.');
       }
     }
     log(`Apps were not restarted.${prepared.claude ? ' Only the exact Claude send tool received a user-level allow rule; other client permissions and policies were not changed.' : ' Client tool permissions and policies were not changed.'}`);

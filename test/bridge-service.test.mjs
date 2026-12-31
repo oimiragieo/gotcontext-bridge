@@ -156,7 +156,7 @@ async function startMockLs(t, { csrfToken = 'CSRF_BRIDGE_SVC_TOKEN', rejectStatu
 }
 
 // ---------------------------------------------------------------------------
-// [C8 P2-2] settlement_failed logging at warn under default MULTI_AGENT_BRIDGE_LOG=warn
+// [C8 P2-2] settlement_failed logging at warn under default GOTCONTEXT_BRIDGE_LOG=warn
 // ---------------------------------------------------------------------------
 
 test('R12 C8-P2-2: executeBridgeTool logs settlement_failed for panel_send and panel_retry_notice at warn under default log level while keeping healthy calls quiet', async t => {
@@ -206,8 +206,8 @@ test('R12 C8-P2-2: executeBridgeTool logs settlement_failed for panel_send and p
         metadata: { 'x-codex-turn-metadata': { thread_id: owner } },
         env: {
           CODEX_APP_TOOLS_PIPE_PATH: pipe.pipePath,
-          MULTI_AGENT_BRIDGE_OPENCODE_URL: oc.url,
-          MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: oc.password,
+          GOTCONTEXT_BRIDGE_OPENCODE_URL: oc.url,
+          GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: oc.password,
         },
       },
     );
@@ -242,8 +242,8 @@ test('R12 C8-P2-2: executeBridgeTool logs settlement_failed for panel_send and p
         metadata: { 'x-codex-turn-metadata': { thread_id: owner } },
         env: {
           CODEX_APP_TOOLS_PIPE_PATH: pipe.pipePath,
-          MULTI_AGENT_BRIDGE_OPENCODE_URL: oc.url,
-          MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: oc.password,
+          GOTCONTEXT_BRIDGE_OPENCODE_URL: oc.url,
+          GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: oc.password,
         },
       },
     );
@@ -293,8 +293,8 @@ test('R12 C8-P2-2: executeBridgeTool logs settlement_failed for panel_send and p
         metadata: { 'x-codex-turn-metadata': { thread_id: owner } },
         env: {
           CODEX_APP_TOOLS_PIPE_PATH: pipe.pipePath,
-          MULTI_AGENT_BRIDGE_OPENCODE_URL: oc.url,
-          MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: oc.password,
+          GOTCONTEXT_BRIDGE_OPENCODE_URL: oc.url,
+          GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: oc.password,
         },
       },
     );
@@ -325,8 +325,8 @@ test('R12 C8-P2-2: executeBridgeTool logs settlement_failed for panel_send and p
       metadata: { 'x-codex-turn-metadata': { thread_id: owner } },
       env: {
         CODEX_APP_TOOLS_PIPE_PATH: pipe.pipePath,
-        MULTI_AGENT_BRIDGE_OPENCODE_URL: oc.url,
-        MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: oc.password,
+        GOTCONTEXT_BRIDGE_OPENCODE_URL: oc.url,
+        GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: oc.password,
       },
     };
     const first = await executeBridgeTool(
@@ -388,7 +388,7 @@ test('R12 C8-P2-3: healthy Antigravity caller surfaces broken Claude and OpenCod
     stateDir: fixture.stateDir,
     lsAddress: ls.lsAddress,
     csrfToken: ls.csrfToken,
-    env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
+    env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
   });
   t.after(() => host.close());
 
@@ -402,7 +402,7 @@ test('R12 C8-P2-3: healthy Antigravity caller surfaces broken Claude and OpenCod
   const claudeBroken = await executeBridgeTool('bridge_doctor', {}, {
     ...baseAgCtx,
     registryDir: brokenRegistryFile,
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off', MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off', GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
   });
   assert.equal(claudeBroken.application, 'antigravity');
   assert.equal(claudeBroken.ready, false);
@@ -416,10 +416,10 @@ test('R12 C8-P2-3: healthy Antigravity caller surfaces broken Claude and OpenCod
     ...baseAgCtx,
     registryDir: emptyRegistry,
     env: {
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
-      MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath,
-      MULTI_AGENT_BRIDGE_OPENCODE_URL: ocV1.url,
-      MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: ocV1.password,
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath,
+      GOTCONTEXT_BRIDGE_OPENCODE_URL: ocV1.url,
+      GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: ocV1.password,
     },
   });
   assert.equal(ocBroken.application, 'antigravity');
@@ -443,9 +443,9 @@ test('R12 C8-P2-3: healthy OpenCode caller surfaces Codex, Claude, and Antigravi
     metadata: { [OPENCODE_META_KEY]: oc.sessionId },
   };
   const ocEnv = {
-    MULTI_AGENT_BRIDGE_DAEMON: 'off',
-    MULTI_AGENT_BRIDGE_OPENCODE_URL: oc.url,
-    MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: oc.password,
+    GOTCONTEXT_BRIDGE_DAEMON: 'off',
+    GOTCONTEXT_BRIDGE_OPENCODE_URL: oc.url,
+    GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: oc.password,
   };
 
   // 1. Unused Codex + broken Claude registry -> surfaces claude.diagnosis (state_unavailable).
@@ -496,7 +496,7 @@ test('R12 C8-P2-3: healthy OpenCode caller surfaces Codex, Claude, and Antigravi
     sshSpawn: deniedSshSpawn,
     env: {
       ...ocEnv,
-      MULTI_AGENT_BRIDGE_SSH_HOST: 'codex-win-host',
+      GOTCONTEXT_BRIDGE_SSH_HOST: 'codex-win-host',
       ANTIGRAVITY_LS_ADDRESS: deniedLs.lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: 'STALE_CSRF_SECRET_VALUE',
     },
@@ -546,7 +546,7 @@ test('R13 C8-P2-1: bridgeDoctor links directly to binding outer signal without c
           opencodeClient: true,
           metadata: { [OPENCODE_META_KEY]: 'ses_outer_bind_1' },
           signal: outer.signal,
-          env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+          env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
           doctorBudgets: { callerMs: 20_000, antigravityMs: 10_000, opencodeMs: 10_000 },
           opencode: {
             get({ signal }) {
@@ -581,7 +581,7 @@ test('R13 C8-P2-1: bridgeDoctor links directly to binding outer signal without c
         opencodeClient: true,
         metadata: { [OPENCODE_META_KEY]: 'ses_sub_budget_1' },
         signal: outer.signal,
-        env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+        env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
         doctorBudgets: { callerMs: 35 },
         opencode: {
           get({ signal }) {
@@ -618,7 +618,7 @@ test('R13 C8-P2-1: bridgeDoctor links directly to binding outer signal without c
           registryDir: path.join(fixture.root, 'absent-registry'),
           parentPid: 2_147_483_647,
           signal: outer.signal,
-          env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+          env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
           doctorBudgets: { callerMs: 20_000, antigravityMs: 10_000, opencodeMs: 10_000 },
           antigravity: {
             probe({ signal }) {
@@ -660,7 +660,7 @@ test('R13 C8-P2-1: bridgeDoctor links directly to binding outer signal without c
         registryDir: path.join(fixture.root, 'absent-registry'),
         parentPid: 2_147_483_647,
         signal: outer.signal,
-        env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+        env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
         doctorBudgets: { antigravityMs: 35 },
         antigravity: {
           probe({ signal }) {
@@ -696,7 +696,7 @@ test('R13 C8-P2-1: bridgeDoctor links directly to binding outer signal without c
           registryDir: path.join(fixture.root, 'absent-registry'),
           parentPid: 2_147_483_647,
           signal: outer.signal,
-          env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+          env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
           doctorBudgets: { antigravityMs: 80 },
           antigravity: {
             probe({ signal }) {
@@ -735,9 +735,9 @@ test('R13 C8-P2-2: bridgeDoctor preserves Codex route_unverified and internal_er
     metadata: { [OPENCODE_META_KEY]: oc.sessionId },
   };
   const ocEnv = {
-    MULTI_AGENT_BRIDGE_DAEMON: 'off',
-    MULTI_AGENT_BRIDGE_OPENCODE_URL: oc.url,
-    MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: oc.password,
+    GOTCONTEXT_BRIDGE_DAEMON: 'off',
+    GOTCONTEXT_BRIDGE_OPENCODE_URL: oc.url,
+    GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: oc.password,
   };
 
   // 1. Codex isolatedDoctorFailure(timedOut=true -> route_unverified) is surfaced, not dropped to generic route_unavailable.
@@ -759,7 +759,7 @@ test('R13 C8-P2-2: bridgeDoctor preserves Codex route_unverified and internal_er
         doctorBudgets: { codexMs: 35 },
         env: {
           ...ocEnv,
-          MULTI_AGENT_BRIDGE_SSH_HOST: 'codex-win-host',
+          GOTCONTEXT_BRIDGE_SSH_HOST: 'codex-win-host',
         },
       });
       assert.equal(report.application, 'opencode');
@@ -839,7 +839,7 @@ test('R13 C8-P2-3: bridgeDoctor strips trailing "; retry..." clause from non-out
       stateDir: fixture.stateDir,
       registryDir: path.join(fixture.root, 'absent-registry'),
       parentPid: 2_147_483_647,
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     });
   } finally {
     t.mock.restoreAll();
@@ -951,8 +951,8 @@ test('R14 C8-P2-1: monotonic outer deadline expiry during bridgeDoctor aborts !s
           signal: outer.signal,
           sshSpawn: hangingSshSpawn,
           env: {
-            MULTI_AGENT_BRIDGE_DAEMON: 'off',
-            MULTI_AGENT_BRIDGE_SSH_HOST: 'codex-win-host',
+            GOTCONTEXT_BRIDGE_DAEMON: 'off',
+            GOTCONTEXT_BRIDGE_SSH_HOST: 'codex-win-host',
           },
           doctorBudgets: {
             callerMs: 20_000,
@@ -1009,7 +1009,7 @@ test('R14 C8-P2-1: monotonic outer deadline expiry during bridgeDoctor aborts !s
           opencodeClient: true,
           metadata: { [OPENCODE_META_KEY]: 'ses_sub_ms_caller' },
           signal: outer.signal,
-          env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+          env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
           doctorBudgets: { callerMs: 20_000 },
           opencode: {
             get({ signal }) {
@@ -1054,8 +1054,8 @@ test('R14 C8-P2-1: monotonic outer deadline expiry during bridgeDoctor aborts !s
           signal: outer.signal,
           sshSpawn: hangingSshSpawn,
           env: {
-            MULTI_AGENT_BRIDGE_DAEMON: 'off',
-            MULTI_AGENT_BRIDGE_SSH_HOST: 'codex-win-host',
+            GOTCONTEXT_BRIDGE_DAEMON: 'off',
+            GOTCONTEXT_BRIDGE_SSH_HOST: 'codex-win-host',
           },
           doctorBudgets: {
             callerMs: 20_000,

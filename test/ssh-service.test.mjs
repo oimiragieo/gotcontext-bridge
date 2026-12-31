@@ -38,7 +38,7 @@ async function localCandidates(t, setup, threadId = targetId) {
 test('compact SSH send and exact lookup preserve both hosts sharing a thread and message ID', mac, async t => {
   const setup = await actor(t), id = 'one-key', target = 'target-thread', body = 'approved fixture';
   for (const alias of ['fixture-a','fixture-b']) {
-    const fixture = sshFixture(), env = { ...setup.context.env, MULTI_AGENT_BRIDGE_SSH_HOST: alias };
+    const fixture = sshFixture(), env = { ...setup.context.env, GOTCONTEXT_BRIDGE_SSH_HOST: alias };
     const value = await executeBridgeTool('send', { app: 'codex', target_id: target, message: body, message_id: id, include_message: false }, { ...setup.context, env, sshSpawn: fixture.spawnImpl });
     assert.equal(Object.hasOwn(value.delivery, 'message'), false); assert.equal(value.delivery.to.host_id, `ssh:${alias}`);
     assert.equal(value.outcome.reason, 'submitted');
@@ -159,12 +159,12 @@ test('macOS without an SSH alias refuses discovery, a default send and diagnosis
   const local = await localCandidates(t, setup);
   const context = { ...local.context, sshSpawn: fixture.spawnImpl };
   const unset = error => error.outcome?.reason === 'setup_incomplete' || error.reason === 'setup_incomplete';
-  await assert.rejects(executeBridgeTool('list_conversations', { app: 'codex' }, context), error => unset(error) && /MULTI_AGENT_BRIDGE_SSH_HOST/.test(error.message));
+  await assert.rejects(executeBridgeTool('list_conversations', { app: 'codex' }, context), error => unset(error) && /GOTCONTEXT_BRIDGE_SSH_HOST/.test(error.message));
   await assert.rejects(executeBridgeTool('send', { app: 'codex', target_id: targetId, message: 'hello', message_id: 'no-alias-auto' }, context), unset);
   const report = await executeBridgeTool('bridge_doctor', {}, context);
   assert.deepEqual(report.issues.find(item => item.check === 'codex_registry'), { check: 'codex_registry', status: 'fail', reason: 'setup_incomplete' });
   assert.deepEqual(report.diagnosis, { reason: 'setup_incomplete',
-    next_action: 'Set MULTI_AGENT_BRIDGE_SSH_HOST to a valid SSH configuration alias.' });
+    next_action: 'Set GOTCONTEXT_BRIDGE_SSH_HOST to a valid SSH configuration alias.' });
   assert.equal(report.checks.some(check => ['codex_daemon', 'codex_tools', 'codex_context'].includes(check.name)), false);
   assert.deepEqual(fixture.launches, []);
   assert.deepEqual((await executeBridgeTool('list_deliveries', {}, context)).deliveries, []);
@@ -175,7 +175,7 @@ test('the same thread UUID and message ID on two SSH aliases have separate deliv
   const setup = await actor(t), first = sshFixture({ loaded: [targetId] }), second = sshFixture({ loaded: [targetId] });
   const args = { app: 'codex', target_id: targetId, message: 'same content', message_id: 'per-host-idempotency' };
   const firstContext = { ...setup.context, sshSpawn: first.spawnImpl };
-  const secondContext = { ...setup.context, env: { ...setup.context.env, MULTI_AGENT_BRIDGE_SSH_HOST: 'another-host' }, sshSpawn: second.spawnImpl };
+  const secondContext = { ...setup.context, env: { ...setup.context.env, GOTCONTEXT_BRIDGE_SSH_HOST: 'another-host' }, sshSpawn: second.spawnImpl };
   const firstSend = await executeBridgeTool('send', args, firstContext);
   const secondSend = await executeBridgeTool('send', args, secondContext);
   assert.equal(firstSend.delivery.status, 'submitted');
@@ -242,7 +242,7 @@ test('macOS doctor checks SSH read-only rather than the protected app-tools sock
 test('macOS invalid SSH route fails closed without private-socket fallback', mac, async t => {
   const setup = await actor(t), fixture = sshFixture();
   const local = await localCandidates(t, setup);
-  const context = { ...local.context, env: { ...setup.context.env, MULTI_AGENT_BRIDGE_SSH_HOST: '-oProxyCommand=bad' }, sshSpawn: fixture.spawnImpl };
+  const context = { ...local.context, env: { ...setup.context.env, GOTCONTEXT_BRIDGE_SSH_HOST: '-oProxyCommand=bad' }, sshSpawn: fixture.spawnImpl };
   await assert.rejects(executeBridgeTool('list_conversations', { app: 'codex' }, context), /SSH host alias/);
   await assert.rejects(executeBridgeTool('send', { app: 'codex', target_id: targetId, message: 'hi', message_id: 'invalid-alias' }, context), /SSH host alias/);
   assert.equal(fixture.launches.length, 0);
@@ -286,16 +286,16 @@ test('SSH doctor finds a busy conversation after an unavailable one and never pr
 
 test('installer pins the operator-selected SSH alias into both native MCP configurations', async t => {
   const setup = await nativeFixture(t);
-  const prepared = prepareInstallation({ homeDir: setup.root, env: { MULTI_AGENT_BRIDGE_SSH_HOST: 'codex-test-host' } });
+  const prepared = prepareInstallation({ homeDir: setup.root, env: { GOTCONTEXT_BRIDGE_SSH_HOST: 'codex-test-host' } });
   const codex = JSON.parse(fs.readFileSync(path.join(prepared.destination, '.codex-plugin/plugin.json')));
   const claude = JSON.parse(fs.readFileSync(path.join(prepared.destination, '.claude-plugin/plugin.json')));
-  assert.equal(codex.mcpServers['multi-agent-bridge'].env.MULTI_AGENT_BRIDGE_SSH_HOST, 'codex-test-host');
-  assert.equal(claude.mcpServers['multi-agent-bridge'].env.MULTI_AGENT_BRIDGE_SSH_HOST, 'codex-test-host');
+  assert.equal(codex.mcpServers['gotcontext-bridge'].env.GOTCONTEXT_BRIDGE_SSH_HOST, 'codex-test-host');
+  assert.equal(claude.mcpServers['gotcontext-bridge'].env.GOTCONTEXT_BRIDGE_SSH_HOST, 'codex-test-host');
 });
 
 test('installer rejects malformed SSH aliases before writing plugin state', async t => {
   const setup = await nativeFixture(t);
-  assert.throws(() => prepareInstallation({ homeDir: setup.root, env: { MULTI_AGENT_BRIDGE_SSH_HOST: 'host;whoami' } }), /SSH host alias/);
+  assert.throws(() => prepareInstallation({ homeDir: setup.root, env: { GOTCONTEXT_BRIDGE_SSH_HOST: 'host;whoami' } }), /SSH host alias/);
   assert.equal(fs.existsSync(path.join(setup.root, 'plugins')), false);
 });
 
@@ -436,7 +436,7 @@ test('R8 C3-P1-2: post-upgrade SSH stdin error fails promptly and ended/destroye
     });
     let trace;
     await assert.rejects(
-      runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+      runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
         trace = currentTraceId();
         return sendSshCodex({
           sshHostAlias: 'codex-test-host',

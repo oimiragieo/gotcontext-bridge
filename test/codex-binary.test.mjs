@@ -13,10 +13,10 @@ const windowsOnly = { skip: process.platform !== 'win32' && 'Windows Codex execu
 test('an existing override wins and a missing override yields null without falling back', () => {
   const override = path.join(os.tmpdir(), 'tools', 'codex.exe');
   const bin = path.join(os.tmpdir(), 'bin');
-  const found = resolveCodexExecutable({ env: { MULTI_AGENT_BRIDGE_CODEX_BIN: override, PATH: bin },
+  const found = resolveCodexExecutable({ env: { GOTCONTEXT_BRIDGE_CODEX_BIN: override, PATH: bin },
     exists: filesOnly([override, path.join(bin, 'codex.exe')]) });
   assert.equal(found, override);
-  assert.equal(resolveCodexExecutable({ env: { MULTI_AGENT_BRIDGE_CODEX_BIN: override, PATH: bin },
+  assert.equal(resolveCodexExecutable({ env: { GOTCONTEXT_BRIDGE_CODEX_BIN: override, PATH: bin },
     exists: filesOnly([path.join(bin, 'codex.exe')]) }), null);
 });
 
@@ -141,10 +141,10 @@ test('Windows falls back to LOCALAPPDATA Programs\\OpenAI\\Codex\\bin\\codex.exe
     expected,
   );
 
-  // Broken MULTI_AGENT_BRIDGE_CODEX_BIN still returns null without falling back to LOCALAPPDATA.
+  // Broken GOTCONTEXT_BRIDGE_CODEX_BIN still returns null without falling back to LOCALAPPDATA.
   assert.equal(
     resolveCodexExecutable({
-      env: { MULTI_AGENT_BRIDGE_CODEX_BIN: 'C:\\missing\\codex.exe', PATH: '', LOCALAPPDATA: localAppData },
+      env: { GOTCONTEXT_BRIDGE_CODEX_BIN: 'C:\\missing\\codex.exe', PATH: '', LOCALAPPDATA: localAppData },
       exists: filesOnly([expected]),
       platform: 'win32',
     }),
@@ -206,11 +206,11 @@ test('R1-10: Windows PATH quoting, case-insensitive env overrides, MSIX fallback
     quotedExe,
   );
 
-  // 2. Last-key case-insensitive lookup on win32 for MULTI_AGENT_BRIDGE_CODEX_BIN.
+  // 2. Last-key case-insensitive lookup on win32 for GOTCONTEXT_BRIDGE_CODEX_BIN.
   const overrideExe = 'C:\\Tools\\Codex\\codex.exe';
   assert.equal(
     resolveCodexExecutable({
-      env: { multi_agent_bridge_codex_bin: overrideExe, PATH: '' },
+      env: { gotcontext_bridge_codex_bin: overrideExe, PATH: '' },
       exists: filesOnly([overrideExe]),
       platform: 'win32',
     }),
@@ -218,12 +218,12 @@ test('R1-10: Windows PATH quoting, case-insensitive env overrides, MSIX fallback
   );
   assert.equal(
     resolveCodexExecutable({
-      env: { multi_agent_bridge_codex_bin: 'C:\\missing\\codex.exe', MULTI_AGENT_BRIDGE_CODEX_BIN: '', PATH: `"${quotedDir}"` },
+      env: { gotcontext_bridge_codex_bin: 'C:\\missing\\codex.exe', GOTCONTEXT_BRIDGE_CODEX_BIN: '', PATH: `"${quotedDir}"` },
       exists: filesOnly([quotedExe]),
       platform: 'win32',
     }),
     quotedExe,
-    'later empty MULTI_AGENT_BRIDGE_CODEX_BIN key overrides earlier lowercase key on win32',
+    'later empty GOTCONTEXT_BRIDGE_CODEX_BIN key overrides earlier lowercase key on win32',
   );
 
   // 3. MSIX / alternative %LOCALAPPDATA%\\OpenAI\\Codex\\bin\\codex.exe fallback when Programs\\ path is absent.

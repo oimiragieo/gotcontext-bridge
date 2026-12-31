@@ -206,7 +206,7 @@ test('Chaos C1 & H1: symmetric 2-app bridge_doctor readiness, peer downgrading, 
     stateDir: fixture.stateDir,
     lsAddress: ls.lsAddress,
     csrfToken,
-    env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
+    env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
   });
   t.after(() => host.close());
 
@@ -217,7 +217,7 @@ test('Chaos C1 & H1: symmetric 2-app bridge_doctor readiness, peer downgrading, 
     parentPid: process.pid,
     processProbe: claude.processProbe,
     platform: process.platform,
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off', MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off', GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
   });
   assert.equal(claudePlusAg.application, 'claude');
   assert.equal(claudePlusAg.ready, true, JSON.stringify(claudePlusAg));
@@ -234,8 +234,8 @@ test('Chaos C1 & H1: symmetric 2-app bridge_doctor readiness, peer downgrading, 
       metadata: { 'openai/threadId': codex.threadId },
       env: {
         CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath,
-        MULTI_AGENT_BRIDGE_DAEMON: 'off',
-        MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath,
+        GOTCONTEXT_BRIDGE_DAEMON: 'off',
+        GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath,
       },
     });
     assert.equal(codexPlusAg.application, 'codex');
@@ -244,13 +244,13 @@ test('Chaos C1 & H1: symmetric 2-app bridge_doctor readiness, peer downgrading, 
     assert.equal(codexPlusAg.checks.find(c => c.name === 'antigravity_host')?.status, 'pass');
   }
 
-  // 3. Before sidecar is enabled: installed plugin at HOME/.gemini/config/plugins/multi-agent-bridge/plugin.json
+  // 3. Before sidecar is enabled: installed plugin at HOME/.gemini/config/plugins/gotcontext-bridge/plugin.json
   //    OR non-empty antigravity-callers/ makes isRelevant true and surfaces actionable antigravity.diagnosis!
   const beforeSidecar = await nativeFixture(t);
   const fakeHome = path.join(beforeSidecar.root, 'fake-home');
-  const pluginDir = path.join(fakeHome, '.gemini', 'config', 'plugins', 'multi-agent-bridge');
+  const pluginDir = path.join(fakeHome, '.gemini', 'config', 'plugins', 'gotcontext-bridge');
   fs.mkdirSync(pluginDir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(path.join(pluginDir, 'plugin.json'), '{"name":"multi-agent-bridge"}');
+  fs.writeFileSync(path.join(pluginDir, 'plugin.json'), '{"name":"gotcontext-bridge"}');
   assert.equal(
     await antigravityProvider.isRelevant({ stateDir: beforeSidecar.stateDir, env: { HOME: fakeHome, USERPROFILE: fakeHome } }, { application: 'claude' }),
     true,
@@ -263,11 +263,11 @@ test('Chaos C1 & H1: symmetric 2-app bridge_doctor readiness, peer downgrading, 
     parentPid: process.pid,
     processProbe: claude.processProbe,
     platform: process.platform,
-    env: { HOME: fakeHome, USERPROFILE: fakeHome, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { HOME: fakeHome, USERPROFILE: fakeHome, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   assert.equal(claudeWithUnstartedAg.ready, false);
   assert.equal(claudeWithUnstartedAg.checks.find(c => c.name === 'antigravity_host')?.status, 'warning');
-  assert.match(claudeWithUnstartedAg.diagnosis?.next_action ?? '', /multi-agent-bridge-host.*config\.json/i);
+  assert.match(claudeWithUnstartedAg.diagnosis?.next_action ?? '', /gotcontext-bridge-host.*config\.json/i);
   assert.match(claudeWithUnstartedAg.diagnosis?.next_action ?? '', /antigravity-host\.mjs/i);
   assert.doesNotMatch(claudeWithUnstartedAg.diagnosis?.next_action ?? '', /Automations/i);
 
@@ -284,7 +284,7 @@ test('Chaos C1 & H1: symmetric 2-app bridge_doctor readiness, peer downgrading, 
       env: {
         HOME: fakeHome,
         USERPROFILE: fakeHome,
-        MULTI_AGENT_BRIDGE_DAEMON: 'off',
+        GOTCONTEXT_BRIDGE_DAEMON: 'off',
       },
     });
     assert.equal(claudeAndCodexReady.ready, true, JSON.stringify(claudeAndCodexReady));
@@ -313,7 +313,7 @@ test('Chaos C1 & H1: symmetric 2-app bridge_doctor readiness, peer downgrading, 
   await assert.rejects(
     listAntigravityConversations({ stateDir: afterUninstall.stateDir, env: {} }),
     err => err.reason === 'route_unavailable'
-      && /multi-agent-bridge-host.*config\.json/i.test(err.message)
+      && /gotcontext-bridge-host.*config\.json/i.test(err.message)
       && /antigravity-host\.mjs/i.test(err.message)
       && !/Automations/i.test(err.message),
   );
@@ -378,7 +378,7 @@ test('Chaos C3: installer accepts combinable client flags, rejects --all mix or 
 // ---------------------------------------------------------------------------
 test('Chaos C2/H4 & Red-Team HIGH-1/HIGH-2: lock-free callers dir, atomic single-use, 30s args TTL, 2 MiB hook stdin, strict allowlists', async t => {
   const fixture = await nativeFixture(t);
-  const hookEnv = { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir };
+  const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir };
 
   // 1. PreInvocation alone fails closed for BOTH send and list_deliveries (HIGH-1)
   const preInv = await runHookStreams({ hookEventName: 'PreInvocation', conversationId: 'conv-only-session' }, { env: hookEnv });
@@ -389,7 +389,7 @@ test('Chaos C2/H4 & Red-Team HIGH-1/HIGH-2: lock-free callers dir, atomic single
     await assert.rejects(
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
         toolName,
         args: {},
       }),
@@ -438,7 +438,7 @@ test('Chaos C2/H4 & Red-Team HIGH-1/HIGH-2: lock-free callers dir, atomic single
     toolCall: {
       id: 'tc-large-1',
       name: 'call_mcp_tool',
-      args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: largeArgs },
+      args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: largeArgs },
     },
   };
   assert.ok(Buffer.byteLength(JSON.stringify(largePayload)) > 256 * 1024);
@@ -454,12 +454,12 @@ test('Chaos C2/H4 & Red-Team HIGH-1/HIGH-2: lock-free callers dir, atomic single
   assert.equal(resolvedLarge.conversationId, 'conv-large-payload');
 
   // 4. Strict server/tool allowlist checks (HIGH-2)
-  assert.equal(BRIDGE_SERVER_NAMES.has('evil_multi-agent-bridge'), false);
+  assert.equal(BRIDGE_SERVER_NAMES.has('evil_gotcontext-bridge'), false);
   assert.equal(BRIDGE_TOOL_NAMES.has('send'), true);
   assert.equal(normalizeBridgeToolName('evil__send'), null);
   assert.equal(normalizeBridgeToolName('other:list_deliveries'), null);
-  assert.equal(normalizeBridgeToolName('multi-agent-bridge__send'), 'send');
-  assert.equal(normalizeBridgeToolName('plugin_multi-agent-bridge_multi-agent-bridge__bridge_doctor'), 'bridge_doctor');
+  assert.equal(normalizeBridgeToolName('gotcontext-bridge__send'), 'send');
+  assert.equal(normalizeBridgeToolName('plugin_gotcontext-bridge_gotcontext-bridge__bridge_doctor'), 'bridge_doctor');
   assert.throws(
     () => recordAntigravityCaller({ stateDir: fixture.stateDir, conversationId: 'conv-bad-tool', toolName: 'evil__send', event: 'PreToolUse' }),
     err => err.reason === 'invalid_argument',
@@ -482,7 +482,7 @@ test('Chaos H2: shared host 404 allows multi-surface outbound send while explici
     stateDir: fixture.stateDir,
     lsAddress: ls.lsAddress,
     csrfToken,
-    env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
+    env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
   });
   t.after(() => host.close());
 
@@ -490,7 +490,7 @@ test('Chaos H2: shared host 404 allows multi-surface outbound send while explici
   const otherSurface = await resolveAntigravityCaller({
     stateDir: fixture.stateDir,
     metadata: { 'com.google.antigravity/conversationId': 'conv-on-surface-2' },
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
     verify: true,
   });
   assert.equal(otherSurface.conversationId, 'conv-on-surface-2');
@@ -500,7 +500,7 @@ test('Chaos H2: shared host 404 allows multi-surface outbound send while explici
     resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: { 'com.google.antigravity/conversationId': 'conv-archived' },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       verify: true,
     }),
     err => err.reason === 'caller_invalid',
@@ -577,7 +577,7 @@ test('Chaos H3/M1/M2/M3/M4/L1/L2: legacy Codex env vars, stale direct LS fallbac
 
   // M2 & L2: docs/REFERENCE.md has marketplace remove + retiring bridge-claude-codex@keeveeg
   const refDoc = fs.readFileSync(path.join(projectRoot, 'docs', 'REFERENCE.md'), 'utf8');
-  assert.match(refDoc, /claude plugin marketplace remove multi-agent-local/);
+  assert.match(refDoc, /claude plugin marketplace remove gotcontext-bridge-local/);
   assert.match(refDoc, /codex plugin marketplace remove keeveeg/);
   assert.match(refDoc, /bridge-claude-codex@keeveeg/);
 
@@ -623,7 +623,7 @@ test('Chaos H3/M1/M2/M3/M4/L1/L2: legacy Codex env vars, stale direct LS fallbac
       parentPid: process.pid,
       processProbe: claude.processProbe,
       platform: 'win32',
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     };
     await assert.rejects(
       executeBridgeTool('send', {
@@ -661,7 +661,7 @@ test('Red-Team HIGH-3: Claude Code subagent metadata is refused with access_deni
     parentPid: process.pid,
     processProbe: claude.processProbe,
     platform: process.platform,
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   for (const subagentMeta of [{ 'claudecode/agentId': 'sub-agent-1' }, { 'claudecode/parentToolUseId': 'toolu_parent_1' }]) {
@@ -685,13 +685,13 @@ test('Red-Team HIGH-3: Claude Code subagent metadata is refused with access_deni
 // ---------------------------------------------------------------------------
 test('Red-Team HIGH-4: NODE_DEBUG=net/http/tls/child_process and NODE_DEBUG_NATIVE fail closed across MCP, sidecar, hook, and RPC', async t => {
   const fixture = await nativeFixture(t);
-  const hookEnv = { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir, NODE_DEBUG: 'net' };
+  const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir, NODE_DEBUG: 'net' };
 
-  const mcpOut = await runNodeScript(mcpScriptPath, { env: { NODE_DEBUG: 'net', MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir } });
+  const mcpOut = await runNodeScript(mcpScriptPath, { env: { NODE_DEBUG: 'net', GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir } });
   assert.notEqual(mcpOut.code, 0);
   assert.match(mcpOut.stderr, /NODE_DEBUG/i);
 
-  const sidecarOut = await runNodeScript(sidecarScriptPath, { env: { NODE_DEBUG: 'http', MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir } });
+  const sidecarOut = await runNodeScript(sidecarScriptPath, { env: { NODE_DEBUG: 'http', GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir } });
   assert.notEqual(sidecarOut.code, 0);
   assert.match(sidecarOut.stderr, /NODE_DEBUG/i);
 
@@ -706,7 +706,7 @@ test('Red-Team HIGH-4: NODE_DEBUG=net/http/tls/child_process and NODE_DEBUG_NATI
     stdin: JSON.stringify({
       hookEventName: 'PreToolUse',
       conversationId: 'should-not-write',
-      toolCall: { id: 'tc-debug', name: 'call_mcp_tool', args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: {} } },
+      toolCall: { id: 'tc-debug', name: 'call_mcp_tool', args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: {} } },
     }),
     env: hookEnv,
   });
@@ -797,16 +797,16 @@ test('Red-Team MEDIUM-1/2/3/4/5: child env scrubbing, PowerShell pinning, prompt
   const oversizedBat = path.join(shimDir, 'agy.bat');
   fs.writeFileSync(oversizedBat, `@echo off\r\n"${targetExe}" %*\r\nREM ${'x'.repeat(9000)}\r\n& calc.exe\r\n`);
   assert.equal(
-    resolveAntigravityExecutable({ env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: '\\\\evil\\share\\agy.exe' }, platform: 'win32' }),
+    resolveAntigravityExecutable({ env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: '\\\\evil\\share\\agy.exe' }, platform: 'win32' }),
     null,
   );
   assert.equal(
-    resolveAntigravityExecutable({ env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: oversizedBat }, platform: 'win32' }),
+    resolveAntigravityExecutable({ env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: oversizedBat }, platform: 'win32' }),
     null,
     'oversized >8 KiB Antigravity .bat shim must fail closed',
   );
   assert.equal(
-    resolveCodexExecutable({ env: { MULTI_AGENT_BRIDGE_CODEX_BIN: '\\\\evil\\share\\codex.exe' }, platform: 'win32' }),
+    resolveCodexExecutable({ env: { GOTCONTEXT_BRIDGE_CODEX_BIN: '\\\\evil\\share\\codex.exe' }, platform: 'win32' }),
     null,
   );
   const oversizedCodexCmd = path.join(shimDir, 'codex.cmd');
@@ -873,7 +873,7 @@ test('Red-Team LOW-1/LOW-3/LOW-4: HMAC lsKey, null-prototype REASONS, metadata s
     stateDir: fixture.stateDir,
     lsAddress: ls.lsAddress,
     csrfToken,
-    env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
+    env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
   });
   t.after(() => host.close());
   const rawHost = JSON.parse(fs.readFileSync(path.join(fixture.stateDir, 'antigravity-host.json'), 'utf8'));
@@ -1125,7 +1125,7 @@ test('Post-Review 2 (MEDIUM): mismatched or already-claimed toolCallId fails clo
     resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: { 'antigravity/toolCallId': 'tc-A' },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'send',
       args: sharedArgs,
       now: now + 4,
@@ -1245,7 +1245,7 @@ test('Post-Review 4 (MEDIUM): bridge_doctor from Antigravity-alone gives multi-p
     stateDir: fixture.stateDir,
     lsAddress: ls.lsAddress,
     csrfToken,
-    env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
+    env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
   });
   t.after(() => host.close());
 
@@ -1256,7 +1256,7 @@ test('Post-Review 4 (MEDIUM): bridge_doctor from Antigravity-alone gives multi-p
       platform,
       antigravityClient: true,
       metadata: { 'com.google.antigravity/conversationId': 'conv-ag-alone' },
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off', MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off', GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
     });
     assert.equal(report.application, 'antigravity');
     assert.equal(report.ready, false);
@@ -1289,9 +1289,9 @@ test('Post-Review 4 (MEDIUM): bridge_doctor from Antigravity-alone gives multi-p
     sshSpawn: deniedSshSpawn,
     metadata: { 'com.google.antigravity/conversationId': 'conv-ag-alone' },
     env: {
-      MULTI_AGENT_BRIDGE_SSH_HOST: 'configured-box',
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
-      MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath,
+      GOTCONTEXT_BRIDGE_SSH_HOST: 'configured-box',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath,
     },
   });
   assert.equal(sshFailed.diagnosis?.reason, 'ssh_auth_denied');
@@ -1331,9 +1331,9 @@ test('Post-Review 5 (LOW): list_conversations({ app: "codex" }) from Antigravity
     sshSpawn: ssh.spawnImpl,
     env: {
       CODEX_THREAD_ID: 'inherited-codex-thread',
-      MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
-      MULTI_AGENT_BRIDGE_SSH_HOST: 'fixture',
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
+      GOTCONTEXT_BRIDGE_SSH_HOST: 'fixture',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   assert.deepEqual(listed.conversations.map(c => c.id), ['codex-remote-1']);
@@ -1382,7 +1382,7 @@ test('Wave 1B: scrubChildEnv strips ALL ANTIGRAVITY_* vars and Claude/Codex/Open
     CODEX_APP_TOOLS_PIPE_PATH: '\\\\.\\pipe\\codex',
     codex_thread_id: 'thr-1',
     OPENCODE_SERVER_PASSWORD: 'pw1',
-    MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: 'pw2',
+    GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: 'pw2',
     PATH: 'C:\\Windows\\System32',
     SAFE_VAR: 'keep',
   });

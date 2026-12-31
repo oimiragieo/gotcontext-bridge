@@ -116,8 +116,8 @@ test('R12 C8-P2-1: owningCodexContext does not index env["undefined"] when CLAUD
       env: {
         undefined: 'poison-claude-socket-value',
         CODEX_APP_TOOLS_PIPE_PATH: codex.pipePath,
-        MULTI_AGENT_BRIDGE_OPENCODE_URL: oc.url,
-        MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: oc.password,
+        GOTCONTEXT_BRIDGE_OPENCODE_URL: oc.url,
+        GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: oc.password,
       },
     },
   );
@@ -138,8 +138,8 @@ test('R12 C8-P2-1: owningCodexContext resolves CODEX_APP_TOOLS_PIPE_PATH case-in
   const codexBadSchema = await mockCodexPipe(t, { rejectNotice: true });
   const owner = 'r12-owner-case';
   const baseEnv = {
-    MULTI_AGENT_BRIDGE_OPENCODE_URL: oc.url,
-    MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: oc.password,
+    GOTCONTEXT_BRIDGE_OPENCODE_URL: oc.url,
+    GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: oc.password,
   };
 
   // 1. Lowercase codex_app_tools_pipe_path succeeds on win32.
@@ -232,8 +232,8 @@ test('R12 C8-P2-1: owningCodexContext honors win32 case-insensitive CLAUDE_CODE_
   const codex = await mockCodexPipe(t);
   const owner = 'r12-owner-claude-sock';
   const baseEnv = {
-    MULTI_AGENT_BRIDGE_OPENCODE_URL: oc.url,
-    MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: oc.password,
+    GOTCONTEXT_BRIDGE_OPENCODE_URL: oc.url,
+    GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: oc.password,
   };
 
   // Lowercase claude_code_messaging_socket blocks manual sending on win32.

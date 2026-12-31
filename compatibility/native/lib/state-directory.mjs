@@ -7,7 +7,7 @@ import { pinnedPowerShellPath, scrubChildEnv } from './child-env.mjs';
 import { throwIfStopped } from './call-time.mjs';
 import { failure } from './outcome.mjs';
 
-const currentVariable = 'MULTI_AGENT_BRIDGE_STATE_DIR';
+const currentVariable = 'GOTCONTEXT_BRIDGE_STATE_DIR';
 const oldVariables = ['CLAUDE_CODEX_BRIDGE_STATE_DIR', 'CODEX_CLAUDE_BRIDGE_STATE_DIR'];
 
 function readEnvLast(env, name, platform = process.platform) {
@@ -17,7 +17,7 @@ function readEnvLast(env, name, platform = process.platform) {
   const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
   return match !== undefined ? env[match] : undefined;
 }
-export const defaultStatePath = (homeDir = os.homedir()) => path.join(homeDir, '.local', 'share', 'multi-agent-bridge');
+export const defaultStatePath = (homeDir = os.homedir()) => path.join(homeDir, '.local', 'share', 'gotcontext-bridge');
 export const legacyStatePaths = (homeDir = os.homedir()) => [
   path.join(homeDir, '.local', 'share', 'claude-codex-bridge'),
   path.join(homeDir, '.local', 'share', 'codex-claude-desktop-bridge'),
@@ -203,8 +203,8 @@ export function defaultStateDir({ homeDir = os.homedir(), env = process.env, pla
     if (existingLegacy.length > 0) {
       const names = existingLegacy.map(source => `~/.local/share/${path.basename(source)}`).join(', ');
       const detail = selected.identity
-        ? `The old (${names}) and current default (~/.local/share/multi-agent-bridge) state directories are separate. Compare their delivery records with the receiving conversations. Do not resend from either copy. After reconciling, archive the unused directory outside the default locations or pin all apps to a separate reconciled directory.`
-        : `The old default state directory (${names}) still exists. Move it to ~/.local/share/multi-agent-bridge only after all writers are stopped, or keep it and configure all apps to use it.`;
+        ? `The old (${names}) and current default (~/.local/share/gotcontext-bridge) state directories are separate. Compare their delivery records with the receiving conversations. Do not resend from either copy. After reconciling, archive the unused directory outside the default locations or pin all apps to a separate reconciled directory.`
+        : `The old default state directory (${names}) still exists. Move it to ~/.local/share/gotcontext-bridge only after all writers are stopped, or keep it and configure all apps to use it.`;
       throw failure(`${detail} ${stoppedWriters}${selected.identity ? '' : ` ${legacyPin}`}`, 'state_unavailable');
     }
     return selected.directory;

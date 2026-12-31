@@ -11,8 +11,8 @@ test('fixture environment isolates registration and client discovery even with m
   const root = path.resolve('fixture-home');
   const ambient = { SystemRoot: 'system', Temp: 'temp', Path: 'path', ComSpec: 'shell' };
   for (const name of ['Home', 'userProfile', 'APPDATA', 'localAppData', 'Xdg_State_Home', 'xdg_config_home',
-    'OpenCode_Config_Dir', 'OpenCode_server_password', 'multi_AGENT_bridge_OPENCODE_url',
-    'Multi_agent_bridge_opencode_service_file', 'codex_HOME', 'claude_config_dir', 'CODEX_thread_ID',
+    'OpenCode_Config_Dir', 'OpenCode_server_password', 'gotcontext_BRIDGE_OPENCODE_url',
+    'Gotcontext_bridge_opencode_service_file', 'codex_HOME', 'claude_config_dir', 'CODEX_thread_ID',
     'Claude_code_messaging_socket', 'Antigravity_ls_address', 'https_PROXY', 'node_debug']) {
     ambient[name] = 'inherited';
   }

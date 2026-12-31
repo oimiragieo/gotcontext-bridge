@@ -73,7 +73,7 @@ async function live(h = harness(), sessions = panel.sessions) {
   await flush(); h.emit({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: launcher(sessions) }); await flush(); await h.bootstrap; return h;
 }
 // A 1.1 launcher result: the model-visible part lists live sessions; the panel's catalog travels in _meta (PR02).
-const CATALOG = 'multi-agent-bridge/catalog';
+const CATALOG = 'gotcontext-bridge/catalog';
 function launcher(sessions = panel.sessions, { cursor = null, warnings = [], owner = 'codex-owner' } = {}) {
   return { structuredContent: { ...panel, owner_thread_id: owner, sessions: sessions.filter(chat => chat.live), composer_enter_behavior: 'cmdAlways' },
     _meta: { [CATALOG]: { sessions, warnings, next_cursor: cursor } } };
@@ -516,7 +516,7 @@ test('A08 and V06: a definite refusal keeps the draft, names the reason and one 
   type(h, 'Hello again'); h.node('composer').dispatch('submit'); await flush();
   const third = h.requests('panel_send').at(-1); assert.notEqual(third.message.params.arguments.message_id, id, 'Changed text gets a new ID.');
   h.result(third, { isError: true, content: [{ type: 'text', text: 'Message not sent. message has an unsupported control.' }],
-    _meta: { 'multi-agent-bridge/outcome': { outcome: { delivered: false, retry: 'after_fix', reason: 'invalid_argument' } } } }); await flush();
+    _meta: { 'gotcontext-bridge/outcome': { outcome: { delivered: false, retry: 'after_fix', reason: 'invalid_argument' } } } }); await flush();
   assert.equal(h.node('alert-text').textContent, 'Not sent. The bridge refused the message. message has an unsupported control. Correct it, then send again. The draft is kept.');
 });
 
@@ -3653,7 +3653,7 @@ test('R10 C9 P2-1: unloaded timelines show Panel disconnected and Codex chat cha
     h.emit({ jsonrpc: '2.0', id: 'teardown-loading', method: 'ui/resource-teardown', params: {} });
     await flush();
     assert.match(h.node('timeline').textContent, /Panel disconnected/);
-    assert.match(h.node('timeline').textContent, /Reopen Multi-Agent Bridge from Codex Desktop to view history\./);
+    assert.match(h.node('timeline').textContent, /Reopen GotContext Bridge from Codex Desktop to view history\./);
     assert.doesNotMatch(h.node('timeline').textContent, /Loading history…|No bridge messages yet|Messages you write below/);
   }
 
@@ -3668,14 +3668,14 @@ test('R10 C9 P2-1: unloaded timelines show Panel disconnected and Codex chat cha
     h.emit({ jsonrpc: '2.0', method: 'ui/notifications/tool-result', params: launcher(panel.sessions, { owner: 'other-owner' }) });
     await flush();
     assert.match(h.node('timeline').textContent, /Codex chat changed/);
-    assert.match(h.node('timeline').textContent, /Reopen Multi-Agent Bridge in the original Codex chat to view history\./);
+    assert.match(h.node('timeline').textContent, /Reopen GotContext Bridge in the original Codex chat to view history\./);
     assert.doesNotMatch(h.node('timeline').textContent, /Loading history…|No bridge messages yet|Messages you write below/);
 
     // Clicking another unloaded chat while ownerChanged must NOT fall back to "No bridge messages yet" active-send copy!
     findRow('b').dispatch('click');
     await flush();
     assert.match(h.node('timeline').textContent, /Codex chat changed/);
-    assert.match(h.node('timeline').textContent, /Reopen Multi-Agent Bridge in the original Codex chat to view history\./);
+    assert.match(h.node('timeline').textContent, /Reopen GotContext Bridge in the original Codex chat to view history\./);
     assert.doesNotMatch(h.node('timeline').textContent, /Loading history…|No bridge messages yet|Messages you write below/);
   }
 

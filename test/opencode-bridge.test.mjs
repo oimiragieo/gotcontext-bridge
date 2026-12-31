@@ -160,9 +160,9 @@ async function setupCodexFixture(t, cwd, threadId = 'codex-task-1') {
 async function createInMemoryMcp(t, { env = {}, clientInfo = { name: 'opencode', version: '2.5.0' }, executor } = {}) {
   const input = new PassThrough();
   const output = new PassThrough();
-  const hasStateDir = Object.keys(env).some(key => key.toUpperCase() === 'MULTI_AGENT_BRIDGE_STATE_DIR');
-  const hasLog = Object.keys(env).some(key => key.toUpperCase() === 'MULTI_AGENT_BRIDGE_LOG');
-  const serverEnv = !hasStateDir && !hasLog ? { MULTI_AGENT_BRIDGE_LOG: 'off', ...env } : env;
+  const hasStateDir = Object.keys(env).some(key => key.toUpperCase() === 'GOTCONTEXT_BRIDGE_STATE_DIR');
+  const hasLog = Object.keys(env).some(key => key.toUpperCase() === 'GOTCONTEXT_BRIDGE_LOG');
+  const serverEnv = !hasStateDir && !hasLog ? { GOTCONTEXT_BRIDGE_LOG: 'off', ...env } : env;
   const done = runMcpServer({ input, output, env: serverEnv, ...(executor ? { executor } : {}) });
   const pending = new Map();
   let buf = '';
@@ -229,19 +229,19 @@ test('4-app cross-messaging: OpenCode <-> Claude, Codex, Antigravity with standa
     processProbe: claude.processProbe,
     opencodeClient: true,
     metadata: { [OPENCODE_META_KEY]: 'ses_oc_main' },
-    env: { XDG_STATE_HOME: xdgState, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { XDG_STATE_HOME: xdgState, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity,
   };
   const standaloneOcContext = {
     ...ocContext,
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
   const claudeContext = {
     stateDir: fixture.stateDir,
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
     parentPid: process.pid,
-    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, XDG_STATE_HOME: xdgState, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, XDG_STATE_HOME: xdgState, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity,
   };
   const codexContext = {
@@ -249,7 +249,7 @@ test('4-app cross-messaging: OpenCode <-> Claude, Codex, Antigravity with standa
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
     metadata: { 'openai/threadId': codex.threadId },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, XDG_STATE_HOME: xdgState, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, XDG_STATE_HOME: xdgState, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity,
   };
   const agContext = {
@@ -257,7 +257,7 @@ test('4-app cross-messaging: OpenCode <-> Claude, Codex, Antigravity with standa
     registryDir: claude.registryDir,
     antigravityClient: true,
     metadata: { 'antigravity/conversationId': 'ag-main-1' },
-    env: { XDG_STATE_HOME: xdgState, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { XDG_STATE_HOME: xdgState, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity,
   };
 
@@ -301,9 +301,9 @@ test('4-app cross-messaging: OpenCode <-> Claude, Codex, Antigravity with standa
     ...ocContext,
     platform: 'win32',
     env: {
-      MULTI_AGENT_BRIDGE_OPENCODE_URL: ocServer.url,
-      MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: ocServer.password,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_OPENCODE_URL: ocServer.url,
+      GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: ocServer.password,
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   };
   const standaloneOcToCodexContext = { ...standaloneOcContext, platform: 'win32' };
@@ -379,7 +379,7 @@ test('bridge_doctor symmetric 4-app readiness, peer downgrade, isRelevant non-in
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
     parentPid: process.pid,
-    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   assert.equal(nonOcDoctor.checks.some(c => c.name.startsWith('opencode_')), false, 'isRelevant must keep doctor quiet for non-OpenCode users');
 
@@ -398,7 +398,7 @@ test('bridge_doctor symmetric 4-app readiness, peer downgrade, isRelevant non-in
     processProbe: claude.processProbe,
     opencodeClient: true,
     metadata: { [OPENCODE_META_KEY]: 'ses_doc_1' },
-    env: { XDG_STATE_HOME: xdgState, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { XDG_STATE_HOME: xdgState, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   assert.equal(ocDoctorReady.application, 'opencode');
   assert.equal(ocDoctorReady.ready, true, JSON.stringify(ocDoctorReady));
@@ -412,7 +412,7 @@ test('bridge_doctor symmetric 4-app readiness, peer downgrade, isRelevant non-in
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
     parentPid: process.pid,
-    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, XDG_STATE_HOME: xdgState, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, XDG_STATE_HOME: xdgState, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   assert.equal(clDoctorViaOc.application, 'claude');
   assert.equal(clDoctorViaOc.ready, true, JSON.stringify(clDoctorViaOc));
@@ -425,7 +425,7 @@ test('bridge_doctor symmetric 4-app readiness, peer downgrade, isRelevant non-in
     processProbe: claude.processProbe,
     opencodeClient: true,
     metadata: { [OPENCODE_META_KEY]: 'ses_doc_1' },
-    env: { MULTI_AGENT_BRIDGE_OPENCODE_URL: v1Server.url, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: v1Server.url, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   assert.equal(v1Doctor.application, 'opencode');
   assert.equal(v1Doctor.ready, false);
@@ -440,7 +440,7 @@ test('bridge_doctor symmetric 4-app readiness, peer downgrade, isRelevant non-in
     processProbe: claude.processProbe,
     opencodeClient: true,
     metadata: { [OPENCODE_META_KEY]: 'ses_doc_1' },
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   assert.equal(standaloneDoc.application, 'opencode');
   assert.equal(standaloneDoc.ready, false);
@@ -460,11 +460,11 @@ test('MCP server detects clientInfo.name === "opencode", refuses claude_mod_inbo
   const mcp = await createInMemoryMcp(t, {
     clientInfo: { name: 'opencode', version: '2.5.0' },
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-      MULTI_AGENT_BRIDGE_INSTALL_ROOT: installRoot,
-      MULTI_AGENT_BRIDGE_OPENCODE_URL: ocServer.url,
-      MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: ocServer.password,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_INSTALL_ROOT: installRoot,
+      GOTCONTEXT_BRIDGE_OPENCODE_URL: ocServer.url,
+      GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: ocServer.password,
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
 
@@ -500,7 +500,7 @@ test('MCP server detects clientInfo.name === "opencode", refuses claude_mod_inbo
 
   const claudeMcp = await createInMemoryMcp(t, {
     clientInfo: { name: 'claude-code', version: '2.0.0' },
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   });
   const modWithOcMeta = await claudeMcp.rpc('tools/call', {
     name: 'claude_mod_inbox',
@@ -508,7 +508,7 @@ test('MCP server detects clientInfo.name === "opencode", refuses claude_mod_inbo
     _meta: { [OPENCODE_META_KEY]: 'ses_mcp_1' },
   });
   assert.equal(modWithOcMeta.result.isError, true);
-  assert.equal(modWithOcMeta.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'access_denied');
+  assert.equal(modWithOcMeta.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'access_denied');
 });
 
 test('security L9: OpenCode inheriting CODEX_APP_TOOLS_PIPE_PATH neither publishes a Codex host nor mislabels application="codex" nor allows Codex _meta hijacking', async t => {
@@ -518,12 +518,12 @@ test('security L9: OpenCode inheriting CODEX_APP_TOOLS_PIPE_PATH neither publish
   const ocServer = await startOpenCodeServer(t, { sessions: ocSessions });
 
   const inheritedEnv = {
-    MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+    GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
     CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath,
     CODEX_THREAD_ID: codex.threadId,
-    MULTI_AGENT_BRIDGE_OPENCODE_URL: ocServer.url,
-    MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: ocServer.password,
-    MULTI_AGENT_BRIDGE_DAEMON: 'off',
+    GOTCONTEXT_BRIDGE_OPENCODE_URL: ocServer.url,
+    GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: ocServer.password,
+    GOTCONTEXT_BRIDGE_DAEMON: 'off',
   };
 
   // 1. MCP initialize from clientInfo.name === 'opencode' must NOT publish codex-host.json!
@@ -549,21 +549,21 @@ test('security L9: OpenCode inheriting CODEX_APP_TOOLS_PIPE_PATH neither publish
     _meta: { 'openai/threadId': codex.threadId },
   });
   assert.equal(spoofedDelivery.result.isError, true);
-  assert.equal(spoofedDelivery.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'caller_invalid');
+  assert.equal(spoofedDelivery.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'caller_invalid');
 
-  // 4. Direct executeBridgeTool with MULTI_AGENT_BRIDGE_CLIENT=opencode + Codex _meta also refuses Codex hijacking!
+  // 4. Direct executeBridgeTool with GOTCONTEXT_BRIDGE_CLIENT=opencode + Codex _meta also refuses Codex hijacking!
   await assert.rejects(
     executeBridgeTool('list_deliveries', {}, {
       stateDir: fixture.stateDir,
       metadata: { 'openai/threadId': codex.threadId },
-      env: { ...inheritedEnv, MULTI_AGENT_BRIDGE_CLIENT: 'opencode' },
+      env: { ...inheritedEnv, GOTCONTEXT_BRIDGE_CLIENT: 'opencode' },
     }),
     err => err.reason === 'caller_invalid' && err.application === 'opencode',
   );
   const envDoc = await executeBridgeTool('bridge_doctor', {}, {
     stateDir: fixture.stateDir,
     metadata: {},
-    env: { ...inheritedEnv, MULTI_AGENT_BRIDGE_CLIENT: 'opencode' },
+    env: { ...inheritedEnv, GOTCONTEXT_BRIDGE_CLIENT: 'opencode' },
   });
   assert.equal(envDoc.application, 'opencode');
   assert.equal(fs.existsSync(path.join(fixture.stateDir, 'codex-host.json')), false);
@@ -665,8 +665,8 @@ test('Wave 1C: OpenCode 429/409 busy returns retry=same_id without burning messa
     parentPid: process.pid,
     env: {
       CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath,
-      MULTI_AGENT_BRIDGE_OPENCODE_URL: `http://127.0.0.1:${port}`,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_OPENCODE_URL: `http://127.0.0.1:${port}`,
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   };
 
@@ -712,7 +712,7 @@ test('R2-C5#5: OpenCode doctor keeps opencode_service.detail strictly factual wh
     processProbe: claude.processProbe,
     opencodeClient: true,
     metadata: { [OPENCODE_META_KEY]: 'ses_fact_1' },
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   const standaloneCheck = standaloneDoc.checks.find(c => c.name === 'opencode_service');
   assert.equal(standaloneCheck.detail, 'No OpenCode v2 local service registration was found.');
@@ -727,7 +727,7 @@ test('R2-C5#5: OpenCode doctor keeps opencode_service.detail strictly factual wh
     processProbe: claude.processProbe,
     opencodeClient: true,
     metadata: { [OPENCODE_META_KEY]: 'ses_fact_1' },
-    env: { MULTI_AGENT_BRIDGE_OPENCODE_URL: v1Server.url, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: v1Server.url, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   const v1Check = v1Doc.checks.find(c => c.name === 'opencode_service');
   assert.equal(v1Check.detail, 'OpenCode v1 or an incompatible server responded on this address.');
@@ -774,7 +774,7 @@ test('R2-C5#5: OpenCode doctor keeps opencode_service.detail strictly factual wh
   const startingRes = await opencodeProvider.doctor(
     {},
     {
-      env: { MULTI_AGENT_BRIDGE_OPENCODE_URL: `http://127.0.0.1:${startingServer.address().port}` },
+      env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: `http://127.0.0.1:${startingServer.address().port}` },
       platform: process.platform,
       opencode: { binaryAvailable: true, url: `http://127.0.0.1:${startingServer.address().port}` },
     },
@@ -858,7 +858,7 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
     parentPid: process.pid,
-    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, XDG_STATE_HOME: xdgState, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, XDG_STATE_HOME: xdgState, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   // 1. Multi-channel aggregation + deduplication (keeps primary channel's copy of ses_shared_dup) + zero warnings.
@@ -1049,7 +1049,7 @@ test('R7#9: resolveOpenCodeConfigDir rejects unsafe XDG_CONFIG_HOME values and f
     assert.equal(findOpenCodeBinary(winEnv, { platform: 'win32' }), aliasExe);
 
     // Non-.exe (.cmd) must not use MSIX alias fallback.
-    assert.equal(findOpenCodeBinary({ MULTI_AGENT_BRIDGE_OPENCODE_BIN: aliasCmd, PATH: '', USERPROFILE: '', APPDATA: '', LOCALAPPDATA: '' }, { platform: 'win32' }), null);
+    assert.equal(findOpenCodeBinary({ GOTCONTEXT_BRIDGE_OPENCODE_BIN: aliasCmd, PATH: '', USERPROFILE: '', APPDATA: '', LOCALAPPDATA: '' }, { platform: 'win32' }), null);
 
     // Regular unreadable .exe (not a symlink) must fail closed.
     statMode = 'regular_file';
@@ -1320,20 +1320,20 @@ test('R9 [C6 P1-3]: opencodeProvider.listPanelCatalog bounds disk discovery + HT
   }
 });
 
-test('R10 [C6 P2-4]: whitespace-only MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE is ignored and listPanelCatalog reports NODE_DEBUG access_denied clearly', async t => {
+test('R10 [C6 P2-4]: whitespace-only GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE is ignored and listPanelCatalog reports NODE_DEBUG access_denied clearly', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-oc-r10-p24-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
 
-  // 1. Whitespace-only MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE must NOT mark OpenCode relevant or emit spurious panel warnings.
+  // 1. Whitespace-only GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE must NOT mark OpenCode relevant or emit spurious panel warnings.
   const whitespaceEnv = {
     XDG_STATE_HOME: path.join(root, 'empty-state'),
     XDG_CONFIG_HOME: path.join(root, 'empty-config'),
-    MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: '   \t  ',
+    GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: '   \t  ',
   };
   assert.equal(
     await opencodeProvider.isRelevant({ env: whitespaceEnv, platform: process.platform }),
     false,
-    'whitespace-only MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE must not make OpenCode relevant',
+    'whitespace-only GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE must not make OpenCode relevant',
   );
   const panelClean = await opencodeProvider.listPanelCatalog({
     config: { env: whitespaceEnv, platform: process.platform },
@@ -1349,7 +1349,7 @@ test('R10 [C6 P2-4]: whitespace-only MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE is
   for (const debugEnv of [{ NODE_DEBUG: 'http' }, { NODE_DEBUG_NATIVE: 'http' }]) {
     const panelBlocked = await opencodeProvider.listPanelCatalog({
       config: {
-        env: { ...debugEnv, MULTI_AGENT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4096' },
+        env: { ...debugEnv, GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4096' },
         platform: process.platform,
       },
       exchange: { contacts: new Map([['ses_hist_2', 1765274500000]]), orders: new Map(), warnings: [] },

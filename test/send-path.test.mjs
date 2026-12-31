@@ -24,7 +24,7 @@ const DOMAIN = process.platform === 'win32' ? `win32:${os.hostname().toLowerCase
 const START_FIELD = process.platform === 'win32' ? 'procStartFt' : 'procStart';
 const hash = value => createHash('sha256').update(value).digest('hex');
 const missingSocket = () => process.platform === 'win32'
-  ? `\\\\.\\pipe\\multi-agent-bridge-test-${randomUUID()}` : `/tmp/codex-claude-test-${randomUUID()}.sock`;
+  ? `\\\\.\\pipe\\gotcontext-bridge-test-${randomUUID()}` : `/tmp/codex-claude-test-${randomUUID()}.sock`;
 
 async function rejection(promise) {
   try { await promise; } catch (error) { return error; }
@@ -61,7 +61,7 @@ async function codexToClaude(t, { inbox: inboxOptions } = {}) {
   };
   probe.calls = 0;
   const owner = `send-path-owner-${randomUUID()}`;
-  const context = { platform: 'win32', env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+  const context = { platform: 'win32', env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     metadata: { 'openai/threadId': owner }, stateDir: fixture.stateDir, registryDir, processProbe: probe };
   const send = (args, extra = {}) => executeBridgeTool('send',
     { app: 'claude', target_id: record.sessionId, message: 'Send-path fixture text', ...args }, { ...context, ...extra });
@@ -275,7 +275,7 @@ test('a destination already known to have changed fails before another process c
 
 test('a window that switched conversations while the call waited never sends as the other one (A201)', nativeOnly, async t => {
   const setup = await codexToClaude(t);
-  const context = { env: { CLAUDE_CODE_MESSAGING_SOCKET: setup.record.messagingSocketPath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+  const context = { env: { CLAUDE_CODE_MESSAGING_SOCKET: setup.record.messagingSocketPath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     stateDir: setup.stateDir, registryDir: setup.registryDir, parentPid: process.pid, processProbe: setup.probe };
   const args = { app: 'codex', target_id: randomUUID(), message: 'From the admitted conversation', message_id: 'a201' };
   const error = await rejection(executeBridgeTool('send', args, { ...context, callerSessionId: randomUUID() }));
@@ -350,7 +350,7 @@ test('macOS panel preserves peer delivery without guessing the owner host from a
   let launches = 0;
   for (const [alias, reason] of [['', 'setup_incomplete'], ['fixture', 'route_unverified']]) {
     const context = { ...s.context, platform: 'darwin', sshSpawn() { launches++; throw new Error('unexpected SSH'); },
-      env: { ...s.context.env, MULTI_AGENT_BRIDGE_SSH_HOST: alias } };
+      env: { ...s.context.env, GOTCONTEXT_BRIDGE_SSH_HOST: alias } };
     const args = { session_id: s.record.sessionId, message: 'fixture', message_id: 'panel-' + reason };
     for (const expected of ['submitted', 'already_submitted']) {
       const result = await executeBridgeTool('panel_send', args, context);

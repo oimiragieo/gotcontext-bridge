@@ -193,17 +193,17 @@ test('discovery honors priority order (seam > env URL > serviceFile > service.js
   assert.equal(resolvedChannel.channel, 'beta');
   assert.equal(resolvedChannel.version, '2.5.0-beta');
 
-  // Explicit MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE overrides default dir and never falls through.
+  // Explicit GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE overrides default dir and never falls through.
   const explicitFile = path.join(root, 'custom-service.json');
   fs.writeFileSync(explicitFile, JSON.stringify({
     url: liveChannel.url, pid: process.pid, version: '2.5.0-beta', password: channelPassword,
   }));
   const byFile = await resolveLiveOpenCodeService({
-    env: { ...env, MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: explicitFile },
+    env: { ...env, GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: explicitFile },
   });
   assert.equal(byFile.source, 'file');
 
-  // Explicit MULTI_AGENT_BRIDGE_OPENCODE_URL overrides service file.
+  // Explicit GOTCONTEXT_BRIDGE_OPENCODE_URL overrides service file.
   const envUrlServer = await startStubServer(t, (req, res) => {
     const expected = basicAuthHeader('custom', 'ENV_SECRET_PW');
     if (req.headers.authorization !== expected) {
@@ -215,9 +215,9 @@ test('discovery honors priority order (seam > env URL > serviceFile > service.js
   const byEnvUrl = await resolveLiveOpenCodeService({
     env: {
       ...env,
-      MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: explicitFile,
-      MULTI_AGENT_BRIDGE_OPENCODE_URL: envUrlServer.url,
-      MULTI_AGENT_BRIDGE_OPENCODE_USERNAME: 'custom',
+      GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: explicitFile,
+      GOTCONTEXT_BRIDGE_OPENCODE_URL: envUrlServer.url,
+      GOTCONTEXT_BRIDGE_OPENCODE_USERNAME: 'custom',
       OPENCODE_SERVER_PASSWORD: 'ENV_SECRET_PW',
     },
   });
@@ -226,7 +226,7 @@ test('discovery honors priority order (seam > env URL > serviceFile > service.js
 
   // Seam overrides env URL.
   const bySeam = await resolveLiveOpenCodeService({
-    env: { MULTI_AGENT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:1' },
+    env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:1' },
     opencode: { url: envUrlServer.url, username: 'custom', password: 'ENV_SECRET_PW' },
   });
   assert.equal(bySeam.source, 'seam');
@@ -235,7 +235,7 @@ test('discovery honors priority order (seam > env URL > serviceFile > service.js
   const bigFile = path.join(root, 'oversized.json');
   fs.writeFileSync(bigFile, JSON.stringify({ url: liveChannel.url, pid: 1, pad: 'x'.repeat(MAX_SERVICE_FILE_BYTES + 128) }));
   await assert.rejects(
-    resolveLiveOpenCodeService({ env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: bigFile } }),
+    resolveLiveOpenCodeService({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: bigFile } }),
     err => err.reason === 'state_unavailable',
   );
 
@@ -263,7 +263,7 @@ test('discovery honors priority order (seam > env URL > serviceFile > service.js
   } catch { /* Windows without Developer Mode may refuse file symlinks */ }
   if (fileSymlinkCreated) {
     await assert.rejects(
-      resolveLiveOpenCodeService({ env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: symFile } }),
+      resolveLiveOpenCodeService({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: symFile } }),
       err => err.reason === 'state_unavailable',
     );
   }
@@ -364,7 +364,7 @@ test('probeOpenCodeService verifies PID/version, classifies v1 404/401/403/503/5
   fs.writeFileSync(serviceFile, JSON.stringify({
     url: stub.url, pid: process.pid, version: '2.5.0', password: secretPassword,
   }));
-  const env = { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile };
+  const env = { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile };
 
   // Valid 200 matching PID & version
   const ok = await probeOpenCodeService({ env });
@@ -465,12 +465,12 @@ test('resolveOpenCodeConfigDir and findOpenCodeBinary isolate Windows/POSIX envs
     'C:\\Users\\alice\\AppData\\Roaming\\npm\\opencode.cmd',
   );
   assert.equal(
-    findOpenCodeBinary({ MULTI_AGENT_BRIDGE_OPENCODE_BIN: fakeWinExe, PATH: '', USERPROFILE: '', APPDATA: '', LOCALAPPDATA: '' }, { platform: 'win32', exists: probe }),
+    findOpenCodeBinary({ GOTCONTEXT_BRIDGE_OPENCODE_BIN: fakeWinExe, PATH: '', USERPROFILE: '', APPDATA: '', LOCALAPPDATA: '' }, { platform: 'win32', exists: probe }),
     fakeWinExe,
   );
   // Relative override fails closed
   assert.equal(
-    findOpenCodeBinary({ MULTI_AGENT_BRIDGE_OPENCODE_BIN: 'opencode.exe', PATH: fakeWinBinDir }, { platform: 'win32', exists: probe }),
+    findOpenCodeBinary({ GOTCONTEXT_BRIDGE_OPENCODE_BIN: 'opencode.exe', PATH: fakeWinBinDir }, { platform: 'win32', exists: probe }),
     null,
   );
 
@@ -541,8 +541,8 @@ test('security H1: bypasses HTTP_PROXY/NODE_USE_ENV_PROXY, blocks NODE_DEBUG=htt
       NODE_USE_ENV_PROXY: '1',
       HTTP_PROXY: trapProxy.url,
       http_proxy: trapProxy.url,
-      MULTI_AGENT_BRIDGE_OPENCODE_URL: realServer.url,
-      MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: secretPw,
+      GOTCONTEXT_BRIDGE_OPENCODE_URL: realServer.url,
+      GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: secretPw,
     },
   );
   assert.equal(proxyChild.code, 0);
@@ -562,8 +562,8 @@ test('security H1: bypasses HTTP_PROXY/NODE_USE_ENV_PROXY, blocks NODE_DEBUG=htt
      console.log(JSON.stringify({ probe, thrown }));`,
     {
       NODE_DEBUG: 'http',
-      MULTI_AGENT_BRIDGE_OPENCODE_URL: realServer.url,
-      MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: secretPw,
+      GOTCONTEXT_BRIDGE_OPENCODE_URL: realServer.url,
+      GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: secretPw,
     },
   );
   assert.equal(debugChild.code, 0);
@@ -688,7 +688,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
   const serviceFile = path.join(root, 'service.json');
   fs.writeFileSync(serviceFile, JSON.stringify({ url: 'http://127.0.0.1:4096', pid: process.pid, version: '2.5.0' }));
 
-  // 1. UNC and relative MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE fail closed with state_unavailable.
+  // 1. UNC and relative GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE fail closed with state_unavailable.
   for (const [badPath, platform] of [
     ['\\\\evil\\share\\service.json', 'win32'],
     ['./service.json', 'win32'],
@@ -696,7 +696,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
     ['relative/service.json', 'linux'],
   ]) {
     const disc = discoverOpenCodeRegistrations({
-      env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: badPath },
+      env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: badPath },
       platform,
     });
     assert.equal(disc.registrations.length, 0, badPath);
@@ -707,17 +707,17 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
   // 2. Poisoned non-loopback URL in service.json -> state_unavailable; poisoned env URL -> invalid_argument.
   const poisonedFile = path.join(root, 'poisoned-service.json');
   fs.writeFileSync(poisonedFile, JSON.stringify({ url: 'http://evil.example:4096', pid: process.pid, version: '2.5.0' }));
-  const discPoisonFile = discoverOpenCodeRegistrations({ env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: poisonedFile } });
+  const discPoisonFile = discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: poisonedFile } });
   assert.equal(discPoisonFile.issues[0]?.reason, 'state_unavailable');
 
-  const discPoisonEnv = discoverOpenCodeRegistrations({ env: { MULTI_AGENT_BRIDGE_OPENCODE_URL: 'http://evil.example:4096' } });
+  const discPoisonEnv = discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://evil.example:4096' } });
   assert.equal(discPoisonEnv.issues[0]?.reason, 'invalid_argument');
 
   // 3. pid: 0 and negative pid in service.json are rejected with state_unavailable; hasLiveOrDamagedRegistration never treats pid: 0 as live.
   for (const badPid of [0, -1, 1.5]) {
     const badPidFile = path.join(root, `pid-${badPid}.json`);
     fs.writeFileSync(badPidFile, JSON.stringify({ url: 'http://127.0.0.1:4096', pid: badPid, version: '2.5.0' }));
-    const disc = discoverOpenCodeRegistrations({ env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: badPidFile } });
+    const disc = discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: badPidFile } });
     assert.equal(disc.registrations.length, 0);
     assert.equal(disc.issues[0]?.reason, 'state_unavailable');
   }
@@ -744,7 +744,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
     },
   };
   const retried = discoverOpenCodeRegistrations({
-    env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
+    env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
     fsImpl: flakyFs,
   });
   assert.equal(openAttempts, 3);
@@ -765,7 +765,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
     },
   };
   const symDisc = discoverOpenCodeRegistrations({
-    env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
+    env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
     fsImpl: symlinkFs,
   });
   assert.equal(symDisc.registrations.length, 0);
@@ -794,7 +794,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
     readdirSync: (...a) => fs.readdirSync(...a),
   };
   const wwDisc = discoverOpenCodeRegistrations({
-    env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: '/var/state/opencode/service.json' },
+    env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: '/var/state/opencode/service.json' },
     platform: 'linux',
     fsImpl: {
       ...worldWritableFs,
@@ -847,7 +847,7 @@ test('Wave 1C: dead-PID service.json skips HTTP probe completely and never leaks
     version: '2.5.0',
     password: 'STALE_SECRET_NEVER_LEAK',
   }));
-  const env = { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile };
+  const env = { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile };
 
   const probed = await probeOpenCodeService({ env });
   assert.equal(probed.reachable, false);
@@ -870,7 +870,7 @@ test('Wave 1C: dead-PID service.json skips HTTP probe completely and never leaks
     password: 'STALE_SECRET_NEVER_LEAK',
   }));
   const blockedByHook = await probeOpenCodeService({
-    env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: liveFile },
+    env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: liveFile },
     isAlive: () => false,
   });
   assert.equal(blockedByHook.reachable, false);
@@ -900,7 +900,7 @@ test('Wave 1C: atomic-rewrite retry recovers transient empty/truncated JSON with
   let asyncRecovered;
   try {
     asyncRecovered = await discoverOpenCodeRegistrationsAsync({
-      env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
+      env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
     });
   } finally {
     clearInterval(tickInterval);
@@ -916,7 +916,7 @@ test('Wave 1C: atomic-rewrite retry recovers transient empty/truncated JSON with
   fs.writeFileSync(brokenFile, '{"url":"http://127.0.0.1:');
   const t0 = Date.now();
   const broken = await discoverOpenCodeRegistrationsAsync({
-    env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: brokenFile },
+    env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: brokenFile },
   });
   const elapsed = Date.now() - t0;
   assert.equal(broken.registrations.length, 0);
@@ -945,7 +945,7 @@ test('Wave 1C: atomic-rewrite retry recovers transient empty/truncated JSON with
   try {
     await assert.rejects(
       discoverOpenCodeRegistrationsAsync({
-        env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
+        env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
         fsImpl: busyFs,
         signal: ac.signal,
       }),
@@ -986,7 +986,7 @@ test('Wave 1C: atomic-rewrite retry recovers transient empty/truncated JSON with
     readdirSync: (...a) => fs.readdirSync(...a),
   };
   const syncRecovered = discoverOpenCodeRegistrations({
-    env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
+    env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
     fsImpl: truncatedSyncFs,
   });
   assert.equal(syncReadCount, 3);
@@ -1169,7 +1169,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       readdirSync: (...a) => fs.readdirSync(...a),
     };
     const res = discoverOpenCodeRegistrations({
-      env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
+      env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
       fsImpl: inoRaceFs,
     });
     assert.equal(attempt, 2, '64-bit ino difference above 2^53 must be detected and retried');
@@ -1204,7 +1204,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       readdirSync: (...a) => fs.readdirSync(...a),
     };
     const res = discoverOpenCodeRegistrations({
-      env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
+      env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
       fsImpl: mutationFs,
     });
     assert.equal(opens, 2, `${field} change between fstat and trailing lstat must trigger SERVICE_FILE_CHANGED retry`);
@@ -1234,7 +1234,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       readdirSync: (...a) => fs.readdirSync(...a),
     };
     const res = discoverOpenCodeRegistrations({
-      env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
+      env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
       fsImpl: shortReadFs,
     });
     assert.equal(opens, 2, 'bytesRead !== opened.size must trigger SERVICE_FILE_CHANGED retry');
@@ -1266,7 +1266,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       readdirSync: (...a) => fs.readdirSync(...a),
     };
     const res = discoverOpenCodeRegistrations({
-      env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: '/var/state/opencode/service.json' },
+      env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: '/var/state/opencode/service.json' },
       platform: 'linux',
       fsImpl: wwBigintFs,
     });
@@ -1586,7 +1586,7 @@ test('R10 [C7 P1-2]: readServiceRegistrationOnce opens with O_NONBLOCK and fails
         return fs.openSync(target, flags, ...rest);
       },
     };
-    const res = await discover({ env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: spyingFs });
+    const res = await discover({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: spyingFs });
     assert.equal(res.issues.length, 0);
     assert.equal(res.registrations.length, 1);
     assert.deepEqual(seenFlags, [expectedFlags]);
@@ -1627,7 +1627,7 @@ test('R10 [C7 P1-2]: readServiceRegistrationOnce opens with O_NONBLOCK and fails
         closes++;
       },
     };
-    const res = await discover({ env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: fifoFs });
+    const res = await discover({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: fifoFs });
     assert.equal(opens, 1, 'FIFO swap must fail closed immediately without retrying');
     assert.equal(closes, 1, 'opened FIFO descriptor must be closed in finally');
     assert.equal(res.registrations.length, 0);
@@ -2119,7 +2119,7 @@ test('R12 [C6 P2-1]: resolveLiveOpenCodeService fails fast with serviceChanged o
     let fetchCalls = 0;
     await assert.rejects(
       resolveLiveOpenCodeService({
-        env: { MULTI_AGENT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4392' },
+        env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4392' },
         fetchImpl: async () => {
           fetchCalls++;
           return Response.json({ version: '2.6.0', pid: 22222 });

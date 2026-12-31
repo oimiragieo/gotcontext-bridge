@@ -1,16 +1,16 @@
-# Multi-Agent Bridge — Reference
+# GotContext Bridge — Reference
 
 Operator reference for installation options, upgrades, uninstall, per-client transports, send semantics, outcome codes, and offline lock recovery. For the quickstart overview, see [README.md](../README.md).
 
 ## Git marketplace install
 
-Install Claude Code and Codex directly from the Git marketplace instead of the local installer. Add the Claude outbound `send` allow rule in `/permissions` yourself (`mcp__plugin_multi-agent-bridge_multi-agent-bridge__send`), and run `node scripts/install.mjs --antigravity` and/or `node scripts/install.mjs --opencode` from a checkout or native release ZIP if you also use Google Antigravity or OpenCode:
+Install Claude Code and Codex directly from the Git marketplace instead of the local installer. Add the Claude outbound `send` allow rule in `/permissions` yourself (`mcp__plugin_gotcontext-bridge_gotcontext-bridge__send`), and run `node scripts/install.mjs --antigravity` and/or `node scripts/install.mjs --opencode` from a checkout or native release ZIP if you also use Google Antigravity or OpenCode:
 
 ```powershell
-claude plugin marketplace add https://github.com/KeeVeeG/multi-agent-bridge.git
-claude plugin install multi-agent-bridge@keeveeg --scope user
-codex plugin marketplace add https://github.com/KeeVeeG/multi-agent-bridge.git
-codex plugin add multi-agent-bridge@keeveeg
+claude plugin marketplace add https://github.com/oimiragieo/gotcontext-bridge.git
+claude plugin install gotcontext-bridge@gotcontext-bridge --scope user
+codex plugin marketplace add https://github.com/oimiragieo/gotcontext-bridge.git
+codex plugin add gotcontext-bridge@gotcontext-bridge
 ```
 
 If upgrading from v1.x via the Git marketplace, also retire the old `bridge-claude-codex@keeveeg` registration so both versions do not run concurrently:
@@ -25,41 +25,41 @@ codex plugin remove bridge-claude-codex@keeveeg
 The bridge never moves a live delivery ledger automatically.
 
 1. Fully quit Claude Code, Codex, Google Antigravity, and OpenCode, and stop any running bridge servers, sidecars, OpenCode background services (`opencode service stop`), or installers. Back up `~/.local/share/claude-codex-bridge` (and `~/.local/share/codex-claude-desktop-bridge` if present).
-2. Move `~/.local/share/claude-codex-bridge` to `~/.local/share/multi-agent-bridge` while everything is stopped, or keep the existing folder and pin `MULTI_AGENT_BRIDGE_STATE_DIR` to that real directory in all apps.
-3. Replace any `CLAUDE_CODEX_BRIDGE_*` or `CODEX_CLAUDE_BRIDGE_*` environment variables with `MULTI_AGENT_BRIDGE_*` — the installer refuses legacy variables and `bridge_doctor` flags them.
+2. Move `~/.local/share/claude-codex-bridge` to `~/.local/share/gotcontext-bridge` while everything is stopped, or keep the existing folder and pin `GOTCONTEXT_BRIDGE_STATE_DIR` to that real directory in all apps.
+3. Replace any `CLAUDE_CODEX_BRIDGE_*` or `CODEX_CLAUDE_BRIDGE_*` environment variables with `GOTCONTEXT_BRIDGE_*` — the installer refuses legacy variables and `bridge_doctor` flags them.
 4. Run `node scripts/install.mjs` (or your chosen client flags, such as `--claude --antigravity`, `--claude --opencode`, or `--codex --opencode`) and reload/restart all clients. The local installer retires verified 1.x/0.x user registrations and migrates Claude bridge `allow`/`ask`/`deny` rules to the v2.x tool names (existing `ask`/`deny` rules matching outbound `send` still block automatic grant until resolved). If you upgrade via the Git marketplace instead of `scripts/install.mjs`, also uninstall `bridge-claude-codex@keeveeg` in Claude and Codex.
 
 ## Uninstall
 
-- **Claude Code:** run `claude plugin uninstall multi-agent-bridge@multi-agent-local --scope user` (or `@keeveeg` for Git marketplace installs), remove the marketplace with `claude plugin marketplace remove multi-agent-local` (or `claude plugin marketplace remove keeveeg`), then reload or restart Claude.
-- **Codex:** run `codex plugin remove multi-agent-bridge@<marketplace>` (and `codex plugin marketplace remove keeveeg` for Git marketplace installs), then fully quit and reopen Codex.
-- **Google Antigravity:** stop Antigravity and any running `antigravity-host.mjs` daemon, remove the `multi-agent-bridge-host` entry under `sidecars` in `~/.gemini/config/config.json` if you enabled it for Antigravity App, then remove `~/.gemini/config/plugins/multi-agent-bridge` and `~/.gemini/config/sidecars/multi-agent-bridge-host`.
-- **OpenCode:** quit OpenCode (and run `opencode service stop` if the background service is running), remove the `multi-agent-bridge` entry under `mcp.servers` in `~/.config/opencode/opencode.json` (or `opencode.jsonc`, honoring `OPENCODE_CONFIG_DIR` / `XDG_CONFIG_HOME`), then remove `~/.config/opencode/multi-agent-bridge` and `~/.config/opencode/skills/bridge/SKILL.md`.
-- **Optional cleanup:** remove `~/plugins/multi-agent-bridge`, the `multi-agent-bridge` entry in `~/.agents/plugins/marketplace.json`, the Claude `send` allow rule, and local state/backups (see [PRIVACY.md](PRIVACY.md)).
+- **Claude Code:** run `claude plugin uninstall gotcontext-bridge@gotcontext-bridge-local --scope user` (or `@gotcontext-bridge` for Git marketplace installs), remove the marketplace with `claude plugin marketplace remove gotcontext-bridge-local` (or `claude plugin marketplace remove keeveeg`), then reload or restart Claude.
+- **Codex:** run `codex plugin remove gotcontext-bridge@<marketplace>` (and `codex plugin marketplace remove keeveeg` for Git marketplace installs), then fully quit and reopen Codex.
+- **Google Antigravity:** stop Antigravity and any running `antigravity-host.mjs` daemon, remove the `gotcontext-bridge-host` entry under `sidecars` in `~/.gemini/config/config.json` if you enabled it for Antigravity App, then remove `~/.gemini/config/plugins/gotcontext-bridge` and `~/.gemini/config/sidecars/gotcontext-bridge-host`.
+- **OpenCode:** quit OpenCode (and run `opencode service stop` if the background service is running), remove the `gotcontext-bridge` entry under `mcp.servers` in `~/.config/opencode/opencode.json` (or `opencode.jsonc`, honoring `OPENCODE_CONFIG_DIR` / `XDG_CONFIG_HOME`), then remove `~/.config/opencode/gotcontext-bridge` and `~/.config/opencode/skills/bridge/SKILL.md`.
+- **Optional cleanup:** remove `~/plugins/gotcontext-bridge`, the `gotcontext-bridge` entry in `~/.agents/plugins/marketplace.json`, the Claude `send` allow rule, and local state/backups (see [PRIVACY.md](PRIVACY.md)).
 
 ## Per-client setup and transport details
 
 ### Local installer options
 
 - `--all` *(default)*: installs Claude Code and Codex, automatically includes Google Antigravity when `~/.gemini/config` exists, and automatically includes OpenCode when its config directory (`$OPENCODE_CONFIG_DIR`, `$XDG_CONFIG_HOME/opencode`, or `~/.config/opencode`) or `~/.local/state/opencode/service.json` exists.
-- `--claude`: installs for Claude Code and adds `mcp__plugin_multi-agent-bridge_multi-agent-bridge__send` to user `permissions.allow` (existing `deny`/`ask` rules keep precedence).
+- `--claude`: installs for Claude Code and adds `mcp__plugin_gotcontext-bridge_gotcontext-bridge__send` to user `permissions.allow` (existing `deny`/`ask` rules keep precedence).
 - `--codex`: installs for Codex (stops if the plugin is disabled in Codex or its cache differs from verified stages).
-- `--antigravity`: stages `~/.gemini/config/plugins/multi-agent-bridge/` and `~/.gemini/config/sidecars/multi-agent-bridge-host/sidecar.json` without reading or modifying `~/.gemini/config/config.json` or `user_config.json`. On Windows, if a running Antigravity process locks the plugin directory against atomic rename, falls back to a transactional in-place live upgrade (snapshotting a verified sibling backup first, updating manifests and `.bridge-installed` last, preserving private ACLs, and rolling back in place on failure).
-- `--opencode`: stages a standalone runtime copy in `<opencodeConfigDir>/multi-agent-bridge/`, installs `<opencodeConfigDir>/skills/bridge/SKILL.md`, and safely writes `mcp.servers["multi-agent-bridge"]` in `<opencodeConfigDir>/opencode.json` (preserving all existing v1 flat `mcp.<other>` and v2 `mcp.servers.<other>` entries, migrating any legacy flat `mcp["multi-agent-bridge"]` key, and leaving commented `opencode.jsonc` files untouched with a copy-paste snippet). Never modifies OpenCode permissions/policies or writes passwords to config. On Windows, falls back to the same transactional in-place live upgrade when a running OpenCode process locks the runtime directory.
+- `--antigravity`: stages `~/.gemini/config/plugins/gotcontext-bridge/` and `~/.gemini/config/sidecars/gotcontext-bridge-host/sidecar.json` without reading or modifying `~/.gemini/config/config.json` or `user_config.json`. On Windows, if a running Antigravity process locks the plugin directory against atomic rename, falls back to a transactional in-place live upgrade (snapshotting a verified sibling backup first, updating manifests and `.bridge-installed` last, preserving private ACLs, and rolling back in place on failure).
+- `--opencode`: stages a standalone runtime copy in `<opencodeConfigDir>/gotcontext-bridge/`, installs `<opencodeConfigDir>/skills/bridge/SKILL.md`, and safely writes `mcp.servers["gotcontext-bridge"]` in `<opencodeConfigDir>/opencode.json` (preserving all existing v1 flat `mcp.<other>` and v2 `mcp.servers.<other>` entries, migrating any legacy flat `mcp["gotcontext-bridge"]` key, and leaving commented `opencode.jsonc` files untouched with a copy-paste snippet). Never modifies OpenCode permissions/policies or writes passwords to config. On Windows, falls back to the same transactional in-place live upgrade when a running OpenCode process locks the runtime directory.
 - Combine any subset of `--claude`, `--codex`, `--antigravity`, and `--opencode` for custom installs (for example: `--claude --opencode`, `--antigravity --opencode`, `--claude --antigravity`, or `--claude --codex`).
 - `--prepare-only`: stages files and local catalogs without invoking Claude or Codex CLIs or changing Claude permissions.
 
-Claude loads its local-path stage in place (`~/plugins/multi-agent-bridge`); the installer stops before replacing any unmanaged directory or conflicting enabled marketplace source. Run from a Codex Desktop task when convenient to also register Desktop discovery.
+Claude loads its local-path stage in place (`~/plugins/gotcontext-bridge`); the installer stops before replacing any unmanaged directory or conflicting enabled marketplace source. Run from a Codex Desktop task when convenient to also register Desktop discovery.
 
 ### Google Antigravity setup
 
-**Antigravity App**, **Antigravity IDE**, and **Antigravity CLI (`agy`)** share `~/.gemini/config/plugins/multi-agent-bridge/`. Inbound messages and `list_conversations({ app: "antigravity" })` need a running bridge host for each Language Server. Outbound sends from Antigravity can use the caller hooks without a host.
+**Antigravity App**, **Antigravity IDE**, and **Antigravity CLI (`agy`)** share `~/.gemini/config/plugins/gotcontext-bridge/`. Inbound messages and `list_conversations({ app: "antigravity" })` need a running bridge host for each Language Server. Outbound sends from Antigravity can use the caller hooks without a host.
 
-- **Antigravity App** uses the global sidecar at `~/.gemini/config/sidecars/multi-agent-bridge-host/sidecar.json`. Enabling the bridge plugin alone leaves this separate sidecar disabled. Merge `"sidecars": { "multi-agent-bridge-host": { "enabled": true } }` into `~/.gemini/config/config.json`, preserving other entries, and restart the App. The installer leaves this setting unchanged.
-- **Antigravity IDE, CLI (`agy`), or App without the sidecar** can run `node ~/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs` in the background from an Antigravity chat shell. The host checks for an existing healthy instance for the same Language Server and exits when that server stops.
-- **Automatic startup** requires `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`. A plugin MCP server or hook may lack these variables even when the App sidecar or chat shell has them. When supplied, `scripts/mcp.mjs` can host the proxy directly and `hooks/antigravity-caller.mjs` can start the daemon with a 30-second cooldown per Language Server. Set `MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST=off` at install time to disable both automatic launches. This leaves explicitly enabled App sidecars and manual starts available. If the variables are absent after a registered host exits, the hook can show one restart notice on `SessionStart` or `PreInvocation`.
+- **Antigravity App** uses the global sidecar at `~/.gemini/config/sidecars/gotcontext-bridge-host/sidecar.json`. Enabling the bridge plugin alone leaves this separate sidecar disabled. Merge `"sidecars": { "gotcontext-bridge-host": { "enabled": true } }` into `~/.gemini/config/config.json`, preserving other entries, and restart the App. The installer leaves this setting unchanged.
+- **Antigravity IDE, CLI (`agy`), or App without the sidecar** can run `node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs` in the background from an Antigravity chat shell. The host checks for an existing healthy instance for the same Language Server and exits when that server stops.
+- **Automatic startup** requires `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CSRF_TOKEN`. A plugin MCP server or hook may lack these variables even when the App sidecar or chat shell has them. When supplied, `scripts/mcp.mjs` can host the proxy directly and `hooks/antigravity-caller.mjs` can start the daemon with a 30-second cooldown per Language Server. Set `GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST=off` at install time to disable both automatic launches. This leaves explicitly enabled App sidecars and manual starts available. If the variables are absent after a registered host exits, the hook can show one restart notice on `SessionStart` or `PreInvocation`.
 - **Caller identity & subagents:** Antigravity callers are identified per call via native MCP `_meta` (`antigravity.google/conversation_id`, `antigravity.google/tool_call_id`, `antigravity.google/parent_conversation_id`, `antigravity.google/root_conversation_id`, and `x-antigravity-turn-metadata`), lock-free `hooks/antigravity-caller.mjs` correlation, or `ANTIGRAVITY_CONVERSATION_ID`. Only main Antigravity conversations may use bridge tools; subagents are refused (`access_denied`, matching Claude Code and OpenCode).
-- **Delivery & CLI fallback:** sends verify the target via `GetConversation` before delivering directly over loopback Connect HTTP+JSON `POST /exa.language_server_pb.LanguageServerService/SendAgentMessage`. Fallback to `agy` / `agentapi` CLI (`shell: false`) occurs only on guaranteed pre-delivery `unimplemented` or HTTP `404`/`405`/`501` responses. CLI lookup checks `MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN` (explicit override; must be a local drive path on Windows or absolute path on macOS), then `ANTIGRAVITY_AGENTAPI_EXE`, `~/.gemini/{antigravity,antigravity-ide,antigravity-cli}/bin/agentapi(.bat)`, `~/.gemini/bin/agy(.exe)`, Windows `%LOCALAPPDATA%\agy\bin\agy.exe`, and `PATH`.
+- **Delivery & CLI fallback:** sends verify the target via `GetConversation` before delivering directly over loopback Connect HTTP+JSON `POST /exa.language_server_pb.LanguageServerService/SendAgentMessage`. Fallback to `agy` / `agentapi` CLI (`shell: false`) occurs only on guaranteed pre-delivery `unimplemented` or HTTP `404`/`405`/`501` responses. CLI lookup checks `GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN` (explicit override; must be a local drive path on Windows or absolute path on macOS), then `ANTIGRAVITY_AGENTAPI_EXE`, `~/.gemini/{antigravity,antigravity-ide,antigravity-cli}/bin/agentapi(.bat)`, `~/.gemini/bin/agy(.exe)`, Windows `%LOCALAPPDATA%\agy\bin\agy.exe`, and `PATH`.
 - **Message limits:** wrapped text must contain no NUL bytes or lone UTF-16 surrogates on any platform; on Windows it must also fit within **16,000 UTF-16 units** (and 32,000 units after Windows command-line quoting).
 
 ### OpenCode setup
@@ -69,19 +69,19 @@ Claude loads its local-path stage in place (`~/plugins/multi-agent-bridge`); the
 - **Version requirement:** OpenCode v2 only (`@opencode/cli` >= 2.0). Legacy OpenCode 1.x (`opencode-ai` 1.x) is unsupported because it lacks per-call MCP caller identity (`_meta["ai.opencode/sessionID"]`) and the shared `service.json` local service; if a v1 server responds (`404` on `/api/info`), `bridge_doctor` and bridge calls return `protocol_incompatible`.
 - **Shared local background service (`service.json`):** OpenCode TUI, Desktop, Web, and ACP share one loopback HTTP service registered at `$XDG_STATE_HOME/opencode/service.json` (default `~/.local/state/opencode/service.json`, mode `0600`, falling back to `service-*.json` channel files) with HTTP Basic Auth. Discovery (`GET /api/session` + `GET /api/session/active`) and queued delivery (`POST /api/session/:id/prompt` with `delivery: "queue"`, `resume: true`, and deterministic `msg_bridge_*` idempotency) talk directly to this loopback service. After installing or updating, quit and reopen OpenCode and run `opencode service restart` if the background service is running.
 - **Caller identity & `--standalone` caveat:** OpenCode v2 supplies `_meta["ai.opencode/sessionID"]` on every MCP tool call. Only main OpenCode sessions may use bridge tools or receive messages; subagent sessions (`parentID` set) are refused (`access_denied` for callers, `target_unavailable` for targets). Running OpenCode with `--standalone` disables the shared `service.json` HTTP server: outbound sends from that OpenCode session still work using OpenCode's per-call metadata (and include a `replyHint` noting that the return route is unverified), while inbound messaging and `list_conversations({ app: "opencode" })` require OpenCode running with its shared local service (without `--standalone`).
-- **Manual `opencode.json` / `opencode.jsonc` configuration:** `node scripts/install.mjs --opencode` updates `<opencodeConfigDir>/opencode.json` automatically (or `<opencodeConfigDir>/opencode.jsonc` if it is strict JSON). If you keep comments or trailing commas in `opencode.jsonc`, the installer leaves `opencode.jsonc` untouched, stages the runtime and skill cleanly, and prints the exact snippet to paste (also remove any duplicate legacy v1 flat `mcp["multi-agent-bridge"]` entry if present):
+- **Manual `opencode.json` / `opencode.jsonc` configuration:** `node scripts/install.mjs --opencode` updates `<opencodeConfigDir>/opencode.json` automatically (or `<opencodeConfigDir>/opencode.jsonc` if it is strict JSON). If you keep comments or trailing commas in `opencode.jsonc`, the installer leaves `opencode.jsonc` untouched, stages the runtime and skill cleanly, and prints the exact snippet to paste (also remove any duplicate legacy v1 flat `mcp["gotcontext-bridge"]` entry if present):
 
 ```json
 {
   "mcp": {
     "servers": {
-      "multi-agent-bridge": {
+      "gotcontext-bridge": {
         "type": "local",
-        "command": ["node", "/absolute/path/to/.config/opencode/multi-agent-bridge/scripts/mcp.mjs"],
+        "command": ["node", "/absolute/path/to/.config/opencode/gotcontext-bridge/scripts/mcp.mjs"],
         "environment": {
-          "MULTI_AGENT_BRIDGE_CLIENT": "opencode",
-          "MULTI_AGENT_BRIDGE_STATE_DIR": "/absolute/path/to/.local/share/multi-agent-bridge",
-          "MULTI_AGENT_BRIDGE_INSTALL_ROOT": "/absolute/path/to/.config/opencode/multi-agent-bridge"
+          "GOTCONTEXT_BRIDGE_CLIENT": "opencode",
+          "GOTCONTEXT_BRIDGE_STATE_DIR": "/absolute/path/to/.local/share/gotcontext-bridge",
+          "GOTCONTEXT_BRIDGE_INSTALL_ROOT": "/absolute/path/to/.config/opencode/gotcontext-bridge"
         },
         "codemode": false,
         "protocol": "legacy"
@@ -94,11 +94,11 @@ Claude loads its local-path stage in place (`~/plugins/multi-agent-bridge`); the
 - **Environment variables:**
   - `OPENCODE_CONFIG_DIR` / `XDG_CONFIG_HOME`: config directory override (default `~/.config/opencode`).
   - `XDG_STATE_HOME` sets the base directory for `opencode/service.json` (default `~/.local/state`). Codex forwards it from its launch environment.
-  - `MULTI_AGENT_BRIDGE_OPENCODE_URL` overrides file discovery with a loopback URL such as `http://127.0.0.1:<port>`, `http://[::1]:<port>` or `http://localhost:<port>`.
-  - `MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE` selects an absolute path to OpenCode’s `service.json`, including its credentials. Clear any URL override first.
-  - `MULTI_AGENT_BRIDGE_OPENCODE_USERNAME`: optional HTTP Basic Auth username override (default `opencode`).
-  - `MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD` or `OPENCODE_SERVER_PASSWORD` supplies the password for an explicit URL only when the host passes it to the MCP process at runtime. The installer never writes passwords to configuration. The Codex adapter forwards the URL but excludes both password names. For authenticated access from Codex or any host that filters these variables, clear the URL and use automatic discovery or `MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE`.
-  - `MULTI_AGENT_BRIDGE_OPENCODE_BIN`: optional local absolute path to the `opencode` executable for `bridge_doctor` CLI diagnostics.
+  - `GOTCONTEXT_BRIDGE_OPENCODE_URL` overrides file discovery with a loopback URL such as `http://127.0.0.1:<port>`, `http://[::1]:<port>` or `http://localhost:<port>`.
+  - `GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE` selects an absolute path to OpenCode’s `service.json`, including its credentials. Clear any URL override first.
+  - `GOTCONTEXT_BRIDGE_OPENCODE_USERNAME`: optional HTTP Basic Auth username override (default `opencode`).
+  - `GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD` or `OPENCODE_SERVER_PASSWORD` supplies the password for an explicit URL only when the host passes it to the MCP process at runtime. The installer never writes passwords to configuration. The Codex adapter forwards the URL but excludes both password names. For authenticated access from Codex or any host that filters these variables, clear the URL and use automatic discovery or `GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE`.
+  - `GOTCONTEXT_BRIDGE_OPENCODE_BIN`: optional local absolute path to the `opencode` executable for `bridge_doctor` CLI diagnostics.
 - **Troubleshooting:**
   - `protocol_incompatible`: upgrade from OpenCode 1.x (`opencode-ai`) to OpenCode v2 (`@opencode/cli` >= 2.0) and restart OpenCode.
   - `route_unavailable`: start OpenCode v2 without `--standalone`, or run `opencode service start` / `opencode service restart`.
@@ -114,21 +114,21 @@ Claude loads its local-path stage in place (`~/plugins/multi-agent-bridge`); the
 - `desktop`: local Codex Desktop app-tools pipe only.
 - `terminal`: daemon or `codex queue` (requires an exact UUID target, no NUL bytes, and at most 16,000 UTF-16 units including the bridge wrapper).
 
-Set `MULTI_AGENT_BRIDGE_DAEMON=off` to disable daemon/queue routes, or set `MULTI_AGENT_BRIDGE_CODEX_BIN` to the local path of `codex.exe`.
+Set `GOTCONTEXT_BRIDGE_DAEMON=off` to disable daemon/queue routes, or set `GOTCONTEXT_BRIDGE_CODEX_BIN` to the local path of `codex.exe`.
 
 ### macOS SSH host
 
 1. Add an authenticated alias to `~/.ssh/config` for a host where Codex is installed and signed in.
 2. Connect Codex Desktop through **Settings > Connections > SSH** and open the target chat on that connection.
-3. Install with `MULTI_AGENT_BRIDGE_SSH_HOST=<alias> node scripts/install.mjs` (use the same alias on updates; it appears as `host_id: "ssh:<alias>"`).
+3. Install with `GOTCONTEXT_BRIDGE_SSH_HOST=<alias> node scripts/install.mjs` (use the same alias on updates; it appears as `host_id: "ssh:<alias>"`).
 
-On macOS without `MULTI_AGENT_BRIDGE_SSH_HOST`, Codex routes fail closed (`setup_incomplete`) with no local fallback, while Claude, Antigravity, and OpenCode work locally.
+On macOS without `GOTCONTEXT_BRIDGE_SSH_HOST`, Codex routes fail closed (`setup_incomplete`) with no local fallback, while Claude, Antigravity, and OpenCode work locally.
 
 On macOS, the manual panel sends to the selected peer and records the delivery, but skips the copy to the originating Codex chat. The SSH alias identifies a destination. The panel cannot verify which host owns the calling thread, even if its ID matches a thread on that host. A failed copy does not require resending the peer message.
 
 ### Receive peer messages in Claude
 
-The Claude bridge mod receiver is on by default for incoming Codex, Antigravity, and OpenCode messages and confirms `accepted_into_queue: true` once queued in memory. To use Claude's native inbox exclusively, open `/config` and turn off **Use bridge receiver for peer messages** (`receivePeerMessages`) for `multi-agent-bridge`.
+The Claude bridge mod receiver is on by default for incoming Codex, Antigravity, and OpenCode messages and confirms `accepted_into_queue: true` once queued in memory. To use Claude's native inbox exclusively, open `/config` and turn off **Use bridge receiver for peer messages** (`receivePeerMessages`) for `gotcontext-bridge`.
 
 If inbound policy (`crossSessionInbound`) switches to `hold` or `refuse`, or the mod stops responding for 30 seconds, the receiver attempts to forward pending messages in order to that window's native inbox. It retries at most twice, only when the target is busy or unverified and no write occurred. An uncertain write is never replayed. A persistent failure or shutdown can still lose an in-memory message. Check the receiving chat before resending. Print-mode (`claude -p`) and older installs use the native inbox directly.
 
@@ -187,13 +187,13 @@ If inbound policy (`crossSessionInbound`) switches to `hold` or `refuse`, or the
 
 Never delete a lock from a running installation. If `bridge_doctor` reports an unverifiable or interrupted lock after normal operations finish, quit all bridge apps, stop every bridge server, sidecar, and installer, back up the state tree, and make a separate private copy on a hard-link-capable volume omitting only `state.lock` and `state.lock.recovery` (keep all ledgers and clock files). Pin all apps to that copy before restarting, then inspect `list_deliveries` and recipients.
 
-Installer lock folders are separate from bridge state: `.multi-agent-bridge-install-lock` (`~/plugins`, `~/.gemini/config`, `<opencodeConfigDir>`), `.multi-agent-bridge-marketplace-lock` (`~/.agents/plugins`), and `.multi-agent-bridge-permissions-lock` (Claude config dir). Stop all installers, inspect the named files, and remove only the reported lock folder before rerunning.
+Installer lock folders are separate from bridge state: `.gotcontext-bridge-install-lock` (`~/plugins`, `~/.gemini/config`, `<opencodeConfigDir>`), `.gotcontext-bridge-marketplace-lock` (`~/.agents/plugins`), and `.gotcontext-bridge-permissions-lock` (Claude config dir). Stop all installers, inspect the named files, and remove only the reported lock folder before rerunning.
 
 ### Diagnostic logging
 
 The bridge writes privacy-preserving operational diagnostics under `<stateDir>/diagnostics/` (`bridge-YYYYMMDD-NN.jsonl`, rolling UTC JSONL segments capped at `4 × 512 KiB = 2 MiB` with 14-day retention; created only inside an existing state directory). Events use an allowlist-only redacted metadata schema with 12-hex SHA-256 correlation refs (`target_ref`, `msg_ref`) and never include message text, conversation titles, file paths, raw stderr, or credentials. Logging is disabled automatically when unsafe `NODE_DEBUG` or `NODE_DEBUG_NATIVE` is active.
 
-- **Log level (`MULTI_AGENT_BRIDGE_LOG`):** `off`, `error`, `warn` *(default)*, `info`, or `debug`; append `,stderr` (for example `MULTI_AGENT_BRIDGE_LOG=debug,stderr`) to mirror JSONL events to stderr. At the default `warn` level, fast healthy calls perform zero disk writes; errors, warnings, degraded responses, or slow calls flush their buffered phase spans together under one trace ID.
+- **Log level (`GOTCONTEXT_BRIDGE_LOG`):** `off`, `error`, `warn` *(default)*, `info`, or `debug`; append `,stderr` (for example `GOTCONTEXT_BRIDGE_LOG=debug,stderr`) to mirror JSONL events to stderr. At the default `warn` level, fast healthy calls perform zero disk writes; errors, warnings, degraded responses, or slow calls flush their buffered phase spans together under one trace ID.
 - **CLI viewer:** inspect local logs read-only without creating state directories:
   ```powershell
   node scripts/diagnostics.mjs --tail 50 --errors --app antigravity --op send --since 30m

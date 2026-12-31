@@ -50,7 +50,7 @@ function isolatedEnv(directory) {
   return { ...env, PATH: [path.dirname(process.execPath), ...osBins].join(path.delimiter),
     USERPROFILE: directory, HOME: directory, LOCALAPPDATA: directory, APPDATA: directory,
     TMPDIR: directory, TEMP: directory, TMP: directory, CLAUDE_CONFIG_DIR: path.join(directory, 'claude'),
-    CODEX_HOME: path.join(directory, 'codex'), MULTI_AGENT_BRIDGE_DAEMON: 'off' };
+    CODEX_HOME: path.join(directory, 'codex'), GOTCONTEXT_BRIDGE_DAEMON: 'off' };
 }
 
 function unzipStored(buffer) {
@@ -73,9 +73,9 @@ function unzipStored(buffer) {
 
 test('canonical Agent Plugins metadata generates the checked-in native adapters and exact runtime subtree', () => {
   const bundle = checkManifests(root);
-  assert.equal(bundle.manifest.name, 'multi-agent-bridge');
+  assert.equal(bundle.manifest.name, 'gotcontext-bridge');
   assert.equal(bundle.manifest.version, '2.1.2');
-  assert.equal(bundle.packageJson.name, 'multi-agent-bridge');
+  assert.equal(bundle.packageJson.name, 'gotcontext-bridge');
   assert.equal(bundle.packageJson.version, '2.1.2');
   assert.equal(bundle.manifest.$schema, PLUGIN_SCHEMA);
   assert.equal(bundle.mcp.$schema, MCP_SCHEMA);
@@ -176,9 +176,9 @@ test('release ZIPs contain exactly the native or portable allowlist and reproduc
   const first = buildPackages({ sourceRoot: source, outputDir: path.join(directory, 'first') });
   const second = buildPackages({ sourceRoot: source, outputDir: path.join(directory, 'second') });
   assert.deepEqual(first.archives.map(filename => path.basename(filename)), [
-    `multi-agent-bridge-${first.version}.zip`,
-    `multi-agent-bridge-marketplace-${first.version}.zip`,
-    `multi-agent-bridge-portable-${first.version}.zip`,
+    `gotcontext-bridge-${first.version}.zip`,
+    `gotcontext-bridge-marketplace-${first.version}.zip`,
+    `gotcontext-bridge-portable-${first.version}.zip`,
   ]);
   for (let index = 0; index < first.archives.length; index++) {
     assert.equal(fs.readFileSync(first.archives[index]).includes(marker), false);
@@ -206,9 +206,9 @@ test('release ZIPs contain exactly the native or portable allowlist and reproduc
   assert.deepEqual(JSON.parse(native.get('.codex-plugin/plugin.json')).hooks, { hooks: {} });
   assert.equal(JSON.parse(native.get('.claude-plugin/plugin.json')).userConfig.receivePeerMessages.default, true);
   assert.equal(JSON.parse(native.get('config/plugin-source.json').toString()).version, first.version);
-  assert.equal(JSON.parse(native.get('config/plugin-source.json').toString()).name, 'multi-agent-bridge');
+  assert.equal(JSON.parse(native.get('config/plugin-source.json').toString()).name, 'gotcontext-bridge');
   const nativePackage = JSON.parse(native.get('package.json'));
-  assert.equal(nativePackage.name, 'multi-agent-bridge');
+  assert.equal(nativePackage.name, 'gotcontext-bridge');
   assert.equal(nativePackage.scripts, undefined, 'runtime does not advertise source-only commands');
   const marketplace = unzipStored(fs.readFileSync(first.archives[1]));
   assert.deepEqual([...marketplace.keys()].sort(), [
@@ -236,19 +236,19 @@ test('Claude MCP is plugin-only and forwards nonsecret context with supported en
   const claude = files['.claude-plugin/plugin.json'].mcpServers[PLUGIN_NAME];
   assert.deepEqual(claude.args, ['${CLAUDE_PLUGIN_ROOT}/scripts/mcp.mjs', `--plugin-version=${manifest.version}`]);
   assert.equal(claude.env_vars, undefined);
-  for (const name of ['CLAUDE_CONFIG_DIR', 'MULTI_AGENT_BRIDGE_REGISTRY_DIR', 'CODEX_HOME',
-    'MULTI_AGENT_BRIDGE_CODEX_BIN', 'MULTI_AGENT_BRIDGE_DAEMON', 'MULTI_AGENT_BRIDGE_SSH_HOST',
-    'MULTI_AGENT_BRIDGE_STATE_DIR', 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN', 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST',
-    'MULTI_AGENT_BRIDGE_OPENCODE_URL', 'MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE',
-    'MULTI_AGENT_BRIDGE_OPENCODE_USERNAME', 'MULTI_AGENT_BRIDGE_OPENCODE_BIN',
-    'MULTI_AGENT_BRIDGE_LOG',
+  for (const name of ['CLAUDE_CONFIG_DIR', 'GOTCONTEXT_BRIDGE_REGISTRY_DIR', 'CODEX_HOME',
+    'GOTCONTEXT_BRIDGE_CODEX_BIN', 'GOTCONTEXT_BRIDGE_DAEMON', 'GOTCONTEXT_BRIDGE_SSH_HOST',
+    'GOTCONTEXT_BRIDGE_STATE_DIR', 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN', 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST',
+    'GOTCONTEXT_BRIDGE_OPENCODE_URL', 'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE',
+    'GOTCONTEXT_BRIDGE_OPENCODE_USERNAME', 'GOTCONTEXT_BRIDGE_OPENCODE_BIN',
+    'GOTCONTEXT_BRIDGE_LOG',
     'CLAUDE_CODE_MESSAGING_SOCKET']) {
     assert.equal(claude.env[name], '${' + name + ':-}');
   }
   assert.doesNotMatch(JSON.stringify(claude), /TOKEN|PASSWORD|API_KEY/);
   const codexVars = files['.codex-plugin/plugin.json'].mcpServers[PLUGIN_NAME].env_vars;
-  for (const name of ['MULTI_AGENT_BRIDGE_OPENCODE_URL', 'MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE',
-    'MULTI_AGENT_BRIDGE_OPENCODE_USERNAME', 'MULTI_AGENT_BRIDGE_OPENCODE_BIN', 'MULTI_AGENT_BRIDGE_LOG']) {
+  for (const name of ['GOTCONTEXT_BRIDGE_OPENCODE_URL', 'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE',
+    'GOTCONTEXT_BRIDGE_OPENCODE_USERNAME', 'GOTCONTEXT_BRIDGE_OPENCODE_BIN', 'GOTCONTEXT_BRIDGE_LOG']) {
     assert.ok(codexVars.includes(name), `Codex env_vars must include ${name}`);
   }
   assert.doesNotMatch(JSON.stringify(codexVars), /TOKEN|PASSWORD|API_KEY/);
@@ -264,16 +264,16 @@ test('Codex projects a custom OpenCode state directory and service file without 
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, json({ url: 'http://127.0.0.1:4141', pid: process.pid, password: 'fixture' }));
   const host = { HOME: home, USERPROFILE: home, XDG_STATE_HOME: state,
-    MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: 'private-a', OPENCODE_SERVER_PASSWORD: 'private-b' };
+    GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: 'private-a', OPENCODE_SERVER_PASSWORD: 'private-b' };
   const discover = () => {
     const env = Object.fromEntries(Object.entries(host).filter(([name]) => server.env_vars.includes(name)));
     return discoverOpenCodeRegistrations({ env: { ...env, ...server.env } }).registrations[0];
   };
   assert.equal(discover()?.authHeader, basicAuthHeader('opencode', 'fixture'));
   delete host.XDG_STATE_HOME;
-  host.MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE = file;
+  host.GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE = file;
   assert.equal(discover()?.source, 'file');
-  host.MULTI_AGENT_BRIDGE_OPENCODE_URL = 'http://127.0.0.1:4242';
+  host.GOTCONTEXT_BRIDGE_OPENCODE_URL = 'http://127.0.0.1:4242';
   assert.equal(discover()?.source, 'env');
   assert.equal(discover()?.authHeader, basicAuthHeader('opencode', ''));
 });
@@ -327,7 +327,7 @@ test('publication gates reject even an aligned native adapter with a private log
   const marker = 'synthetic-private';
   const logo = `C:\\${marker}\\logo.svg`;
   for (const [relative, value] of Object.entries({ ...adapters, 'config/plugin-source.json': manifest,
-    'config/mcp-source.json': mcp, 'package.json': { name: 'multi-agent-bridge', version: manifest.version } })) {
+    'config/mcp-source.json': mcp, 'package.json': { name: 'gotcontext-bridge', version: manifest.version } })) {
     const filename = path.join(source, relative);
     fs.mkdirSync(path.dirname(filename), { recursive: true });
     fs.writeFileSync(filename, json(value));
@@ -366,15 +366,15 @@ test('release gates reject private canonical env before writing or echoing it; l
   const marker = 'synthetic-private-marker';
   const adapter = path.join(source, '.claude-plugin/plugin.json');
   const before = fs.readFileSync(adapter);
-  server.env = { MULTI_AGENT_BRIDGE_STATE_DIR: path.join(directory, marker, 'state') };
+  server.env = { GOTCONTEXT_BRIDGE_STATE_DIR: path.join(directory, marker, 'state') };
   fs.writeFileSync(serverFile, json(mcp));
   const local = checkManifests(source, { checkNative: false, allowConfiguredSource: true });
   assert.deepEqual(local.mcp.mcpServers[PLUGIN_NAME].env, server.env);
   const prepared = prepareInstallation({ sourceRoot: source, homeDir: path.join(directory, 'profile'), env: {}, codex: false });
-  assert.equal(prepared.stateDir, server.env.MULTI_AGENT_BRIDGE_STATE_DIR);
+  assert.equal(prepared.stateDir, server.env.GOTCONTEXT_BRIDGE_STATE_DIR);
   for (const name of ['.codex-plugin/plugin.json', '.claude-plugin/plugin.json']) {
     const launch = JSON.parse(fs.readFileSync(path.join(prepared.destination, name))).mcpServers[PLUGIN_NAME];
-    assert.equal(launch.env.MULTI_AGENT_BRIDGE_STATE_DIR, prepared.stateDir);
+    assert.equal(launch.env.GOTCONTEXT_BRIDGE_STATE_DIR, prepared.stateDir);
   }
   const outputDir = path.join(directory, 'output');
   for (const action of [() => checkManifests(source), () => syncManifests(source), () => buildPackages({ sourceRoot: source, outputDir })]) {
@@ -398,7 +398,7 @@ test('release gates refuse env overrides in native source adapters without repla
     const filename = path.join(source, file);
     const before = fs.readFileSync(filename);
     const config = JSON.parse(before);
-    config.mcpServers[PLUGIN_NAME].env = { MULTI_AGENT_BRIDGE_SSH_HOST: 'synthetic-private-alias' };
+    config.mcpServers[PLUGIN_NAME].env = { GOTCONTEXT_BRIDGE_SSH_HOST: 'synthetic-private-alias' };
     const privateConfig = json(config);
     fs.writeFileSync(filename, privateConfig);
     const outputDir = path.join(directory, 'output');
@@ -418,7 +418,7 @@ test('duplicate JSON members cannot hide private overrides in the bytes shipped 
     const file = path.join(source, relative);
     const original = fs.readFileSync(file, 'utf8');
     const ambiguous = original.replace('"mcpServers": {',
-      '"mcpServers": {"multi-agent-bridg\\u0065":{"env":{"CODEX_HOME":"synthetic-private"}},');
+      '"mcpServers": {"gotcontext-bridg\\u0065":{"env":{"CODEX_HOME":"synthetic-private"}},');
     fs.writeFileSync(file, ambiguous);
     for (const action of [() => checkManifests(source), () => syncManifests(source), () => buildPackages({ sourceRoot: source, outputDir })]) {
       assert.throws(action, error => /Duplicate JSON member/.test(error.message) && !error.message.includes('synthetic-private'));
@@ -434,8 +434,8 @@ test('local MCP source and generated OpenCode entries refuse credentials in URL 
   const config = path.join(source, 'mcp.json');
   const mcp = JSON.parse(fs.readFileSync(config));
   for (const env of [
-    { MULTI_AGENT_BRIDGE_OPENCODE_URL: 'http://user:synthetic-private@127.0.0.1:4096' },
-    { MULTI_AGENT_BRIDGE_OPENCODE_USERNAME: 'user:synthetic-private' },
+    { GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://user:synthetic-private@127.0.0.1:4096' },
+    { GOTCONTEXT_BRIDGE_OPENCODE_USERNAME: 'user:synthetic-private' },
   ]) {
     mcp.mcpServers[PLUGIN_NAME].env = env;
     fs.writeFileSync(config, json(mcp));
@@ -599,7 +599,7 @@ test('portable archive expands PLUGIN_ROOT to a cached Unicode installation and 
   assert.equal(replies.find(reply => reply.id === 1).result.serverInfo.version, built.version);
   assert.deepEqual(replies.find(reply => reply.id === 2).result.tools.map(tool => tool.name).sort(),
     ['bridge_doctor', 'bridge_panel', 'list_conversations', 'list_deliveries', 'panel_history', 'panel_retry_notice', 'panel_send', 'send']);
-  assert.equal(fs.existsSync(path.join(directory, '.local/share', 'multi-agent-bridge')), false, 'probe must not register a real app endpoint');
+  assert.equal(fs.existsSync(path.join(directory, '.local/share', 'gotcontext-bridge')), false, 'probe must not register a real app endpoint');
 });
 
 function probeInitialize(command, args, { cwd, env }) {
@@ -666,28 +666,28 @@ test('the native archive installer stages an Antigravity plugin and sidecar whos
 
   const agConfigDir = path.join(profile, '.gemini', 'config');
   const agPluginDir = path.join(agConfigDir, 'plugins', PLUGIN_NAME);
-  const agSidecarPath = path.join(agConfigDir, 'sidecars', 'multi-agent-bridge-host', 'sidecar.json');
+  const agSidecarPath = path.join(agConfigDir, 'sidecars', 'gotcontext-bridge-host', 'sidecar.json');
   assert.equal(fs.existsSync(path.join(agConfigDir, 'config.json')), false);
   assert.equal(fs.existsSync(path.join(agConfigDir, 'user_config.json')), false);
 
   const agPlugin = JSON.parse(fs.readFileSync(path.join(agPluginDir, 'plugin.json'), 'utf8'));
   assert.equal(agPlugin.name, PLUGIN_NAME);
   assert.equal(agPlugin.version, built.version);
-  assert.equal(agPlugin.displayName, 'Multi-Agent Bridge');
+  assert.equal(agPlugin.displayName, 'GotContext Bridge');
   assert.equal(agPlugin.logo, 'assets/bridge.svg');
 
   const agMcp = JSON.parse(fs.readFileSync(path.join(agPluginDir, 'mcp_config.json'), 'utf8'));
   const agServer = agMcp.mcpServers[PLUGIN_NAME];
   assert.equal(agServer.command, 'node');
   assert.deepEqual(agServer.args, ['${PLUGIN_ROOT}/scripts/mcp.mjs']);
-  assert.equal(agServer.env.MULTI_AGENT_BRIDGE_CLIENT, 'antigravity');
-  assert.equal(agServer.env.MULTI_AGENT_BRIDGE_INSTALL_ROOT, agPluginDir);
+  assert.equal(agServer.env.GOTCONTEXT_BRIDGE_CLIENT, 'antigravity');
+  assert.equal(agServer.env.GOTCONTEXT_BRIDGE_INSTALL_ROOT, agPluginDir);
 
   const agHooks = JSON.parse(fs.readFileSync(path.join(agPluginDir, 'hooks.json'), 'utf8'));
-  assert.equal(agHooks['multi-agent-bridge-caller'].SessionStart[0].command, 'node ./hooks/antigravity-caller.mjs');
-  assert.equal(agHooks['multi-agent-bridge-caller'].PreInvocation[0].command, 'node ./hooks/antigravity-caller.mjs');
-  assert.equal(agHooks['multi-agent-bridge-caller'].PreToolUse[0].matcher, 'call_mcp_tool');
-  assert.equal(agHooks['multi-agent-bridge-caller'].PreToolUse[0].hooks[0].command, 'node ./hooks/antigravity-caller.mjs --event=PreToolUse');
+  assert.equal(agHooks['gotcontext-bridge-caller'].SessionStart[0].command, 'node ./hooks/antigravity-caller.mjs');
+  assert.equal(agHooks['gotcontext-bridge-caller'].PreInvocation[0].command, 'node ./hooks/antigravity-caller.mjs');
+  assert.equal(agHooks['gotcontext-bridge-caller'].PreToolUse[0].matcher, 'call_mcp_tool');
+  assert.equal(agHooks['gotcontext-bridge-caller'].PreToolUse[0].hooks[0].command, 'node ./hooks/antigravity-caller.mjs --event=PreToolUse');
 
   const agSidecar = JSON.parse(fs.readFileSync(agSidecarPath, 'utf8'));
   assert.equal(agSidecar.command, 'node');
@@ -727,8 +727,8 @@ test('the native archive installer stages an OpenCode runtime, skill, and openco
   assert.equal(ocServer.type, 'local');
   assert.equal(ocServer.command[0], 'node');
   assert.equal(ocServer.command[1], `${ocRuntimeDir.replace(/\\/g, '/')}/scripts/mcp.mjs`);
-  assert.equal(ocServer.environment.MULTI_AGENT_BRIDGE_CLIENT, 'opencode');
-  assert.equal(ocServer.environment.MULTI_AGENT_BRIDGE_INSTALL_ROOT, ocRuntimeDir);
+  assert.equal(ocServer.environment.GOTCONTEXT_BRIDGE_CLIENT, 'opencode');
+  assert.equal(ocServer.environment.GOTCONTEXT_BRIDGE_INSTALL_ROOT, ocRuntimeDir);
   assert.equal(ocServer.codemode, false);
   assert.equal(ocServer.protocol, 'legacy');
   assert.equal(fs.existsSync(path.join(ocConfigDir, 'skills', 'bridge', 'SKILL.md')), true);
@@ -766,7 +766,7 @@ test('opencodeMcpServerEntry accepts POSIX/Windows local absolute paths and reje
   }
 });
 
-test('R5 P2-1: checkManifests, antigravityPluginFiles, and opencodeMcpServerEntry validate pinned MULTI_AGENT_BRIDGE_LOG', t => {
+test('R5 P2-1: checkManifests, antigravityPluginFiles, and opencodeMcpServerEntry validate pinned GOTCONTEXT_BRIDGE_LOG', t => {
   const { source } = copySource(t);
   const manifest = JSON.parse(fs.readFileSync(path.join(source, 'plugin.json'), 'utf8'));
   const baseMcp = JSON.parse(fs.readFileSync(path.join(source, 'mcp.json'), 'utf8'));
@@ -774,22 +774,22 @@ test('R5 P2-1: checkManifests, antigravityPluginFiles, and opencodeMcpServerEntr
 
   for (const valid of ['off', 'error', 'warn', 'info', 'debug', 'info,stderr', 'DEBUG,STDERR']) {
     const mcp = structuredClone(baseMcp);
-    mcp.mcpServers[PLUGIN_NAME].env = { MULTI_AGENT_BRIDGE_LOG: valid };
+    mcp.mcpServers[PLUGIN_NAME].env = { GOTCONTEXT_BRIDGE_LOG: valid };
     fs.writeFileSync(mcpPath, json(mcp));
     const checked = checkManifests(source, { checkNative: false, allowConfiguredSource: true });
-    assert.equal(checked.mcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_LOG, valid);
-    const agFiles = antigravityPluginFiles(manifest, baseMcp, { envOverrides: { MULTI_AGENT_BRIDGE_LOG: valid } });
-    assert.equal(agFiles['mcp_config.json'].mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_LOG, valid);
+    assert.equal(checked.mcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_LOG, valid);
+    const agFiles = antigravityPluginFiles(manifest, baseMcp, { envOverrides: { GOTCONTEXT_BRIDGE_LOG: valid } });
+    assert.equal(agFiles['mcp_config.json'].mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_LOG, valid);
     const ocEntry = opencodeMcpServerEntry({
       mcpScriptPath: '/opt/bridge/scripts/mcp.mjs',
-      env: { MULTI_AGENT_BRIDGE_LOG: valid },
+      env: { GOTCONTEXT_BRIDGE_LOG: valid },
     });
-    assert.equal(ocEntry.environment.MULTI_AGENT_BRIDGE_LOG, valid);
+    assert.equal(ocEntry.environment.GOTCONTEXT_BRIDGE_LOG, valid);
   }
 
-  for (const invalid of ['', '   ', 'verbose', 'debug,stdout', 'debug, stderr', ' debug ', 'info,stderr,extra', '${MULTI_AGENT_BRIDGE_LOG}', 'debug\n']) {
+  for (const invalid of ['', '   ', 'verbose', 'debug,stdout', 'debug, stderr', ' debug ', 'info,stderr,extra', '${GOTCONTEXT_BRIDGE_LOG}', 'debug\n']) {
     const mcp = structuredClone(baseMcp);
-    mcp.mcpServers[PLUGIN_NAME].env = { MULTI_AGENT_BRIDGE_LOG: invalid };
+    mcp.mcpServers[PLUGIN_NAME].env = { GOTCONTEXT_BRIDGE_LOG: invalid };
     fs.writeFileSync(mcpPath, json(mcp));
     assert.throws(
       () => checkManifests(source, { checkNative: false, allowConfiguredSource: true }),
@@ -797,14 +797,14 @@ test('R5 P2-1: checkManifests, antigravityPluginFiles, and opencodeMcpServerEntr
       `checkManifests must reject ${JSON.stringify(invalid)}`,
     );
     assert.throws(
-      () => antigravityPluginFiles(manifest, baseMcp, { envOverrides: { MULTI_AGENT_BRIDGE_LOG: invalid } }),
+      () => antigravityPluginFiles(manifest, baseMcp, { envOverrides: { GOTCONTEXT_BRIDGE_LOG: invalid } }),
       /Invalid Antigravity MCP environment overrides/,
       `antigravityPluginFiles must reject ${JSON.stringify(invalid)}`,
     );
     assert.throws(
       () => opencodeMcpServerEntry({
         mcpScriptPath: '/opt/bridge/scripts/mcp.mjs',
-        env: { MULTI_AGENT_BRIDGE_LOG: invalid },
+        env: { GOTCONTEXT_BRIDGE_LOG: invalid },
       }),
       /Invalid OpenCode MCP environment/,
       `opencodeMcpServerEntry must reject ${JSON.stringify(invalid)}`,
@@ -812,7 +812,7 @@ test('R5 P2-1: checkManifests, antigravityPluginFiles, and opencodeMcpServerEntr
   }
 });
 
-test('R7 Item 2: pinned env validation enforces local paths, SSH alias, client allowlist, non-whitespace username, antigravity stateDir, and omits MULTI_AGENT_BRIDGE_CLIENT from compatibilityFiles', t => {
+test('R7 Item 2: pinned env validation enforces local paths, SSH alias, client allowlist, non-whitespace username, antigravity stateDir, and omits GOTCONTEXT_BRIDGE_CLIENT from compatibilityFiles', t => {
   const { source } = copySource(t);
   const manifest = JSON.parse(fs.readFileSync(path.join(source, 'plugin.json'), 'utf8'));
   const mcpPath = path.join(source, 'mcp.json');
@@ -820,11 +820,11 @@ test('R7 Item 2: pinned env validation enforces local paths, SSH alias, client a
 
   // 1. antigravityPluginFiles enforces isLocalLaunchPath(stateDir).
   assert.equal(
-    antigravityPluginFiles(manifest, baseMcp, { stateDir: '/tmp/bridge-state' })['mcp_config.json'].mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_STATE_DIR,
+    antigravityPluginFiles(manifest, baseMcp, { stateDir: '/tmp/bridge-state' })['mcp_config.json'].mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_STATE_DIR,
     '/tmp/bridge-state',
   );
   assert.equal(
-    antigravityPluginFiles(manifest, baseMcp, { stateDir: 'C:\\Bridge\\state' })['mcp_config.json'].mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_STATE_DIR,
+    antigravityPluginFiles(manifest, baseMcp, { stateDir: 'C:\\Bridge\\state' })['mcp_config.json'].mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_STATE_DIR,
     'C:\\Bridge\\state',
   );
   for (const badStateDir of ['', '   ', './relative-state', '\\\\attacker\\share\\state', '//attacker/share/state', '\\rooted', 'C:relative', '/tmp/${HOME}', '/tmp/bad\nstate', '/tmp/bad\0state']) {
@@ -856,38 +856,38 @@ test('R7 Item 2: pinned env validation enforces local paths, SSH alias, client a
     );
   };
 
-  // 2. Non-empty MULTI_AGENT_BRIDGE_SSH_HOST validated via validateSshHostAlias.
+  // 2. Non-empty GOTCONTEXT_BRIDGE_SSH_HOST validated via validateSshHostAlias.
   for (const badAlias of ['-oProxyCommand=bad', 'host;whoami', 'user@host', '   ', 'host name']) {
-    assertRejectedPinnedEnv({ MULTI_AGENT_BRIDGE_SSH_HOST: badAlias }, `SSH alias ${JSON.stringify(badAlias)}`);
+    assertRejectedPinnedEnv({ GOTCONTEXT_BRIDGE_SSH_HOST: badAlias }, `SSH alias ${JSON.stringify(badAlias)}`);
   }
   for (const okAlias of ['', 'codex-box_1.local']) {
     const mcp = structuredClone(baseMcp);
-    mcp.mcpServers[PLUGIN_NAME].env = { MULTI_AGENT_BRIDGE_SSH_HOST: okAlias };
+    mcp.mcpServers[PLUGIN_NAME].env = { GOTCONTEXT_BRIDGE_SSH_HOST: okAlias };
     fs.writeFileSync(mcpPath, json(mcp));
-    assert.equal(checkManifests(source, { checkNative: false, allowConfiguredSource: true }).mcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_SSH_HOST, okAlias);
+    assert.equal(checkManifests(source, { checkNative: false, allowConfiguredSource: true }).mcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_SSH_HOST, okAlias);
   }
 
-  // 3. MULTI_AGENT_BRIDGE_INSTALL_ROOT always validated via isLocalLaunchPath.
+  // 3. GOTCONTEXT_BRIDGE_INSTALL_ROOT always validated via isLocalLaunchPath.
   for (const badRoot of ['', '   ', './stage', '\\\\server\\share\\stage', '//server/share/stage', 'C:rel', '\\rooted']) {
-    assertRejectedPinnedEnv({ MULTI_AGENT_BRIDGE_INSTALL_ROOT: badRoot }, `INSTALL_ROOT ${JSON.stringify(badRoot)}`);
+    assertRejectedPinnedEnv({ GOTCONTEXT_BRIDGE_INSTALL_ROOT: badRoot }, `INSTALL_ROOT ${JSON.stringify(badRoot)}`);
   }
   for (const okRoot of ['/opt/bridge', 'C:\\Bridge\\stage']) {
     const mcp = structuredClone(baseMcp);
-    mcp.mcpServers[PLUGIN_NAME].env = { MULTI_AGENT_BRIDGE_INSTALL_ROOT: okRoot };
+    mcp.mcpServers[PLUGIN_NAME].env = { GOTCONTEXT_BRIDGE_INSTALL_ROOT: okRoot };
     fs.writeFileSync(mcpPath, json(mcp));
-    assert.equal(checkManifests(source, { checkNative: false, allowConfiguredSource: true }).mcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_INSTALL_ROOT, okRoot);
+    assert.equal(checkManifests(source, { checkNative: false, allowConfiguredSource: true }).mcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_INSTALL_ROOT, okRoot);
   }
 
   // 4. All non-empty path pins validated via isLocalLaunchPath.
   for (const key of [
-    'MULTI_AGENT_BRIDGE_STATE_DIR',
-    'MULTI_AGENT_BRIDGE_CODEX_BIN',
-    'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN',
-    'MULTI_AGENT_BRIDGE_OPENCODE_BIN',
-    'MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE',
+    'GOTCONTEXT_BRIDGE_STATE_DIR',
+    'GOTCONTEXT_BRIDGE_CODEX_BIN',
+    'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN',
+    'GOTCONTEXT_BRIDGE_OPENCODE_BIN',
+    'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE',
     'CLAUDE_CONFIG_DIR',
     'CODEX_HOME',
-    'MULTI_AGENT_BRIDGE_REGISTRY_DIR',
+    'GOTCONTEXT_BRIDGE_REGISTRY_DIR',
   ]) {
     for (const badPath of ['   ', './rel', '\\\\unc\\share\\x', '//unc/share/x', 'D:rel', '\\rooted']) {
       assertRejectedPinnedEnv({ [key]: badPath }, `${key}=${JSON.stringify(badPath)}`);
@@ -898,46 +898,46 @@ test('R7 Item 2: pinned env validation enforces local paths, SSH alias, client a
     assert.equal(checkManifests(source, { checkNative: false, allowConfiguredSource: true }).mcp.mcpServers[PLUGIN_NAME].env[key], '/opt/local/path');
   }
 
-  // 5. MULTI_AGENT_BRIDGE_CLIENT restricted strictly to 'antigravity' | 'opencode'.
+  // 5. GOTCONTEXT_BRIDGE_CLIENT restricted strictly to 'antigravity' | 'opencode'.
   for (const badClient of ['', 'claude', 'codex', 'Antigravity', 'opencode ']) {
-    assertRejectedPinnedEnv({ MULTI_AGENT_BRIDGE_CLIENT: badClient }, `CLIENT=${JSON.stringify(badClient)}`);
+    assertRejectedPinnedEnv({ GOTCONTEXT_BRIDGE_CLIENT: badClient }, `CLIENT=${JSON.stringify(badClient)}`);
   }
   for (const okClient of ['antigravity', 'opencode']) {
     const mcp = structuredClone(baseMcp);
-    mcp.mcpServers[PLUGIN_NAME].env = { MULTI_AGENT_BRIDGE_CLIENT: okClient };
+    mcp.mcpServers[PLUGIN_NAME].env = { GOTCONTEXT_BRIDGE_CLIENT: okClient };
     fs.writeFileSync(mcpPath, json(mcp));
-    assert.equal(checkManifests(source, { checkNative: false, allowConfiguredSource: true }).mcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_CLIENT, okClient);
+    assert.equal(checkManifests(source, { checkNative: false, allowConfiguredSource: true }).mcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_CLIENT, okClient);
   }
 
-  // 6. Whitespace-only non-empty MULTI_AGENT_BRIDGE_OPENCODE_USERNAME rejected.
+  // 6. Whitespace-only non-empty GOTCONTEXT_BRIDGE_OPENCODE_USERNAME rejected.
   for (const badUser of ['   ', '\t', 'user:pass']) {
-    assertRejectedPinnedEnv({ MULTI_AGENT_BRIDGE_OPENCODE_USERNAME: badUser }, `OPENCODE_USERNAME=${JSON.stringify(badUser)}`);
+    assertRejectedPinnedEnv({ GOTCONTEXT_BRIDGE_OPENCODE_USERNAME: badUser }, `OPENCODE_USERNAME=${JSON.stringify(badUser)}`);
   }
   for (const okUser of ['', 'opencode']) {
     const mcp = structuredClone(baseMcp);
-    mcp.mcpServers[PLUGIN_NAME].env = { MULTI_AGENT_BRIDGE_OPENCODE_USERNAME: okUser };
+    mcp.mcpServers[PLUGIN_NAME].env = { GOTCONTEXT_BRIDGE_OPENCODE_USERNAME: okUser };
     fs.writeFileSync(mcpPath, json(mcp));
-    assert.equal(checkManifests(source, { checkNative: false, allowConfiguredSource: true }).mcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_OPENCODE_USERNAME, okUser);
+    assert.equal(checkManifests(source, { checkNative: false, allowConfiguredSource: true }).mcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_OPENCODE_USERNAME, okUser);
   }
 
-  // 7. compatibilityFiles omits MULTI_AGENT_BRIDGE_CLIENT when projecting portable.env.
+  // 7. compatibilityFiles omits GOTCONTEXT_BRIDGE_CLIENT when projecting portable.env.
   const onlyClientMcp = structuredClone(baseMcp);
-  onlyClientMcp.mcpServers[PLUGIN_NAME].env = { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' };
+  onlyClientMcp.mcpServers[PLUGIN_NAME].env = { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' };
   const onlyClientCompat = compatibilityFiles(manifest, onlyClientMcp);
   assert.equal(onlyClientCompat['.codex-plugin/plugin.json'].mcpServers[PLUGIN_NAME].env, undefined);
-  assert.equal(Object.hasOwn(onlyClientCompat['.claude-plugin/plugin.json'].mcpServers[PLUGIN_NAME].env, 'MULTI_AGENT_BRIDGE_CLIENT'), false);
+  assert.equal(Object.hasOwn(onlyClientCompat['.claude-plugin/plugin.json'].mcpServers[PLUGIN_NAME].env, 'GOTCONTEXT_BRIDGE_CLIENT'), false);
 
   const mixedMcp = structuredClone(baseMcp);
   mixedMcp.mcpServers[PLUGIN_NAME].env = {
-    MULTI_AGENT_BRIDGE_CLIENT: 'opencode',
-    MULTI_AGENT_BRIDGE_STATE_DIR: '/opt/bridge/state',
+    GOTCONTEXT_BRIDGE_CLIENT: 'opencode',
+    GOTCONTEXT_BRIDGE_STATE_DIR: '/opt/bridge/state',
   };
   const mixedCompat = compatibilityFiles(manifest, mixedMcp);
   assert.deepEqual(mixedCompat['.codex-plugin/plugin.json'].mcpServers[PLUGIN_NAME].env, {
-    MULTI_AGENT_BRIDGE_STATE_DIR: '/opt/bridge/state',
+    GOTCONTEXT_BRIDGE_STATE_DIR: '/opt/bridge/state',
   });
-  assert.equal(Object.hasOwn(mixedCompat['.claude-plugin/plugin.json'].mcpServers[PLUGIN_NAME].env, 'MULTI_AGENT_BRIDGE_CLIENT'), false);
-  assert.equal(mixedCompat['.claude-plugin/plugin.json'].mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_STATE_DIR, '/opt/bridge/state');
+  assert.equal(Object.hasOwn(mixedCompat['.claude-plugin/plugin.json'].mcpServers[PLUGIN_NAME].env, 'GOTCONTEXT_BRIDGE_CLIENT'), false);
+  assert.equal(mixedCompat['.claude-plugin/plugin.json'].mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_STATE_DIR, '/opt/bridge/state');
 });
 
 test('R7 Item 3: canonical and adapter manifest reads reject leading UTF-8 BOM and invalid UTF-8 bytes', t => {
@@ -1195,7 +1195,7 @@ test('R9 C10 P1-4 & P2-5: CI integration jobs serialize with --test-concurrency=
     "import path from 'node:path';",
     'const origRm = fs.rmSync;',
     'fs.rmSync = (target, opts) => {',
-    "  if (path.basename(String(target)).startsWith('multi-agent-bridge-tests-')) {",
+    "  if (path.basename(String(target)).startsWith('gotcontext-bridge-tests-')) {",
     `    fs.writeFileSync(${JSON.stringify(recordPath)}, JSON.stringify({ target: String(target), opts }));`,
     "    throw Object.assign(new Error('simulated temp home lock'), { code: 'EBUSY' });",
     '  }',

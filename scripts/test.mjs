@@ -19,7 +19,7 @@ if (hasUnsafeNodeDebug()) {
   process.stderr.write(`Before running tests, ${UNSAFE_NODE_DEBUG_ADVICE}\n`);
   process.exitCode = 1;
 } else {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'multi-agent-bridge-tests-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gotcontext-bridge-tests-'));
   try {
     const result = spawnSync(process.execPath, ['--test', '--test-concurrency=1', ...tests],
       { cwd: root, stdio: 'inherit', windowsHide: true, env: cleanBaseEnv(home) });

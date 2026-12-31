@@ -13,7 +13,7 @@ const files = ['./manual.test.mjs', './runtime-contract.test.mjs'].map(name => f
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-released-writer-'));
 let result;
 try {
-  const env = { BRIDGE_TEST_106_ROOT: root, MULTI_AGENT_BRIDGE_DAEMON: 'off' };
+  const env = { BRIDGE_TEST_106_ROOT: root, GOTCONTEXT_BRIDGE_DAEMON: 'off' };
   for (const key of ['SystemRoot','WINDIR','COMSPEC','PATH','PATHEXT','COMPUTERNAME']) if (process.env[key]) env[key] = process.env[key];
   for (const key of ['HOME','USERPROFILE','APPDATA','LOCALAPPDATA','TEMP','TMP','CLAUDE_CONFIG_DIR','CODEX_HOME','XDG_DATA_HOME']) {
     env[key] = ['HOME','USERPROFILE'].includes(key) ? home : path.join(home, key.toLowerCase()); fs.mkdirSync(env[key], { recursive: true });

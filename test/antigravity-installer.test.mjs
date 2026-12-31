@@ -119,7 +119,7 @@ test('antigravityPluginFiles and antigravitySidecarConfig produce exact Antigrav
   const mcp = readJson(path.join(repoRoot, 'mcp.json'));
   const files = antigravityPluginFiles(manifest, mcp, {
     stateDir: '/tmp/bridge-state',
-    installRoot: '/Users/alice/.gemini/config/plugins/multi-agent-bridge',
+    installRoot: '/Users/alice/.gemini/config/plugins/gotcontext-bridge',
   });
 
   // Strict 8-field plugin.json (no $schema, extensions, keywords, license)
@@ -129,7 +129,7 @@ test('antigravityPluginFiles and antigravitySidecarConfig produce exact Antigrav
     ['author', 'description', 'displayName', 'homepage', 'logo', 'name', 'repository', 'version'],
   );
   assert.equal(agPlugin.name, PLUGIN_NAME);
-  assert.equal(agPlugin.displayName, 'Multi-Agent Bridge');
+  assert.equal(agPlugin.displayName, 'GotContext Bridge');
   assert.equal(agPlugin.version, manifest.version);
   assert.equal(agPlugin.logo, 'assets/bridge.svg');
   assert.equal(Object.hasOwn(agPlugin, '$schema'), false);
@@ -137,17 +137,17 @@ test('antigravityPluginFiles and antigravitySidecarConfig produce exact Antigrav
   assert.equal(Object.hasOwn(agPlugin, 'keywords'), false);
   assert.equal(Object.hasOwn(agPlugin, 'license'), false);
 
-  // mcp_config.json uses ${PLUGIN_ROOT} and sets MULTI_AGENT_BRIDGE_CLIENT: 'antigravity'
+  // mcp_config.json uses ${PLUGIN_ROOT} and sets GOTCONTEXT_BRIDGE_CLIENT: 'antigravity'
   const mcpConfig = files['mcp_config.json'];
   const server = mcpConfig.mcpServers[PLUGIN_NAME];
   assert.equal(server.command, 'node');
   assert.deepEqual(server.args, ['${PLUGIN_ROOT}/scripts/mcp.mjs']);
-  assert.equal(server.env.MULTI_AGENT_BRIDGE_CLIENT, 'antigravity');
-  assert.equal(server.env.MULTI_AGENT_BRIDGE_STATE_DIR, '/tmp/bridge-state');
-  assert.equal(server.env.MULTI_AGENT_BRIDGE_INSTALL_ROOT, '/Users/alice/.gemini/config/plugins/multi-agent-bridge');
+  assert.equal(server.env.GOTCONTEXT_BRIDGE_CLIENT, 'antigravity');
+  assert.equal(server.env.GOTCONTEXT_BRIDGE_STATE_DIR, '/tmp/bridge-state');
+  assert.equal(server.env.GOTCONTEXT_BRIDGE_INSTALL_ROOT, '/Users/alice/.gemini/config/plugins/gotcontext-bridge');
 
   // Root hooks.json declares SessionStart, PreInvocation, and PreToolUse (call_mcp_tool) command hooks
-  const hooks = files['hooks.json']['multi-agent-bridge-caller'];
+  const hooks = files['hooks.json']['gotcontext-bridge-caller'];
   assert.ok(Array.isArray(hooks.SessionStart) && hooks.SessionStart.length === 1);
   assert.ok(Array.isArray(hooks.PreInvocation) && hooks.PreInvocation.length === 1);
   assert.ok(Array.isArray(hooks.PreToolUse) && hooks.PreToolUse.length === 1);
@@ -162,18 +162,18 @@ test('antigravityPluginFiles and antigravitySidecarConfig produce exact Antigrav
 
   // Sidecar config converts Windows backslashes to POSIX forward slashes
   const winSidecar = antigravitySidecarConfig({
-    installRoot: 'C:\\Users\\Alice\\.gemini\\config\\plugins\\multi-agent-bridge\\',
+    installRoot: 'C:\\Users\\Alice\\.gemini\\config\\plugins\\gotcontext-bridge\\',
   });
   assert.equal(winSidecar.command, 'node');
-  assert.deepEqual(winSidecar.args, ['C:/Users/Alice/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs']);
+  assert.deepEqual(winSidecar.args, ['C:/Users/Alice/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs']);
   assert.equal(winSidecar.restart_policy, 'on-failure');
-  assert.equal(winSidecar.display_name, 'Multi-Agent Bridge Host');
+  assert.equal(winSidecar.display_name, 'GotContext Bridge Host');
   assert.equal(winSidecar.args[0].includes('\\'), false);
 
   const macSidecar = antigravitySidecarConfig({
-    installRoot: '/Users/alice/.gemini/config/plugins/multi-agent-bridge/',
+    installRoot: '/Users/alice/.gemini/config/plugins/gotcontext-bridge/',
   });
-  assert.deepEqual(macSidecar.args, ['/Users/alice/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs']);
+  assert.deepEqual(macSidecar.args, ['/Users/alice/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs']);
 
   assert.throws(() => antigravitySidecarConfig({ installRoot: 'relative/path' }), /absolute/);
 });
@@ -192,13 +192,13 @@ test('install.mjs --antigravity installs plugin & sidecar without touching confi
   const pinnedStateDir = path.join(homeDir, 'custom-shared-state');
   const prepared = await main(['--antigravity'], {
     homeDir,
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: pinnedStateDir },
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: pinnedStateDir },
     log() {},
     execute() { assert.fail('--antigravity must not invoke claude or codex CLIs'); },
   });
 
   const pluginDir = path.join(agConfigDir, 'plugins', PLUGIN_NAME);
-  const sidecarPath = path.join(agConfigDir, 'sidecars', 'multi-agent-bridge-host', 'sidecar.json');
+  const sidecarPath = path.join(agConfigDir, 'sidecars', 'gotcontext-bridge-host', 'sidecar.json');
   assert.equal(prepared.antigravity, true);
   assert.equal(prepared.codex, false);
   assert.equal(prepared.claude, false);
@@ -239,7 +239,7 @@ test('install.mjs --antigravity installs plugin & sidecar without touching confi
     cwd: pluginDir,
     env: {
       ...serverDef.env,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
       ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
       ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
     },
@@ -262,7 +262,7 @@ test('install.mjs --antigravity installs plugin & sidecar without touching confi
   assert.match(repoReadme, /actions\/workflows\/test\.yml\/badge\.svg/);
   assert.doesNotMatch(stagedReadme, /img\.shields\.io/);
   assert.doesNotMatch(stagedReadme, /actions\/workflows\/test\.yml\/badge\.svg/);
-  assert.match(stagedReadme, /^# Multi-Agent Bridge\r?\n\r?\nTwo-way asynchronous MCP bridge/);
+  assert.match(stagedReadme, /^# GotContext Bridge\r?\n\r?\nTwo-way asynchronous MCP bridge/);
   assert.equal(
     antigravityOverviewReadme('# Title\r\n\r\n![Badge](https://img.shields.io/badge/a-b)\r\n\r\nBody\r\n'),
     '# Title\r\n\r\nBody\r\n',
@@ -272,7 +272,7 @@ test('install.mjs --antigravity installs plugin & sidecar without touching confi
     '# Title\n\nBody\n',
   );
 
-  // Staged hooks/antigravity-caller.mjs resolves pinned MULTI_AGENT_BRIDGE_STATE_DIR from config/mcp-source.json when env var is unset
+  // Staged hooks/antigravity-caller.mjs resolves pinned GOTCONTEXT_BRIDGE_STATE_DIR from config/mcp-source.json when env var is unset
   const decoyHome = path.join(homeDir, 'decoy-home');
   fs.mkdirSync(decoyHome, { recursive: true });
   const hookEnv = {
@@ -298,7 +298,7 @@ test('install.mjs --antigravity installs plugin & sidecar without touching confi
       toolCall: {
         id: 'call_pinned_ptu',
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge', ToolName: 'bridge_doctor', Arguments: {} },
+        args: { ServerName: 'gotcontext-bridge', ToolName: 'bridge_doctor', Arguments: {} },
       },
     }),
     { cwd: pluginDir, env: hookEnv, args: ['--event=PreToolUse'] },
@@ -354,7 +354,7 @@ test('Antigravity upgrade/re-install is idempotent and failure rolls back both p
     const agConfigDir = path.join(homeDir, '.gemini', 'config');
     fs.mkdirSync(agConfigDir, { recursive: true });
     const pluginDir = path.join(agConfigDir, 'plugins', PLUGIN_NAME);
-    const sidecarPath = path.join(agConfigDir, 'sidecars', 'multi-agent-bridge-host', 'sidecar.json');
+    const sidecarPath = path.join(agConfigDir, 'sidecars', 'gotcontext-bridge-host', 'sidecar.json');
 
     await assert.rejects(
       main(['--all'], {
@@ -428,12 +428,12 @@ test('Antigravity upgrade/re-install is idempotent and failure rolls back both p
   {
     const { homeDir } = installerFixture(t);
     const agConfigDir = path.join(homeDir, '.gemini', 'config');
-    const sidecarDir = path.join(agConfigDir, 'sidecars', 'multi-agent-bridge-host');
-    const sidecarBackupDir = path.join(sidecarDir, '.multi-agent-bridge-backups');
+    const sidecarDir = path.join(agConfigDir, 'sidecars', 'gotcontext-bridge-host');
+    const sidecarBackupDir = path.join(sidecarDir, '.gotcontext-bridge-backups');
     // Seed sidecarDir/.bridge-installed so assertSidecarDirectoryOwned passes and plugin staging runs first,
-    // while leaving .multi-agent-bridge-backups unmarked so privateBackupFolder inside writeJsonAtomic fails post-staging.
+    // while leaving .gotcontext-bridge-backups unmarked so privateBackupFolder inside writeJsonAtomic fails post-staging.
     fs.mkdirSync(sidecarBackupDir, { recursive: true });
-    fs.writeFileSync(path.join(sidecarDir, '.bridge-installed'), 'multi-agent-bridge installer v2\n');
+    fs.writeFileSync(path.join(sidecarDir, '.bridge-installed'), 'gotcontext-bridge installer v2\n');
     const agPluginsDir = path.join(agConfigDir, 'plugins');
     let pluginStagedBeforeFailure = false;
     const unhookRename = hookFs(t, 'renameSync', original => (from, to) => {
@@ -466,7 +466,7 @@ test('Antigravity upgrade/re-install is idempotent and failure rolls back both p
   }
 });
 
-test('C1: staged scripts/antigravity-host.mjs without ambient MULTI_AGENT_BRIDGE_STATE_DIR publishes antigravity-host.json to pinned config/mcp-source.json stateDir', async t => {
+test('C1: staged scripts/antigravity-host.mjs without ambient GOTCONTEXT_BRIDGE_STATE_DIR publishes antigravity-host.json to pinned config/mcp-source.json stateDir', async t => {
   // Node runs after hooks in registration order. Close resources before the
   // fixture removes the child's Windows cwd, even on a failed assertion.
   let lsServer, child;
@@ -483,7 +483,7 @@ test('C1: staged scripts/antigravity-host.mjs without ambient MULTI_AGENT_BRIDGE
   const pinnedStateDir = path.join(homeDir, 'pinned-sidecar-state');
   const prepared = await main(['--antigravity'], {
     homeDir,
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: pinnedStateDir },
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: pinnedStateDir },
     log() {},
     execute() { assert.fail('--antigravity must not invoke CLIs'); },
   });
@@ -527,7 +527,7 @@ test('C1: staged scripts/antigravity-host.mjs without ambient MULTI_AGENT_BRIDGE
   assert.equal(fs.existsSync(hostFile), true, 'expected registration in the pinned state directory');
   const published = readJson(hostFile);
   assert.equal(published.pid, child.pid);
-  assert.equal(fs.existsSync(path.join(decoyHome, '.local', 'share', 'multi-agent-bridge')), false, 'must not write to decoy home default state dir');
+  assert.equal(fs.existsSync(path.join(decoyHome, '.local', 'share', 'gotcontext-bridge')), false, 'must not write to decoy home default state dir');
 
   const exitCode = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('staged sidecar did not exit on stdin EOF')), 10_000);
@@ -539,11 +539,11 @@ test('C1: staged scripts/antigravity-host.mjs without ambient MULTI_AGENT_BRIDGE
 });
 
 test('Installer H3 / M5 / M6: unmanaged sidecar refused, no Claude hooks in Antigravity plugin dir, and failed preflight never creates ~/.gemini/config', async t => {
-  // H3: Unmanaged ~/.gemini/config/sidecars/multi-agent-bridge-host/ without .bridge-installed marker is refused without overwriting.
+  // H3: Unmanaged ~/.gemini/config/sidecars/gotcontext-bridge-host/ without .bridge-installed marker is refused without overwriting.
   {
     const { homeDir } = installerFixture(t);
     const agConfigDir = path.join(homeDir, '.gemini', 'config');
-    const sidecarDir = path.join(agConfigDir, 'sidecars', 'multi-agent-bridge-host');
+    const sidecarDir = path.join(agConfigDir, 'sidecars', 'gotcontext-bridge-host');
     const sidecarPath = path.join(sidecarDir, 'sidecar.json');
     const customSidecar = JSON.stringify({ command: 'custom-user-sidecar', args: ['--keep'] }, null, 2) + '\n';
     fs.mkdirSync(sidecarDir, { recursive: true });
@@ -569,10 +569,10 @@ test('Installer H3 / M5 / M6: unmanaged sidecar refused, no Claude hooks in Anti
 
   // M6 + 2B-L1: Failed --antigravity preflight (including ${...} env overrides) must NOT create ~/.gemini/config/ or ~/.gemini/.
   for (const [label, makeEnv] of [
-    ['invalid SSH alias', () => ({ MULTI_AGENT_BRIDGE_SSH_HOST: '-bad-option' })],
+    ['invalid SSH alias', () => ({ GOTCONTEXT_BRIDGE_SSH_HOST: '-bad-option' })],
     ['legacy env var', () => ({ CLAUDE_CODEX_BRIDGE_STATE_DIR: '/tmp/legacy' })],
-    ['${...} stateDir override', homeDir => ({ MULTI_AGENT_BRIDGE_STATE_DIR: path.join(homeDir, '${SECRET}', 'state') })],
-    ['${...} antigravity bin override', homeDir => ({ MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: path.join(homeDir, '${SECRET}', 'agy') })],
+    ['${...} stateDir override', homeDir => ({ GOTCONTEXT_BRIDGE_STATE_DIR: path.join(homeDir, '${SECRET}', 'state') })],
+    ['${...} antigravity bin override', homeDir => ({ GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: path.join(homeDir, '${SECRET}', 'agy') })],
   ]) {
     const { homeDir } = installerFixture(t);
     const geminiDir = path.join(homeDir, '.gemini');
@@ -625,7 +625,7 @@ function rewriteStageMarker(stageDir) {
     }
   };
   walk(stageDir, '');
-  fs.writeFileSync(path.join(stageDir, '.bridge-installed'), `multi-agent-bridge installer v2\n${lines.join('\n')}\n`);
+  fs.writeFileSync(path.join(stageDir, '.bridge-installed'), `gotcontext-bridge installer v2\n${lines.join('\n')}\n`);
 }
 
 function seedPriorAntigravityRelease(agDestination, { version, staleFiles = {}, removeFiles = [], extraEdits = {} }) {
@@ -704,7 +704,7 @@ test('releaseOwnCwd releases Windows cwd locks for plugin-owned directories whil
   const { homeDir } = installerFixture(t);
   const pluginDir = path.join(homeDir, 'staged-plugin');
   const hooksDir = path.join(pluginDir, 'hooks');
-  const nestedSidecarDir = path.join(pluginDir, 'sidecars', 'multi-agent-bridge-host');
+  const nestedSidecarDir = path.join(pluginDir, 'sidecars', 'gotcontext-bridge-host');
   const siblingPrefixDir = path.join(homeDir, 'staged-plugin-other');
   const unrelatedDir = path.join(homeDir, 'unrelated-workspace');
   for (const dir of [path.join(pluginDir, 'scripts'), hooksDir, nestedSidecarDir, siblingPrefixDir, unrelatedDir]) {
@@ -950,9 +950,9 @@ test('In-place rollback restores prior Antigravity version and removes newly add
       removeFiles: ['lib/diagnostics.mjs'],
     });
 
-    // Customize sidecar.json and sabotage its .multi-agent-bridge-backups marker so writeJsonAtomic fails post-staging.
+    // Customize sidecar.json and sabotage its .gotcontext-bridge-backups marker so writeJsonAtomic fails post-staging.
     const sidecarDir = path.dirname(first.antigravitySidecarPath);
-    const sidecarBackupDir = path.join(sidecarDir, '.multi-agent-bridge-backups');
+    const sidecarBackupDir = path.join(sidecarDir, '.gotcontext-bridge-backups');
     fs.writeFileSync(first.antigravitySidecarPath, '{"command":"node","args":["/trigger/rewrite.mjs"]}\n');
     fs.rmSync(sidecarBackupDir, { recursive: true, force: true });
     fs.mkdirSync(sidecarBackupDir, { recursive: true });
@@ -2075,7 +2075,7 @@ test('R2 P1-3: Antigravity install lock is deferred past read-only preflights an
     fs.mkdirSync(claudeDir, { recursive: true });
     fs.writeFileSync(
       path.join(claudeDir, 'settings.json'),
-      JSON.stringify({ permissions: { deny: ['mcp__plugin_multi-agent-bridge_multi-agent-bridge__send'] } }, null, 2) + '\n',
+      JSON.stringify({ permissions: { deny: ['mcp__plugin_gotcontext-bridge_gotcontext-bridge__send'] } }, null, 2) + '\n',
     );
     await assert.rejects(
       main(['--claude', '--antigravity'], {
@@ -2759,7 +2759,7 @@ test('R4: releaseOwnCwd does not chdir work/unrelated-subdir under pluginRoot wh
   const pluginDir = path.join(homeDir, 'plugin-root');
   const workSubdir = path.join(pluginDir, 'work', 'unrelated-subdir');
   const hooksDir = path.join(pluginDir, 'hooks');
-  const sidecarDir = path.join(pluginDir, 'sidecars', 'multi-agent-bridge-host');
+  const sidecarDir = path.join(pluginDir, 'sidecars', 'gotcontext-bridge-host');
   for (const dir of [path.join(pluginDir, 'scripts'), workSubdir, hooksDir, sidecarDir]) {
     fs.mkdirSync(dir, { recursive: true });
   }
@@ -3079,31 +3079,31 @@ test('R5 P1-2: Antigravity undoInPlace runs discardRestoredBackup when removeTem
   }
 });
 
-test('R5 P2-1: Antigravity pins valid MULTI_AGENT_BRIDGE_LOG (case-normalized) and fails closed preflight on invalid values', async t => {
+test('R5 P2-1: Antigravity pins valid GOTCONTEXT_BRIDGE_LOG (case-normalized) and fails closed preflight on invalid values', async t => {
   for (const [input, expected] of [['debug', 'debug'], ['  INFO,STDERR  ', 'info,stderr'], ['Off', 'off']]) {
     const { homeDir } = installerFixture(t);
     const prepared = await main(['--antigravity'], {
       homeDir,
-      env: { MULTI_AGENT_BRIDGE_LOG: input },
+      env: { GOTCONTEXT_BRIDGE_LOG: input },
       log() {},
       execute() { assert.fail('must not run CLIs'); },
     });
     const sourceMcp = readJson(path.join(prepared.antigravityDestination, 'config', 'mcp-source.json'));
     const agMcp = readJson(path.join(prepared.antigravityDestination, 'mcp_config.json'));
-    assert.equal(sourceMcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_LOG, expected);
-    assert.equal(agMcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_LOG, expected);
+    assert.equal(sourceMcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_LOG, expected);
+    assert.equal(agMcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_LOG, expected);
   }
 
-  for (const invalid of ['verbose', 'debug,stdout', 'debug, stderr', '   ', 'debug\n', '${MULTI_AGENT_BRIDGE_LOG}']) {
+  for (const invalid of ['verbose', 'debug,stdout', 'debug, stderr', '   ', 'debug\n', '${GOTCONTEXT_BRIDGE_LOG}']) {
     const { homeDir } = installerFixture(t);
     await assert.rejects(
       main(['--antigravity'], {
         homeDir,
-        env: { MULTI_AGENT_BRIDGE_LOG: invalid },
+        env: { GOTCONTEXT_BRIDGE_LOG: invalid },
         log() {},
         execute() { assert.fail('must not run CLIs'); },
       }),
-      /MULTI_AGENT_BRIDGE_LOG/,
+      /GOTCONTEXT_BRIDGE_LOG/,
     );
     assert.equal(fs.existsSync(path.join(homeDir, '.gemini')), false, `invalid ${JSON.stringify(invalid)} must fail preflight before creating ~/.gemini`);
   }
@@ -3179,7 +3179,7 @@ test('R7 Item 1 & Item 6: Antigravity stage omits scripts/install.mjs and script
   // 2. Legacy 1-line v2 stage that still shipped scripts/install.mjs & scripts/manifests.mjs is recognized as owned and upgraded cleanly.
   fs.writeFileSync(path.join(agDestination, 'scripts', 'install.mjs'), '// legacy v2 install.mjs\n');
   fs.writeFileSync(path.join(agDestination, 'scripts', 'manifests.mjs'), '// legacy v2 manifests.mjs\n');
-  fs.writeFileSync(path.join(agDestination, '.bridge-installed'), 'multi-agent-bridge installer v2\n');
+  fs.writeFileSync(path.join(agDestination, '.bridge-installed'), 'gotcontext-bridge installer v2\n');
   assert.equal(antigravityStageKind(agDestination), 'owned');
 
   const upgraded = await main(['--antigravity'], { homeDir, env: {}, log() {}, execute() { assert.fail('must not run CLIs'); } });
@@ -3268,11 +3268,11 @@ test('R8 C10 P1-2: legacy 1-line v2 Antigravity backup holding LEGACY_V2_RETIRED
   };
   copyDir(agDestination, legacyBackupWithRetired);
   fs.writeFileSync(path.join(legacyBackupWithRetired, 'scripts', 'install.mjs'), '// user-edited retired file\n');
-  fs.writeFileSync(path.join(legacyBackupWithRetired, '.bridge-installed'), 'multi-agent-bridge installer v2\n');
+  fs.writeFileSync(path.join(legacyBackupWithRetired, '.bridge-installed'), 'gotcontext-bridge installer v2\n');
   assert.equal(antigravityStageKind(legacyBackupWithRetired, { allowEmptySubdirs: false }), 'owned');
 
   copyDir(agDestination, legacyBackupClean);
-  fs.writeFileSync(path.join(legacyBackupClean, '.bridge-installed'), 'multi-agent-bridge installer v2\n');
+  fs.writeFileSync(path.join(legacyBackupClean, '.bridge-installed'), 'gotcontext-bridge installer v2\n');
   assert.equal(antigravityStageKind(legacyBackupClean, { allowEmptySubdirs: false }), 'owned');
 
   // Re-install creates a newer backup and runs pruneAntigravityBackups.
@@ -3407,7 +3407,7 @@ test('R9 C10 P1-2: undoSidecar retries unlink/rmdir, recreates backup ownership 
       liveUpgrade: { enabled: true, fileTimeoutMs: 500 },
     });
     const sidecarPath = prepared.antigravitySidecarPath;
-    const sidecarBackupDir = path.join(path.dirname(sidecarPath), '.multi-agent-bridge-backups');
+    const sidecarBackupDir = path.join(path.dirname(sidecarPath), '.gotcontext-bridge-backups');
     const backupMarkerPath = path.join(sidecarBackupDir, '.bridge-installed');
     assert.equal(fs.existsSync(sidecarPath), true);
     assert.equal(fs.existsSync(backupMarkerPath), true);
@@ -3459,7 +3459,7 @@ test('R9 C10 P1-2: undoSidecar retries unlink/rmdir, recreates backup ownership 
       liveUpgrade: { enabled: true, fileTimeoutMs: 60 },
     });
     const sidecarPath = prepared.antigravitySidecarPath;
-    const sidecarBackupDir = path.join(path.dirname(sidecarPath), '.multi-agent-bridge-backups');
+    const sidecarBackupDir = path.join(path.dirname(sidecarPath), '.gotcontext-bridge-backups');
     const backupMarkerPath = path.join(sidecarBackupDir, '.bridge-installed');
     const unhookRmdir = hookFs(t, 'rmdirSync', original => target => {
       if (path.resolve(String(target)) === path.resolve(sidecarBackupDir)) {
@@ -3472,7 +3472,7 @@ test('R9 C10 P1-2: undoSidecar retries unlink/rmdir, recreates backup ownership 
     unhookRmdir();
 
     assert.equal(fs.existsSync(sidecarBackupDir), true);
-    assert.equal(fs.readFileSync(backupMarkerPath, 'utf8'), 'multi-agent-bridge installer v2\n', 'ownership marker must be recreated after failed rmdir');
+    assert.equal(fs.readFileSync(backupMarkerPath, 'utf8'), 'gotcontext-bridge installer v2\n', 'ownership marker must be recreated after failed rmdir');
 
     // Reinstall must succeed instead of failing with "The backup directory is not installer-owned".
     const reinstalled = await main(['--antigravity'], { homeDir, env: {}, log() {}, execute() { assert.fail('must not run CLIs'); } });
@@ -3531,7 +3531,7 @@ test('R9 C10 P1-3: live in-place snapshot, final verifyStageFiles, and restore c
 
     const second = await main(['--antigravity'], {
       homeDir,
-      env: { MULTI_AGENT_BRIDGE_STATE_DIR: altStateDir },
+      env: { GOTCONTEXT_BRIDGE_STATE_DIR: altStateDir },
       log() {},
       execute() { assert.fail('must not run CLIs'); },
       liveUpgrade: { enabled: true, dirTimeoutMs: 25, fileTimeoutMs: 1000 },
@@ -3585,7 +3585,7 @@ test('R9 C10 P1-3: live in-place snapshot, final verifyStageFiles, and restore c
     await assert.rejects(
       main(['--antigravity'], {
         homeDir,
-        env: { MULTI_AGENT_BRIDGE_STATE_DIR: altStateDir },
+        env: { GOTCONTEXT_BRIDGE_STATE_DIR: altStateDir },
         log() {},
         execute() { assert.fail('must not run CLIs'); },
         liveUpgrade: { enabled: true, dirTimeoutMs: 25, fileTimeoutMs: 120 },
@@ -3615,7 +3615,7 @@ test('R10 C10 P1-1: removeInstallerBackupDirIfEmpty retries NTFS delete-pending 
       log() {},
       liveUpgrade: { enabled: true, fileTimeoutMs: 500 },
     });
-    const sidecarBackupDir = path.join(path.dirname(prepared.antigravitySidecarPath), '.multi-agent-bridge-backups');
+    const sidecarBackupDir = path.join(path.dirname(prepared.antigravitySidecarPath), '.gotcontext-bridge-backups');
     let rmdirAttempts = 0;
     const unhookRmdir = hookFs(t, 'rmdirSync', original => target => {
       if (path.resolve(String(target)) === path.resolve(sidecarBackupDir)) {
@@ -3651,7 +3651,7 @@ test('R10 C10 P1-1: removeInstallerBackupDirIfEmpty retries NTFS delete-pending 
       log() {},
       liveUpgrade: { enabled: true, fileTimeoutMs: 1000 },
     });
-    const sidecarBackupDir = path.join(path.dirname(prepared.antigravitySidecarPath), '.multi-agent-bridge-backups');
+    const sidecarBackupDir = path.join(path.dirname(prepared.antigravitySidecarPath), '.gotcontext-bridge-backups');
     const markerPath = path.join(sidecarBackupDir, '.bridge-installed');
     const userFile = path.join(sidecarBackupDir, 'user-note.txt');
     let rmdirAttempts = 0;
@@ -3668,7 +3668,7 @@ test('R10 C10 P1-1: removeInstallerBackupDirIfEmpty retries NTFS delete-pending 
     unhookRmdir();
     assert.equal(rmdirAttempts, 1, 'ENOTEMPTY with unexpected user file must fail closed immediately without retrying');
     assert.equal(fs.readFileSync(userFile, 'utf8'), 'keep me');
-    assert.equal(fs.readFileSync(markerPath, 'utf8'), 'multi-agent-bridge installer v2\n');
+    assert.equal(fs.readFileSync(markerPath, 'utf8'), 'gotcontext-bridge installer v2\n');
   }
 
   // 3. Marker recreate under retryOnSharingError retries transient EACCES, ignores EEXIST only when markerText matches, and refuses foreign EEXIST/symlinked parent.
@@ -3684,7 +3684,7 @@ test('R10 C10 P1-1: removeInstallerBackupDirIfEmpty retries NTFS delete-pending 
       log() {},
       liveUpgrade: { enabled: true, fileTimeoutMs: 150 },
     });
-    const sidecarBackupDir = path.join(path.dirname(prepared.antigravitySidecarPath), '.multi-agent-bridge-backups');
+    const sidecarBackupDir = path.join(path.dirname(prepared.antigravitySidecarPath), '.gotcontext-bridge-backups');
     const markerPath = path.join(sidecarBackupDir, '.bridge-installed');
     let recreateAttempts = 0;
     const unhookRmdir = hookFs(t, 'rmdirSync', original => target => {
@@ -3705,7 +3705,7 @@ test('R10 C10 P1-1: removeInstallerBackupDirIfEmpty retries NTFS delete-pending 
     unhookRmdir();
     unhookWrite();
     assert.equal(recreateAttempts, 2, 'marker recreate must retry transient sharing error');
-    assert.equal(fs.readFileSync(markerPath, 'utf8'), 'multi-agent-bridge installer v2\n');
+    assert.equal(fs.readFileSync(markerPath, 'utf8'), 'gotcontext-bridge installer v2\n');
   }
 
   // 4. Marker recreate under EEXIST preserves a foreign marker (does not overwrite) and refuses a symlinked parent.
@@ -3721,7 +3721,7 @@ test('R10 C10 P1-1: removeInstallerBackupDirIfEmpty retries NTFS delete-pending 
       log() {},
       liveUpgrade: { enabled: true, fileTimeoutMs: 100 },
     });
-    const sidecarBackupDir = path.join(path.dirname(prepared.antigravitySidecarPath), '.multi-agent-bridge-backups');
+    const sidecarBackupDir = path.join(path.dirname(prepared.antigravitySidecarPath), '.gotcontext-bridge-backups');
     const markerPath = path.join(sidecarBackupDir, '.bridge-installed');
     let rmdirFailed = false;
     const unhookRmdir = hookFs(t, 'rmdirSync', original => target => {
@@ -4127,7 +4127,7 @@ test('R12 C10 P1-1: Antigravity syncStageInPlace and removeStageInPlace retry de
     const { homeDir } = installerFixture(t);
     const agDestination = path.join(homeDir, '.gemini', 'config', 'plugins', PLUGIN_NAME);
     const configSubdir = path.join(agDestination, 'config');
-    const sidecarPath = path.join(homeDir, '.gemini', 'config', 'sidecars', 'multi-agent-bridge-host', 'sidecar.json');
+    const sidecarPath = path.join(homeDir, '.gemini', 'config', 'sidecars', 'gotcontext-bridge-host', 'sidecar.json');
     let inRollback = false;
     let configDirAttempts = 0;
     let rootAttempts = 0;
@@ -4193,7 +4193,7 @@ test('R12 C10 P1-1: Antigravity syncStageInPlace and removeStageInPlace retry de
   {
     const { homeDir } = installerFixture(t);
     const agDestination = path.join(homeDir, '.gemini', 'config', 'plugins', PLUGIN_NAME);
-    const sidecarPath = path.join(homeDir, '.gemini', 'config', 'sidecars', 'multi-agent-bridge-host', 'sidecar.json');
+    const sidecarPath = path.join(homeDir, '.gemini', 'config', 'sidecars', 'gotcontext-bridge-host', 'sidecar.json');
     const userFile = path.join(agDestination, 'concurrent-user.txt');
     let inRollback = false;
     let rootAttempts = 0;
@@ -4607,7 +4607,7 @@ test('R13 C10 P2-2: Antigravity prepareAntigravityStage cleans truncated sidecar
   // 1. Truncated 0-byte sidecar .bridge-installed from ENOSPC is retry-unlinked across transient EBUSY so retries are never wedged.
   {
     const { homeDir } = installerFixture(t);
-    const sidecarDir = path.join(homeDir, '.gemini', 'config', 'sidecars', 'multi-agent-bridge-host');
+    const sidecarDir = path.join(homeDir, '.gemini', 'config', 'sidecars', 'gotcontext-bridge-host');
     const sidecarMarkerPath = path.join(sidecarDir, '.bridge-installed');
     let failedWrite = false;
     let unlinkAttempts = 0;
@@ -4657,7 +4657,7 @@ test('R13 C10 P2-2: Antigravity prepareAntigravityStage cleans truncated sidecar
   // 2. Competing writer EEXIST on sidecar .bridge-installed preserves the competing marker untouched.
   {
     const { homeDir } = installerFixture(t);
-    const sidecarDir = path.join(homeDir, '.gemini', 'config', 'sidecars', 'multi-agent-bridge-host');
+    const sidecarDir = path.join(homeDir, '.gemini', 'config', 'sidecars', 'gotcontext-bridge-host');
     const sidecarMarkerPath = path.join(sidecarDir, '.bridge-installed');
     let raced = false;
 
@@ -4692,7 +4692,7 @@ test('R13 C10 P2-2: Antigravity prepareAntigravityStage cleans truncated sidecar
   // 3. Swapping sidecarDir to a symlink/junction during partial sidecar marker unlink retry aborts via checkSidecarParent without unlinking outside decoy.
   {
     const { homeDir } = installerFixture(t);
-    const sidecarDir = path.join(homeDir, '.gemini', 'config', 'sidecars', 'multi-agent-bridge-host');
+    const sidecarDir = path.join(homeDir, '.gemini', 'config', 'sidecars', 'gotcontext-bridge-host');
     const sidecarMarkerPath = path.join(sidecarDir, '.bridge-installed');
     const outsideSidecar = path.join(homeDir, 'outside-sidecar-dir');
     const outsideMarker = path.join(outsideSidecar, '.bridge-installed');
@@ -5117,7 +5117,7 @@ test('R14 C10 P2-3: Antigravity removeObsoleteDirs and removeStageInPlace catch 
     const { homeDir } = installerFixture(t);
     const agPluginsDir = path.join(homeDir, '.gemini', 'config', 'plugins');
     const agDestination = path.join(agPluginsDir, PLUGIN_NAME);
-    const sidecarPath = path.join(homeDir, '.gemini', 'config', 'sidecars', 'multi-agent-bridge-host', 'sidecar.json');
+    const sidecarPath = path.join(homeDir, '.gemini', 'config', 'sidecars', 'gotcontext-bridge-host', 'sidecar.json');
     const outsideDir = path.join(homeDir, `outside-ag-remove-stage-${kind}`);
     fs.mkdirSync(path.join(outsideDir, PLUGIN_NAME), { recursive: true });
 

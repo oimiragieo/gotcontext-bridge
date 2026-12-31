@@ -238,7 +238,7 @@ for (const config of [{ dropTurn: true }, { rpcError: true }, { malformedTurn: t
   test(`SSH uncertainty remains visible in the MCP tools/call response: ${JSON.stringify(config)}`, async t => {
     const fixture = sshFixture(config);
     const input = new PassThrough(), output = new PassThrough();
-    const done = runMcpServer({ input, output, env: { MULTI_AGENT_BRIDGE_LOG: 'off' },
+    const done = runMcpServer({ input, output, env: { GOTCONTEXT_BRIDGE_LOG: 'off' },
       executor: (_name, _args, context) => sendToCodex({ ...options(fixture), signal: context.signal }) });
     t.after(async () => { input.end(); await done; });
     const reply = async message => {

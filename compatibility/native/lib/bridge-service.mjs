@@ -24,7 +24,7 @@ import { defaultStateDir, ledgerAt } from './store.mjs';
 export { codexIdentity, hasCodexCallerMetadata, shouldReportTerminalUnavailable };
 
 /** Result metadata key for the panel's full catalog; MCP hosts give `_meta` to the UI, not the model. */
-export const PANEL_CATALOG = 'multi-agent-bridge/catalog';
+export const PANEL_CATALOG = 'gotcontext-bridge/catalog';
 
 function readEnvLast(env, name, platform = process.platform) {
   if (!env || typeof env !== 'object') return undefined;
@@ -37,7 +37,7 @@ function readEnvLast(env, name, platform = process.platform) {
 function settings(context) {
   const env = context.env || process.env;
   const platform = context.platform ?? process.platform;
-  const registryDirOverride = readEnvLast(env, 'MULTI_AGENT_BRIDGE_REGISTRY_DIR', platform);
+  const registryDirOverride = readEnvLast(env, 'GOTCONTEXT_BRIDGE_REGISTRY_DIR', platform);
   const claudeConfigDir = readEnvLast(env, 'CLAUDE_CONFIG_DIR', platform);
   return {
     env,
@@ -76,12 +76,12 @@ const ambientAntigravityHint = (env, platform = process.platform) =>
 function hasExplicitAntigravityCaller(meta, env, context = {}, platform = context?.platform ?? process.platform) {
   let hasAgMeta = false;
   try { hasAgMeta = hasAntigravityCallerMetadata(meta); } catch { hasAgMeta = true; }
-  return hasAgMeta || Boolean(context.antigravityClient) || readEnv(env, 'MULTI_AGENT_BRIDGE_CLIENT', platform) === 'antigravity';
+  return hasAgMeta || Boolean(context.antigravityClient) || readEnv(env, 'GOTCONTEXT_BRIDGE_CLIENT', platform) === 'antigravity';
 }
 function hasExplicitOpenCodeCaller(meta, env, context = {}, platform = context?.platform ?? process.platform) {
   let hasOcMeta = false;
   try { hasOcMeta = hasOpenCodeCallerMetadata(meta); } catch { hasOcMeta = true; }
-  return hasOcMeta || Boolean(context.opencodeClient) || readEnv(env, 'MULTI_AGENT_BRIDGE_CLIENT', platform) === 'opencode';
+  return hasOcMeta || Boolean(context.opencodeClient) || readEnv(env, 'GOTCONTEXT_BRIDGE_CLIENT', platform) === 'opencode';
 }
 function hasRegisteredClaudeParent(context, config) {
   return context.claudeClient === true ||
@@ -93,7 +93,7 @@ function isExplicitClient(context, env, client, platform = context?.platform ?? 
   if (context?.claudeClient === true) return false;
   if (context?.antigravityClient === true) return client === 'antigravity';
   if (context?.opencodeClient === true) return client === 'opencode';
-  return readEnv(env, 'MULTI_AGENT_BRIDGE_CLIENT', platform) === client;
+  return readEnv(env, 'GOTCONTEXT_BRIDGE_CLIENT', platform) === client;
 }
 // A nested MCP client can inherit its launcher's Claude messaging socket.
 export function usesClaudeIdentity(context, env) {
@@ -379,7 +379,7 @@ async function bridgeDoctor(context, config) {
     add('platform', supportedPlatform ? 'pass' : 'fail',
       config.platform === 'win32' ? 'Claude Code, Codex, Google Antigravity, and OpenCode transports are supported on Windows.'
         : config.platform === 'darwin' ? 'macOS uses Claude Unix inboxes, Google Antigravity loopback hosts, OpenCode local services, and an operator-configured Codex SSH host.'
-        : 'Multi-Agent Bridge transports and process identity verification are supported on Windows and macOS.', 'setup_incomplete');
+        : 'GotContext Bridge transports and process identity verification are supported on Windows and macOS.', 'setup_incomplete');
     const state = inspectStateDirectory(config.stateDir);
     checks.push({ name: 'state_directory', ...state, ...(state.status === 'pass' ? {}
       : { reason: state.status === 'fail' ? 'state_unavailable' : 'setup_incomplete' }) });
@@ -490,7 +490,7 @@ async function bridgeDoctor(context, config) {
           caller_changed: 'Run bridge_doctor from the conversation you intended to use.',
           identity_check_unavailable: 'Check that the bridge can read the Claude Code process identity on this system.',
           invalid_argument: application === 'opencode'
-            ? 'Set MULTI_AGENT_BRIDGE_OPENCODE_URL to a loopback http:// URL with an explicit port (for example http://127.0.0.1:4096).'
+            ? 'Set GOTCONTEXT_BRIDGE_OPENCODE_URL to a loopback http:// URL with an explicit port (for example http://127.0.0.1:4096).'
             : undefined,
           protocol_incompatible: application === 'opencode'
             ? 'Upgrade to OpenCode v2 (@opencode/cli >= 2.0) and restart OpenCode so the local service exposes /api/info and /api/session.'
@@ -786,7 +786,7 @@ async function listConversations(args, context, config) {
     : undefined;
   setCallPhase(context.signal, 'route');
   const result = await provider.list(args, who ? { ...context, who } : context, config);
-  const diagCounts = result?.[Symbol.for('multi-agent-bridge.diagListCounts')];
+  const diagCounts = result?.[Symbol.for('gotcontext-bridge.diagListCounts')];
   annotateDiag({
     app: args.app,
     counts: {
@@ -961,11 +961,11 @@ const PANEL_SCAN_ENV_KEYS = Object.freeze([
   'ANTIGRAVITY_LS_ADDRESS',
   'ANTIGRAVITY_CSRF_TOKEN',
   'ANTIGRAVITY_APP_DATA_DIR',
-  'MULTI_AGENT_BRIDGE_OPENCODE_URL',
-  'MULTI_AGENT_BRIDGE_OPENCODE_USERNAME',
-  'MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD',
+  'GOTCONTEXT_BRIDGE_OPENCODE_URL',
+  'GOTCONTEXT_BRIDGE_OPENCODE_USERNAME',
+  'GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD',
   'OPENCODE_SERVER_PASSWORD',
-  'MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE',
+  'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE',
   'XDG_STATE_HOME',
   'CODEX_HOME',
   'USERPROFILE',

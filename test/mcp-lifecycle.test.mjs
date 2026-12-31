@@ -25,7 +25,7 @@ const notification = (method, params) => request(undefined, method, params);
 const tool = (id, name, args, extra) => request(id, 'tools/call', { name, arguments: args, ...extra });
 const send = id => tool(id, 'send', { app: 'codex', target_id: 'fixture', message: String(id) });
 
-function server(t, executor = () => assert.fail('unexpected executor call'), { holdOutput = false, env = { MULTI_AGENT_BRIDGE_LOG: 'off', CLAUDE_CONFIG_DIR: path.join(os.tmpdir(), randomUUID()) }, platform } = {}) {
+function server(t, executor = () => assert.fail('unexpected executor call'), { holdOutput = false, env = { GOTCONTEXT_BRIDGE_LOG: 'off', CLAUDE_CONFIG_DIR: path.join(os.tmpdir(), randomUUID()) }, platform } = {}) {
   const input = new PassThrough();
   const replies = [];
   let buffer = '';
@@ -47,7 +47,7 @@ function server(t, executor = () => assert.fail('unexpected executor call'), { h
     if (holdNext) { holdNext = false; release = consume; }
     else consume();
   } });
-  const done = runMcpServer({ input, output, executor, env: { MULTI_AGENT_BRIDGE_LOG: 'off', ...env }, ...(platform !== undefined ? { platform } : {}) });
+  const done = runMcpServer({ input, output, executor, env: { GOTCONTEXT_BRIDGE_LOG: 'off', ...env }, ...(platform !== undefined ? { platform } : {}) });
   t.after(async () => {
     if (input.listenerCount('error')) input.destroy(new Error('test teardown'));
     await done;
@@ -141,7 +141,7 @@ test('a queued send expires at the production deadline even while the earlier se
   assert.equal(expired?.result.isError, true);
   const machine = { outcome: outcome('deadline') };
   assert.deepEqual(JSON.parse(expired.result.content[1].text), machine);
-  assert.deepEqual(expired.result._meta['multi-agent-bridge/outcome'], machine);
+  assert.deepEqual(expired.result._meta['gotcontext-bridge/outcome'], machine);
   assert.deepEqual(calls, ['held']);
   held.resolve();
   await client.response('held');
@@ -267,7 +267,7 @@ test('MCP history and deliveries share row capacity and queued reads retain the 
   t.mock.timers.tick(55_000);
   await turn();
   const expired = client.replies.find(reply => reply.id === 'expired');
-  assert.deepEqual(expired?.result?._meta?.['multi-agent-bridge/outcome'], { outcome: outcome('deadline') });
+  assert.deepEqual(expired?.result?._meta?.['gotcontext-bridge/outcome'], { outcome: outcome('deadline') });
   held.resolve();
   await Promise.all([client.response('history'), client.response('full')]);
   assert.deepEqual(calls, ['panel_history', 'list_deliveries']);
@@ -340,7 +340,7 @@ test('a busy MCP batch still cancels an outstanding send before it can write', a
     beforeWrite(signal);
     writes++;
     return {};
-  }, { env: { MULTI_AGENT_BRIDGE_LOG: 'off', CLAUDE_CONFIG_DIR: path.join(os.tmpdir(), randomUUID()) } });
+  }, { env: { GOTCONTEXT_BRIDGE_LOG: 'off', CLAUDE_CONFIG_DIR: path.join(os.tmpdir(), randomUUID()) } });
   await client.initialize('2025-03-26');
   client.write(send('pending'));
   await started.promise;
@@ -365,7 +365,7 @@ test('invalid UTF-8 cannot build an unbounded error queue behind a blocked MCP r
     await held.promise;
     beforeWrite(signal);
     assert.fail('blocked send reached its write');
-  }, { env: { MULTI_AGENT_BRIDGE_LOG: 'off', CLAUDE_CONFIG_DIR: path.join(os.tmpdir(), randomUUID()) } });
+  }, { env: { GOTCONTEXT_BRIDGE_LOG: 'off', CLAUDE_CONFIG_DIR: path.join(os.tmpdir(), randomUUID()) } });
   await client.initialize();
   client.write(send('pending'));
   await started.promise;
@@ -421,7 +421,7 @@ test('admission binds a queued parent-only Claude window, including a missing re
   register('A');
   const seen = [], started = deferred(), hold = deferred(); t.after(() => hold.resolve());
   const client = server(t, async (_, args, ctx) => { seen.push(ctx.callerSessionId); if (seen.length === 1) { started.resolve(); await hold.promise; } return {}; },
-    { env: { MULTI_AGENT_BRIDGE_REGISTRY_DIR: registry, MULTI_AGENT_BRIDGE_DAEMON: 'off' } });
+    { env: { GOTCONTEXT_BRIDGE_REGISTRY_DIR: registry, GOTCONTEXT_BRIDGE_DAEMON: 'off' } });
   await client.initialize(); client.write(send('held')); await started.promise;
   client.write(send('bound'), request('seen-a', 'ping')); await client.response('seen-a');
   fs.unlinkSync(file); client.write(send('missing'), request('seen-none', 'ping')); await client.response('seen-none');
@@ -544,10 +544,10 @@ test('R4-P2#6: stop() waits for receiver.close() handoff before calling stopProc
       });
       const env = {
         ...process.env,
-        MULTI_AGENT_BRIDGE_STATE_DIR: stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: registryDir,
-        MULTI_AGENT_BRIDGE_DAEMON: 'off',
-        MULTI_AGENT_BRIDGE_LOG: 'off',
+        GOTCONTEXT_BRIDGE_STATE_DIR: stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: registryDir,
+        GOTCONTEXT_BRIDGE_DAEMON: 'off',
+        GOTCONTEXT_BRIDGE_LOG: 'off',
         CLAUDE_CODE_MESSAGING_SOCKET: pipePath,
       };
       const done = runMcpServer({ input, output, env });
@@ -618,9 +618,9 @@ test('R7-11: stop() aborts in-flight initialize startup tasks (Antigravity host 
 
     const client = server(t, undefined, {
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-        MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
-        MULTI_AGENT_BRIDGE_LOG: 'warn',
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
+        GOTCONTEXT_BRIDGE_LOG: 'warn',
         ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:42111',
         ANTIGRAVITY_CSRF_TOKEN: 'r7-test-csrf-token',
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
@@ -660,8 +660,8 @@ test('R7-11: stop() aborts in-flight initialize startup tasks (Antigravity host 
       : `/tmp/codex-r7-abort-${randomUUID().slice(0, 8)}.sock`;
     const client = server(t, undefined, {
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-        MULTI_AGENT_BRIDGE_LOG: 'off',
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_LOG: 'off',
         CODEX_APP_TOOLS_PIPE_PATH: pipePath,
         CODEX_THREAD_ID: 'r7-abort-thread',
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
@@ -710,9 +710,9 @@ test('C9-P1-1: scripts/mcp.mjs avoids AbortSignal.any and classifies 5s initiali
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const client = server(t, undefined, {
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-        MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
-        MULTI_AGENT_BRIDGE_LOG: 'warn',
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
+        GOTCONTEXT_BRIDGE_LOG: 'warn',
         ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:42112',
         ANTIGRAVITY_CSRF_TOKEN: 'c9-p1-1-csrf-token',
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
@@ -754,9 +754,9 @@ test('C9-P1-1: scripts/mcp.mjs avoids AbortSignal.any and classifies 5s initiali
 
     const client = server(t, undefined, {
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-        MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
-        MULTI_AGENT_BRIDGE_LOG: 'warn',
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
+        GOTCONTEXT_BRIDGE_LOG: 'warn',
         ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:42113',
         ANTIGRAVITY_CSRF_TOKEN: 'c9-p1-1-clean-stop-token',
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
@@ -790,9 +790,9 @@ test('C9-P1-5: stop() pauses input and absorbs mid-shutdown stdin/stdout errors 
 
     const client = server(t, undefined, {
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-        MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
-        MULTI_AGENT_BRIDGE_LOG: 'off',
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
+        GOTCONTEXT_BRIDGE_LOG: 'off',
         ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:42114',
         ANTIGRAVITY_CSRF_TOKEN: 'c9-p1-5-mid-shutdown-token',
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
@@ -846,9 +846,9 @@ test('C9-P1-5: stop() pauses input and absorbs mid-shutdown stdin/stdout errors 
 
     const client = server(t, undefined, {
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-        MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
-        MULTI_AGENT_BRIDGE_LOG: 'off',
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
+        GOTCONTEXT_BRIDGE_LOG: 'off',
         ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:42115',
         ANTIGRAVITY_CSRF_TOKEN: 'c9-p1-5-errored-input-token',
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
@@ -889,10 +889,10 @@ test('R11 C1 P2-1: readEnvLast honors win32 last-key case-insensitive overrides 
   // 1. Direct unit checks for readEnvLast across win32 and POSIX platforms.
   assert.equal(readEnvLast(null, 'FOO', 'win32'), undefined);
   assert.equal(readEnvLast(undefined, 'FOO', 'linux'), undefined);
-  assert.equal(readEnvLast({ MULTI_AGENT_BRIDGE_CLIENT: 'codex', multi_agent_bridge_client: 'antigravity' }, 'MULTI_AGENT_BRIDGE_CLIENT', 'win32'), 'antigravity');
+  assert.equal(readEnvLast({ GOTCONTEXT_BRIDGE_CLIENT: 'codex', gotcontext_bridge_client: 'antigravity' }, 'GOTCONTEXT_BRIDGE_CLIENT', 'win32'), 'antigravity');
   assert.equal(readEnvLast({ ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:42001', antigravity_ls_address: '' }, 'ANTIGRAVITY_LS_ADDRESS', 'win32'), '');
-  assert.equal(readEnvLast({ MULTI_AGENT_BRIDGE_CLIENT: 'codex', multi_agent_bridge_client: 'antigravity' }, 'MULTI_AGENT_BRIDGE_CLIENT', 'linux'), 'codex');
-  assert.equal(readEnvLast({ multi_agent_bridge_client: 'antigravity' }, 'MULTI_AGENT_BRIDGE_CLIENT', 'linux'), undefined);
+  assert.equal(readEnvLast({ GOTCONTEXT_BRIDGE_CLIENT: 'codex', gotcontext_bridge_client: 'antigravity' }, 'GOTCONTEXT_BRIDGE_CLIENT', 'linux'), 'codex');
+  assert.equal(readEnvLast({ gotcontext_bridge_client: 'antigravity' }, 'GOTCONTEXT_BRIDGE_CLIENT', 'linux'), undefined);
 
   // 2. startAntigravityHostOnInitialize uses lowercase win32 keys to start host and respects lowercase 'off' override.
   {
@@ -903,9 +903,9 @@ test('R11 C1 P2-1: readEnvLast honors win32 last-key case-insensitive overrides 
     const client = server(t, undefined, {
       platform: 'win32',
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-        MULTI_AGENT_BRIDGE_CLIENT: 'opencode',
-        multi_agent_bridge_client: 'antigravity',
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_CLIENT: 'opencode',
+        gotcontext_bridge_client: 'antigravity',
         antigravity_ls_address: '127.0.0.1:42201',
         antigravity_csrf_token: 'r11-c1-p2-1-lowercase-token',
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
@@ -925,9 +925,9 @@ test('R11 C1 P2-1: readEnvLast honors win32 last-key case-insensitive overrides 
     const client = server(t, undefined, {
       platform: 'win32',
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-        MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST: 'on',
-        multi_agent_bridge_antigravity_host: 'off',
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST: 'on',
+        gotcontext_bridge_antigravity_host: 'off',
         ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:42202',
         ANTIGRAVITY_CSRF_TOKEN: 'r11-c1-p2-1-off-token',
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
@@ -938,7 +938,7 @@ test('R11 C1 P2-1: readEnvLast honors win32 last-key case-insensitive overrides 
       notification('notifications/initialized'),
     );
     await client.response('init');
-    assert.equal(fs.existsSync(hostFile), false, 'lowercase multi_agent_bridge_antigravity_host=off must disable Antigravity host on win32');
+    assert.equal(fs.existsSync(hostFile), false, 'lowercase gotcontext_bridge_antigravity_host=off must disable Antigravity host on win32');
     client.input.end();
     await client.done;
   }
@@ -951,7 +951,7 @@ test('R11 C1 P2-1: readEnvLast honors win32 last-key case-insensitive overrides 
     const client = server(t, undefined, {
       platform: 'win32',
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
         antigravity_ls_address: '127.0.0.1:42203',
         antigravity_csrf_token: 'r11-c1-p2-1-codex-blocked',
         codex_thread_id: 'codex-thread-lowercase',
@@ -979,22 +979,22 @@ test('R11 C1 P2-1: readEnvLast honors win32 last-key case-insensitive overrides 
     const suppressed = server(t, undefined, {
       platform: 'win32',
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
         codex_app_tools_pipe_path: suppressedPipe,
         codex_thread_id: 'thread-r11-suppressed',
-        multi_agent_bridge_client: 'opencode',
+        gotcontext_bridge_client: 'opencode',
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
       },
     });
     await suppressed.initialize();
-    assert.equal(fs.existsSync(codexHostFile), false, 'lowercase multi_agent_bridge_client=opencode must suppress publishHostOnInitialize');
+    assert.equal(fs.existsSync(codexHostFile), false, 'lowercase gotcontext_bridge_client=opencode must suppress publishHostOnInitialize');
     suppressed.input.end();
     await suppressed.done;
 
     const published = server(t, undefined, {
       platform: 'win32',
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
         codex_app_tools_pipe_path: okPipe,
         codex_thread_id: 'thread-r11-ok',
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
@@ -1008,7 +1008,7 @@ test('R11 C1 P2-1: readEnvLast honors win32 last-key case-insensitive overrides 
     await published.done;
   }
 
-  // 4. claude_mod_inbox refuses calls and receive skips Claude callerSessionId lookup when lowercase multi_agent_bridge_client sets antigravity or opencode.
+  // 4. claude_mod_inbox refuses calls and receive skips Claude callerSessionId lookup when lowercase gotcontext_bridge_client sets antigravity or opencode.
   for (const explicitApp of ['antigravity', 'opencode']) {
     const fixture = await nativeFixture(t);
     const sessionsDir = path.join(fixture.root, 'claude', 'sessions');
@@ -1024,9 +1024,9 @@ test('R11 C1 P2-1: readEnvLast honors win32 last-key case-insensitive overrides 
     }, {
       platform: 'win32',
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-        MULTI_AGENT_BRIDGE_CLIENT: 'codex',
-        multi_agent_bridge_client: explicitApp,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_CLIENT: 'codex',
+        gotcontext_bridge_client: explicitApp,
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
       },
     });
@@ -1036,7 +1036,7 @@ test('R11 C1 P2-1: readEnvLast honors win32 last-key case-insensitive overrides 
     const ldReply = await client.response('ld');
     assert.equal(ldReply.result.isError, undefined);
     assert.equal(seenContexts.length, 1);
-    assert.equal(seenContexts[0].callerSessionId, undefined, `lowercase multi_agent_bridge_client=${explicitApp} must treat caller as explicitNonClaude`);
+    assert.equal(seenContexts[0].callerSessionId, undefined, `lowercase gotcontext_bridge_client=${explicitApp} must treat caller as explicitNonClaude`);
     client.input.end();
     await client.done;
 
@@ -1044,9 +1044,9 @@ test('R11 C1 P2-1: readEnvLast honors win32 last-key case-insensitive overrides 
     const modClient = server(t, undefined, {
       platform: 'win32',
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-        MULTI_AGENT_BRIDGE_CLIENT: 'claude',
-        multi_agent_bridge_client: explicitApp,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_CLIENT: 'claude',
+        gotcontext_bridge_client: explicitApp,
         CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
       },
     });
@@ -1062,7 +1062,7 @@ test('R11 C1 P2-1: readEnvLast honors win32 last-key case-insensitive overrides 
     }));
     const modReply = await modClient.response('mod');
     assert.equal(modReply.result.isError, true);
-    assert.equal(modReply.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'access_denied');
+    assert.equal(modReply.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'access_denied');
     modClient.input.end();
     await modClient.done;
   }
@@ -1094,9 +1094,9 @@ test('R12 C9 P2-1: runMcpServer forwards platform consistently to defaultStateDi
       }, {
         platform: targetPlatform,
         env: {
-          MULTI_AGENT_BRIDGE_STATE_DIR: dirA,
-          multi_agent_bridge_state_dir: dirB,
-          MULTI_AGENT_BRIDGE_LOG: 'info',
+          GOTCONTEXT_BRIDGE_STATE_DIR: dirA,
+          gotcontext_bridge_state_dir: dirB,
+          GOTCONTEXT_BRIDGE_LOG: 'info',
           CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
         },
       });
@@ -1132,8 +1132,8 @@ test('R12 C9 P2-1: runMcpServer forwards platform consistently to defaultStateDi
       const client = server(t, undefined, {
         platform: targetPlatform,
         env: {
-          MULTI_AGENT_BRIDGE_STATE_DIR: dirA,
-          multi_agent_bridge_state_dir: dirB,
+          GOTCONTEXT_BRIDGE_STATE_DIR: dirA,
+          gotcontext_bridge_state_dir: dirB,
           CODEX_APP_TOOLS_PIPE_PATH: pipePath,
           CODEX_THREAD_ID: `r12-codex-${targetPlatform}`,
           CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
@@ -1159,9 +1159,9 @@ test('R12 C9 P2-1: runMcpServer forwards platform consistently to defaultStateDi
       const client = server(t, undefined, {
         platform: targetPlatform,
         env: {
-          MULTI_AGENT_BRIDGE_STATE_DIR: dirA,
-          multi_agent_bridge_state_dir: dirB,
-          MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
+          GOTCONTEXT_BRIDGE_STATE_DIR: dirA,
+          gotcontext_bridge_state_dir: dirB,
+          GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
           ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:42221',
           ANTIGRAVITY_CSRF_TOKEN: `r12-ag-${targetPlatform}`,
           CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),

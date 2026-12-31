@@ -2,7 +2,7 @@
 // the packaged native ZIP's installer. A fresh server started as each client starts it, from the folder that
 // client loads, must report the packaged version and serve the packaged panel: registration and cache names
 // alone do not show which server and panel a host runs.
-// Usage: node test/packaged-upgrade.mjs <multi-agent-bridge-X.Y.Z.zip> <v1.0.6 git archive export>
+// Usage: node test/packaged-upgrade.mjs <gotcontext-bridge-X.Y.Z.zip> <v1.0.6 git archive export>
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseToml } from '../scripts/install.mjs';
 
-const PLUGIN = 'multi-agent-bridge', LEGACY_PLUGIN = 'bridge-claude-codex', PLACEHOLDER = '__BRIDGE_CALL_WAIT_MS__';
+const PLUGIN = 'gotcontext-bridge', LEGACY_PLUGIN = 'bridge-claude-codex', PLACEHOLDER = '__BRIDGE_CALL_WAIT_MS__';
 const [zipArgument, exportArgument] = process.argv.slice(2);
 if (process.platform !== 'win32' || !zipArgument || !exportArgument) throw new Error('Run on Windows with the packaged native ZIP and the path to a disposable v1.0.6 git archive export.');
 const released = fs.realpathSync(exportArgument), archive = fs.readFileSync(zipArgument);
@@ -64,7 +64,7 @@ function startServer(server, root, env) {
 
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-packaged-upgrade-'));
 try {
-  const env = { MULTI_AGENT_BRIDGE_DAEMON: 'off', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
+  const env = { GOTCONTEXT_BRIDGE_DAEMON: 'off', DISABLE_AUTOUPDATER: '1', CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' };
   for (const key of ['SystemRoot', 'WINDIR', 'COMSPEC', 'PATH', 'PATHEXT', 'COMPUTERNAME', 'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS', 'OS']) if (process.env[key]) env[key] = process.env[key];
   for (const key of ['HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_DATA_HOME']) {
     env[key] = ['HOME', 'USERPROFILE'].includes(key) ? home : path.join(home, key.toLowerCase()); fs.mkdirSync(env[key], { recursive: true });
@@ -80,7 +80,7 @@ try {
   const version = readJson(path.join(packaged, 'package.json')).version;
   const legacyStage = path.join(home, 'plugins', LEGACY_PLUGIN), stage = path.join(home, 'plugins', PLUGIN);
   const legacyEnv = { ...env, CLAUDE_CODEX_BRIDGE_DAEMON: 'off' };
-  delete legacyEnv.MULTI_AGENT_BRIDGE_DAEMON;
+  delete legacyEnv.GOTCONTEXT_BRIDGE_DAEMON;
   run(process.execPath, [path.join(released, 'scripts', 'install.mjs')], 'The 1.0.6 installer', legacyEnv);
   const before = readJson(path.join(legacyStage, 'package.json')).version;
   assert.match(before, /^1\.0\.6\+codex\./);
@@ -90,7 +90,7 @@ try {
 
   // What each client starts: Claude loads a local-path marketplace plugin in place (readFromFolder, folderVersion),
   // otherwise its cached copy, and lists the server it resolved; Codex loads its single cached copy. Both must be on.
-  const own = JSON.parse(run('claude.exe', ['plugin', 'list', '--json'], 'claude plugin list')).filter(entry => (entry.id ?? entry.name) === `${PLUGIN}@multi-agent-local`);
+  const own = JSON.parse(run('claude.exe', ['plugin', 'list', '--json'], 'claude plugin list')).filter(entry => (entry.id ?? entry.name) === `${PLUGIN}@gotcontext-bridge-local`);
   assert.equal(own.length, 1, 'Claude lists one installer registration');
   assert.equal(own[0].enabled, true, 'Claude has the bridge turned on');
   const inPlace = typeof own[0].readFromFolder === 'string', claudeRoot = inPlace ? own[0].readFromFolder : own[0].installPath;

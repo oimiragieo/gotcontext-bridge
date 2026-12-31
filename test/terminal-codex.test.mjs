@@ -29,7 +29,7 @@ const terminalMeta = threadId => ({ 'x-codex-turn-metadata': JSON.stringify({ th
 async function terminalSetup(t, extra = {}) {
   const threadId = randomUUID();
   const setup = await fakeDaemon(t, { threads: [{ id: threadId, originator: 'codex-tui', name: 'My terminal' }], ...extra });
-  const context = { env: { MULTI_AGENT_BRIDGE_STATE_DIR: setup.stateDir }, stateDir: setup.stateDir,
+  const context = { env: { GOTCONTEXT_BRIDGE_STATE_DIR: setup.stateDir }, stateDir: setup.stateDir,
     daemon: setup.daemon, metadata: terminalMeta(threadId) };
   return { ...setup, threadId, context };
 }
@@ -57,7 +57,7 @@ test('a Desktop-created conversation resumed in terminal and a new unknown conve
 test('a terminal caller remains identified when the daemon is down and ignores the startup thread ID', async t => {
   const down = await fakeDaemon(t, { unreachable: true });
   const threadId = randomUUID();
-  const status = await executeBridgeTool('list_deliveries', {}, { env: { MULTI_AGENT_BRIDGE_STATE_DIR: down.stateDir, CODEX_THREAD_ID: 'stale-startup-id' },
+  const status = await executeBridgeTool('list_deliveries', {}, { env: { GOTCONTEXT_BRIDGE_STATE_DIR: down.stateDir, CODEX_THREAD_ID: 'stale-startup-id' },
     stateDir: down.stateDir, daemon: down.daemon, metadata: terminalMeta(threadId) });
   assert.equal(status.sender_id, threadId);
   assert.deepEqual(down.requests(), []);
@@ -120,7 +120,7 @@ async function claudeCallerSetup(t, scenario, { entrypoint = 'cli', socketPath }
     JSON.stringify({ peerToken: '1'.repeat(32), [keyStartField]: processStart, pidDomain: record.pidDomain }));
   const processProbe = async pid => pid === process.pid ? { start: processStart } : { missing: true };
   // The Codex route under test is local. Claude identity and sockets still use the actual OS.
-  const context = { platform: 'win32', processProbe, env: { MULTI_AGENT_BRIDGE_STATE_DIR: daemon.stateDir, MULTI_AGENT_BRIDGE_REGISTRY_DIR: registryDir },
+  const context = { platform: 'win32', processProbe, env: { GOTCONTEXT_BRIDGE_STATE_DIR: daemon.stateDir, GOTCONTEXT_BRIDGE_REGISTRY_DIR: registryDir },
     stateDir: daemon.stateDir, registryDir, parentPid: process.pid, daemon: daemon.daemon };
   return { ...daemon, registryDir, record, context };
 }
@@ -528,7 +528,7 @@ claudeTest('bridge_doctor reports a codex.cmd shim as a warning instead of throw
   const shim = path.join(setup.root, 'codex.cmd');
   fs.writeFileSync(shim, '');
   const report = await executeBridgeTool('bridge_doctor', {}, { ...setup.context, daemon: undefined,
-    env: { ...setup.context.env, MULTI_AGENT_BRIDGE_CODEX_BIN: shim, MULTI_AGENT_BRIDGE_DAEMON: '' } });
+    env: { ...setup.context.env, GOTCONTEXT_BRIDGE_CODEX_BIN: shim, GOTCONTEXT_BRIDGE_DAEMON: '' } });
   const check = report.checks.find(item => item.name === 'codex_daemon');
   assert.equal(check.status, 'warning');
   assert.match(check.detail, /native Codex [.]exe/);
@@ -811,10 +811,10 @@ test('shouldReportTerminalUnavailable hides only a missing executable or a stopp
   assert.equal(shouldReportTerminalUnavailable(new DaemonUnavailableError(NOT_RUNNING_MESSAGE), true), false);
   assert.equal(shouldReportTerminalUnavailable(new DaemonUnavailableError(NOT_RUNNING_MESSAGE), false), true);
   assert.equal(shouldReportTerminalUnavailable(new DaemonUnavailableError('The Codex daemon is not reachable (other). The bridge never starts the daemon.'), true), true);
-  const missing = new DaemonUnavailableError('The Codex executable was not found. Install the Codex CLI, or set MULTI_AGENT_BRIDGE_CODEX_BIN to the path of codex.exe.');
+  const missing = new DaemonUnavailableError('The Codex executable was not found. Install the Codex CLI, or set GOTCONTEXT_BRIDGE_CODEX_BIN to the path of codex.exe.');
   assert.equal(shouldReportTerminalUnavailable(missing, true), false);
   assert.equal(shouldReportTerminalUnavailable(missing, false), true);
-  assert.equal(shouldReportTerminalUnavailable(new DaemonUnavailableError('Codex terminal support is disabled by MULTI_AGENT_BRIDGE_DAEMON=off.'), true), true);
+  assert.equal(shouldReportTerminalUnavailable(new DaemonUnavailableError('Codex terminal support is disabled by GOTCONTEXT_BRIDGE_DAEMON=off.'), true), true);
   assert.equal(shouldReportTerminalUnavailable(new Error('The Codex executable was not found.'), true), true);
 });
 
@@ -831,7 +831,7 @@ claudeTest('a systemError terminal session is refused and never queued', async t
 
 claudeTest('listing with no Desktop and no Codex executable reports both reasons', async t => {
   const setup = await claudeCallerSetup(t, { threads: [] });
-  const env = { ...setup.context.env, MULTI_AGENT_BRIDGE_DAEMON: '', MULTI_AGENT_BRIDGE_CODEX_BIN: '', PATH: '', LOCALAPPDATA: '' };
+  const env = { ...setup.context.env, GOTCONTEXT_BRIDGE_DAEMON: '', GOTCONTEXT_BRIDGE_CODEX_BIN: '', PATH: '', LOCALAPPDATA: '' };
   const { daemon, ...rest } = setup.context;
   await assert.rejects(() => executeBridgeTool('list_conversations', { app: 'codex' }, { ...rest, env }),
     /Codex Desktop unavailable.*Codex terminal sessions unavailable: The Codex executable was not found/s);
@@ -1108,7 +1108,7 @@ test('R8 C3-P1-1 & C3-P2-3: daemon request rejects pre-write after EOF/ended std
   await eofSeen;
   let eofTrace;
   await assert.rejects(
-    runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+    runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
       eofTrace = currentTraceId();
       return conn.request('turn/start', { threadId: 't-eof' }, { mutating: true, timeoutMs: 5_000 });
     }),
@@ -1208,7 +1208,7 @@ test('R8 C3-P2-6: queueToTerminalThread sync execFile catch classifies ENOENT an
   syncThrow = Object.assign(new Error('spawn ENOENT'), { code: 'ENOENT' });
   let enoentTrace;
   await assert.rejects(
-    runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+    runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
       enoentTrace = currentTraceId();
       return queueToTerminalThread({ threadId: targetId, text: 'hello', command: 'mock-sync-throw-codex' });
     }),
@@ -1224,7 +1224,7 @@ test('R8 C3-P2-6: queueToTerminalThread sync execFile catch classifies ENOENT an
   syncThrow = Object.assign(new Error('spawn EACCES'), { code: 'EACCES' });
   let eaccesTrace;
   await assert.rejects(
-    runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+    runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
       eaccesTrace = currentTraceId();
       return queueToTerminalThread({ threadId: targetId, text: 'hello', command: 'mock-sync-throw-codex' });
     }),
@@ -1237,13 +1237,13 @@ test('R8 C3-P2-6: queueToTerminalThread sync execFile catch classifies ENOENT an
   assert.equal(eaccesSpan.err_code, 'EACCES');
 });
 
-test('R8 C4-P2-3: missing configured MULTI_AGENT_BRIDGE_CODEX_BIN (any case on Windows) is never hidden as an optional skip', async t => {
+test('R8 C4-P2-3: missing configured GOTCONTEXT_BRIDGE_CODEX_BIN (any case on Windows) is never hidden as an optional skip', async t => {
   const configuredMissing = new DaemonUnavailableError(
-    'The configured Codex executable was not found. Correct or unset MULTI_AGENT_BRIDGE_CODEX_BIN.',
+    'The configured Codex executable was not found. Correct or unset GOTCONTEXT_BRIDGE_CODEX_BIN.',
     { terminalUnavailable: true },
   );
   const unconfiguredMissing = new DaemonUnavailableError(
-    'The Codex executable was not found. Install the Codex CLI, or set MULTI_AGENT_BRIDGE_CODEX_BIN to the path of codex.exe.',
+    'The Codex executable was not found. Install the Codex CLI, or set GOTCONTEXT_BRIDGE_CODEX_BIN to the path of codex.exe.',
     { terminalUnavailable: true },
   );
   assert.equal(shouldReportTerminalUnavailable(configuredMissing, true), true, 'misconfigured override must be reported even when Desktop succeeds');
@@ -1268,14 +1268,14 @@ test('R8 C4-P2-3: missing configured MULTI_AGENT_BRIDGE_CODEX_BIN (any case on W
   });
   publishCodexHost({ stateDir: fixture.stateDir, pipePath: pipe.pipePath, threadId: 'ctx-r8' });
 
-  const DIAG_LIST_COUNTS = Symbol.for('multi-agent-bridge.diagListCounts');
-  const binKey = process.platform === 'win32' ? 'multi_agent_bridge_codex_bin' : 'MULTI_AGENT_BRIDGE_CODEX_BIN';
+  const DIAG_LIST_COUNTS = Symbol.for('gotcontext-bridge.diagListCounts');
+  const binKey = process.platform === 'win32' ? 'gotcontext_bridge_codex_bin' : 'GOTCONTEXT_BRIDGE_CODEX_BIN';
   const missingBin = path.join(fixture.root, 'missing-codex.exe');
   const brokenRes = await codexProvider.list({}, {}, {
     stateDir: fixture.stateDir,
     env: {
-      MULTI_AGENT_BRIDGE_DAEMON: '',
-      MULTI_AGENT_BRIDGE_CODEX_BIN: '',
+      GOTCONTEXT_BRIDGE_DAEMON: '',
+      GOTCONTEXT_BRIDGE_CODEX_BIN: '',
       [binKey]: missingBin,
       PATH: '',
       LOCALAPPDATA: '',
@@ -1291,8 +1291,8 @@ test('R8 C4-P2-3: missing configured MULTI_AGENT_BRIDGE_CODEX_BIN (any case on W
   const cleanRes = await codexProvider.list({}, {}, {
     stateDir: fixture.stateDir,
     env: {
-      MULTI_AGENT_BRIDGE_DAEMON: '',
-      MULTI_AGENT_BRIDGE_CODEX_BIN: '',
+      GOTCONTEXT_BRIDGE_DAEMON: '',
+      GOTCONTEXT_BRIDGE_CODEX_BIN: '',
       PATH: '',
       LOCALAPPDATA: '',
       APPDATA: '',
@@ -1392,7 +1392,7 @@ test('R9 C3-P2-4: resolveTerminalTarget clears stale held.connection across retr
     message: 'hello',
     config: {
       stateDir: fixture.stateDir,
-      env: { MULTI_AGENT_BRIDGE_DAEMON: '' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: '' },
       daemon: { command: 'mock-r9-held', args: [], timeoutMs: 1_000 },
       queue: queue.queue,
     },
@@ -1474,7 +1474,7 @@ test('R9 C3-P2-4: resolveTerminalTarget clears stale held.connection across retr
       signal: ac.signal,
       config: {
         stateDir: fixture.stateDir,
-        env: { MULTI_AGENT_BRIDGE_DAEMON: '' },
+        env: { GOTCONTEXT_BRIDGE_DAEMON: '' },
         daemon: { command: 'mock-r9-held', args: [] },
       },
     }),
@@ -1495,7 +1495,7 @@ test('R10 C3-P2-4 & C3-P2-6: terminalPlan closes pending activeKept before start
   }
   assert.throws(
     () => codexProvider.validateSend({ target_id: 'thread-1', transport: 'ssh' }, {}, { platform: 'win32', env: {} }),
-    err => err.reason === 'invalid_argument' && /MULTI_AGENT_BRIDGE_SSH_HOST/.test(err.message),
+    err => err.reason === 'invalid_argument' && /GOTCONTEXT_BRIDGE_SSH_HOST/.test(err.message),
   );
   for (const valid of [undefined, 'auto', 'desktop', 'terminal']) {
     const validated = codexProvider.validateSend({ target_id: 'thread-1', transport: valid }, {}, { platform: 'win32', env: {} });
@@ -1587,7 +1587,7 @@ test('R10 C3-P2-4 & C3-P2-6: terminalPlan closes pending activeKept before start
     message: 'hello',
     config: {
       stateDir: fixture.stateDir,
-      env: { MULTI_AGENT_BRIDGE_DAEMON: '' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: '' },
       daemon: { command: 'mock-r10-active-kept', args: [], timeoutMs: 80 },
     },
   });
@@ -1685,7 +1685,7 @@ test('R11 C3-P2-1 & C3-P2-2: classifyError prioritizes timeouts over DaemonUnava
 
   const listed = await codexProvider.list({}, {}, {
     stateDir: fixture.stateDir,
-    env: { MULTI_AGENT_BRIDGE_DAEMON: '' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: '' },
     daemon: { command: 'mock-r11-daemon', args: [], timeoutMs: 200 },
   });
   assert.equal(spawnCount, 1, 'definite non-timeout DaemonUnavailableError must not be retried by inquire()');
@@ -1703,7 +1703,7 @@ test('R11 C3-P2-1 & C3-P2-2: classifyError prioritizes timeouts over DaemonUnava
     message: 'hello',
     config: {
       stateDir: fixture.stateDir,
-      env: { MULTI_AGENT_BRIDGE_DAEMON: '' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: '' },
       daemon: { command: 'mock-r11-daemon', args: [], timeoutMs: 200 },
       queue: queue.queue,
     },
@@ -1726,7 +1726,7 @@ test('R11 C3-P2-1 & C3-P2-2: classifyError prioritizes timeouts over DaemonUnava
       message: 'hello',
       config: {
         stateDir: fixture.stateDir,
-        env: { MULTI_AGENT_BRIDGE_DAEMON: '' },
+        env: { GOTCONTEXT_BRIDGE_DAEMON: '' },
         daemon: { command: 'mock-r11-daemon', args: [], timeoutMs: 35 },
         queue: queue.queue,
       },
@@ -1811,7 +1811,7 @@ test('R13 C3-P2-3: terminalPlan maps sub-millisecond inquire BRIDGE_DEADLINE gap
 
   const config = {
     stateDir: fixture.stateDir,
-    env: { MULTI_AGENT_BRIDGE_DAEMON: '' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: '' },
     daemon: { command: 'mock-r13-term-plan', args: [], timeoutMs: 5_000 },
   };
 

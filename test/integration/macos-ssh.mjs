@@ -129,6 +129,6 @@ stream_max_retries = 0
   assert.equal(replay.outcome.reason, 'already_submitted');
   assert.equal(replay.delivery.accepted_into_queue, true);
 
-  const wrongKey = { ...context, env: { ...context.env, MULTI_AGENT_BRIDGE_SSH_HOST: 'bridge-wrong-key' } };
+  const wrongKey = { ...context, env: { ...context.env, GOTCONTEXT_BRIDGE_SSH_HOST: 'bridge-wrong-key' } };
   await assert.rejects(executeBridgeTool('list_conversations', { app: 'codex' }, wrongKey), /SSH|host key/i);
 });

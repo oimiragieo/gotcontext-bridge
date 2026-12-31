@@ -505,10 +505,10 @@ async function setupCodexDesktopPipe(h, { threadId = `codex-${crypto.randomUUID(
 async function spawnSidecar(h, { lsAddress, csrfToken, fakeBin, cliLogFile }) {
   const hostFile = path.join(h.stateDir, 'antigravity-host.json');
   const env = cleanBaseEnv(h.root, {
-    MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
+    GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
     ANTIGRAVITY_LS_ADDRESS: lsAddress,
     ANTIGRAVITY_CSRF_TOKEN: csrfToken,
-    MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: fakeBin.binPath,
+    GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: fakeBin.binPath,
     FAKE_ANTIGRAVITY_LOG_FILE: cliLogFile,
     FAKE_ANTIGRAVITY_MODE: 'ok',
   });
@@ -697,13 +697,13 @@ function runSubprocess(scriptPath, args, { env, cwd = repoRoot, stdinText } = {}
 
 async function fireCallMcpToolHook(h, {
   conversationId,
-  serverName = 'multi-agent-bridge_multi-agent-bridge',
+  serverName = 'gotcontext-bridge_gotcontext-bridge',
   toolName,
   argumentsObj,
   toolCallId = `call_${crypto.randomUUID().slice(0, 12)}`,
 }) {
   const res = await runSubprocess(hookScript, ['--event=PreToolUse'], {
-    env: cleanBaseEnv(h.root, { MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir }),
+    env: cleanBaseEnv(h.root, { GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir }),
     stdinText: JSON.stringify({
       hookEventName: 'PreToolUse',
       conversationId,
@@ -730,14 +730,14 @@ test('Scenario 1: Real --opencode staged install, standalone staged boot from op
   fs.mkdirSync(ocConfigDir, { recursive: true });
 
   // Pre-seed opencode.json with custom keys, an unrelated v1 flat mcp entry, an existing v2 server,
-  // and a legacy flat multi-agent-bridge entry to verify preservation + migration.
+  // and a legacy flat gotcontext-bridge entry to verify preservation + migration.
   const configPath = path.join(ocConfigDir, 'opencode.json');
   fs.writeFileSync(configPath, `${JSON.stringify({
     $schema: 'https://custom.example/opencode.schema.json',
     model: 'anthropic/claude-sonnet-4-5',
     mcp: {
       'legacy-v1-server': { type: 'local', command: ['npx', 'some-v1-server'] },
-      'multi-agent-bridge': { type: 'local', command: ['node', '/old/v1/mcp.mjs'] },
+      'gotcontext-bridge': { type: 'local', command: ['node', '/old/v1/mcp.mjs'] },
       servers: {
         'existing-v2-server': { type: 'remote', url: 'https://mcp.example.com' },
       },
@@ -773,8 +773,8 @@ test('Scenario 1: Real --opencode staged install, standalone staged boot from op
     env: cleanBaseEnv(h.root, {
       OPENCODE_CONFIG_DIR: ocConfigDir,
       XDG_STATE_HOME: xdgStateHome,
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
       OPENCODE_SERVER_PASSWORD: unpinnedSecret,
     }),
   });
@@ -790,24 +790,24 @@ test('Scenario 1: Real --opencode staged install, standalone staged boot from op
   assert.equal(ocConfig.$schema, 'https://custom.example/opencode.schema.json');
   assert.equal(ocConfig.model, 'anthropic/claude-sonnet-4-5');
   assert.deepEqual(ocConfig.mcp['legacy-v1-server'], { type: 'local', command: ['npx', 'some-v1-server'] });
-  assert.equal(Object.hasOwn(ocConfig.mcp, 'multi-agent-bridge'), false, 'legacy flat multi-agent-bridge key must be removed');
+  assert.equal(Object.hasOwn(ocConfig.mcp, 'gotcontext-bridge'), false, 'legacy flat gotcontext-bridge key must be removed');
   assert.deepEqual(ocConfig.mcp.servers['existing-v2-server'], { type: 'remote', url: 'https://mcp.example.com' });
 
-  const serverEntry = ocConfig.mcp.servers['multi-agent-bridge'];
+  const serverEntry = ocConfig.mcp.servers['gotcontext-bridge'];
   assert.equal(serverEntry.type, 'local');
   assert.equal(serverEntry.codemode, false);
   assert.equal(serverEntry.protocol, 'legacy');
   assert.equal(serverEntry.command[0], 'node');
-  const stagedRuntimeDir = path.join(ocConfigDir, 'multi-agent-bridge');
+  const stagedRuntimeDir = path.join(ocConfigDir, 'gotcontext-bridge');
   const expectedStagedScript = path.join(stagedRuntimeDir, 'scripts', 'mcp.mjs');
   assert.equal(serverEntry.command[1], expectedStagedScript.replace(/\\/g, '/'));
   assert.equal(fs.existsSync(expectedStagedScript), true);
   assert.equal(fs.existsSync(path.join(ocConfigDir, 'skills', 'bridge', 'SKILL.md')), true);
-  assert.equal(serverEntry.environment.MULTI_AGENT_BRIDGE_CLIENT, 'opencode');
-  assert.equal(serverEntry.environment.MULTI_AGENT_BRIDGE_STATE_DIR, path.resolve(h.stateDir));
-  assert.equal(serverEntry.environment.MULTI_AGENT_BRIDGE_INSTALL_ROOT, stagedRuntimeDir);
+  assert.equal(serverEntry.environment.GOTCONTEXT_BRIDGE_CLIENT, 'opencode');
+  assert.equal(serverEntry.environment.GOTCONTEXT_BRIDGE_STATE_DIR, path.resolve(h.stateDir));
+  assert.equal(serverEntry.environment.GOTCONTEXT_BRIDGE_INSTALL_ROOT, stagedRuntimeDir);
 
-  // Boot the STAGED <opencodeConfigDir>/multi-agent-bridge/scripts/mcp.mjs directly from opencode.json's exact command & environment!
+  // Boot the STAGED <opencodeConfigDir>/gotcontext-bridge/scripts/mcp.mjs directly from opencode.json's exact command & environment!
   const stagedMcp = await spawnMcpClient(h, {
     scriptPath: serverEntry.command[1],
     cwd: h.cwd,
@@ -817,7 +817,7 @@ test('Scenario 1: Real --opencode staged install, standalone staged boot from op
     }),
     clientInfo: { name: 'opencode', version: '2.5.0' },
   });
-  assert.equal(stagedMcp.initReply.result.serverInfo.name, 'multi-agent-bridge');
+  assert.equal(stagedMcp.initReply.result.serverInfo.name, 'gotcontext-bridge');
   assert.equal(stagedMcp.initReply.result.serverInfo.version, expectedVersion);
 
   const toolsReply = await stagedMcp.request('tools/list', {});
@@ -903,25 +903,25 @@ test('Scenario 2: Real bidirectional 4-app cross-messaging (OpenCode <-> Antigra
   const [opencodeMcp, agMcp, claudeMcp, codexMcp] = await Promise.all([
     spawnMcpClient(h, {
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_CLIENT: 'opencode',
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+        GOTCONTEXT_BRIDGE_CLIENT: 'opencode',
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
         XDG_STATE_HOME: xdgStateHome,
       }),
       clientInfo: { name: 'opencode', version: '2.5.0' },
     }),
     spawnMcpClient(h, {
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
         XDG_STATE_HOME: xdgStateHome,
       }),
       clientInfo: { name: 'antigravity-client', version: 'v1.0.0' },
     }),
     spawnMcpClient(h, {
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
         CLAUDE_CODE_MESSAGING_SOCKET: claude.claudePipe.pipePath,
         XDG_STATE_HOME: xdgStateHome,
       }),
@@ -929,8 +929,8 @@ test('Scenario 2: Real bidirectional 4-app cross-messaging (OpenCode <-> Antigra
     }),
     spawnMcpClient(h, {
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: emptyRegistryDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: emptyRegistryDir,
         CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath,
         CODEX_THREAD_ID: codex.threadId,
         XDG_STATE_HOME: xdgStateHome,
@@ -1000,7 +1000,7 @@ test('Scenario 2: Real bidirectional 4-app cross-messaging (OpenCode <-> Antigra
     assert.match(codex.receivedPrompts[0].prompt, new RegExp(`^\\[From OpenCode session "${rootSesId}"; bridge message "s2-oc-to-cx"\\]`));
   } else {
     assert.equal(ocToCx.result.isError, true);
-    assert.equal(ocToCx.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'setup_incomplete');
+    assert.equal(ocToCx.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'setup_incomplete');
   }
 
   // D. list_deliveries from OpenCode MCP verifies isolated OpenCode sender ledger
@@ -1113,8 +1113,8 @@ test('Scenario 2: Real bidirectional 4-app cross-messaging (OpenCode <-> Antigra
   fs.mkdirSync(freshStateDir, { recursive: true, mode: 0o700 });
   const codexFreshMcp = await spawnMcpClient(h, {
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: freshStateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: emptyRegistryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: freshStateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: emptyRegistryDir,
       CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath,
       CODEX_THREAD_ID: codex.threadId,
       XDG_STATE_HOME: xdgStateHome,
@@ -1158,8 +1158,8 @@ test('Scenario 2: Real bidirectional 4-app cross-messaging (OpenCode <-> Antigra
     _meta: codexMeta,
   });
   assert.equal(conflict409.result.isError, true);
-  assert.equal(conflict409.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'id_conflict');
-  assert.equal(conflict409.result._meta['multi-agent-bridge/outcome'].outcome.delivered, false);
+  assert.equal(conflict409.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'id_conflict');
+  assert.equal(conflict409.result._meta['gotcontext-bridge/outcome'].outcome.delivered, false);
   assert.equal(ocServer.queuedBySession.get(rootSesId2) ?? undefined, undefined);
 
   const exitCodes = await Promise.all([
@@ -1199,17 +1199,17 @@ test('Scenario 3: Subagent and archived fail-closed enforcement for both OpenCod
   const [opencodeMcp, claudeMcp] = await Promise.all([
     spawnMcpClient(h, {
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_CLIENT: 'opencode',
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+        GOTCONTEXT_BRIDGE_CLIENT: 'opencode',
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
         XDG_STATE_HOME: xdgStateHome,
       }),
       clientInfo: { name: 'opencode', version: '2.5.0' },
     }),
     spawnMcpClient(h, {
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
         CLAUDE_CODE_MESSAGING_SOCKET: claude.claudePipe.pipePath,
         XDG_STATE_HOME: xdgStateHome,
       }),
@@ -1224,7 +1224,7 @@ test('Scenario 3: Subagent and archived fail-closed enforcement for both OpenCod
     _meta: { [OPENCODE_META_KEY]: childSesId },
   });
   assert.equal(subSend.result.isError, true);
-  assert.equal(subSend.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'access_denied');
+  assert.equal(subSend.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'access_denied');
   assert.equal(claude.userFrames().length, 0, 'subagent send must deliver zero frames to Claude');
 
   const subDeliveries = await opencodeMcp.request('tools/call', {
@@ -1233,7 +1233,7 @@ test('Scenario 3: Subagent and archived fail-closed enforcement for both OpenCod
     _meta: { [OPENCODE_META_KEY]: childSesId },
   });
   assert.equal(subDeliveries.result.isError, true);
-  assert.equal(subDeliveries.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'access_denied');
+  assert.equal(subDeliveries.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'access_denied');
 
   const subList = await opencodeMcp.request('tools/call', {
     name: 'list_conversations',
@@ -1241,7 +1241,7 @@ test('Scenario 3: Subagent and archived fail-closed enforcement for both OpenCod
     _meta: { [OPENCODE_META_KEY]: childSesId },
   });
   assert.equal(subList.result.isError, true);
-  assert.equal(subList.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'access_denied');
+  assert.equal(subList.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'access_denied');
 
   const subDoctor = await opencodeMcp.request('tools/call', {
     name: 'bridge_doctor',
@@ -1260,7 +1260,7 @@ test('Scenario 3: Subagent and archived fail-closed enforcement for both OpenCod
     _meta: { [OPENCODE_META_KEY]: archivedSesId },
   });
   assert.equal(archCallerSend.result.isError, true);
-  assert.equal(archCallerSend.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'caller_invalid');
+  assert.equal(archCallerSend.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'caller_invalid');
   assert.equal(claude.userFrames().length, 0);
 
   // 3. Peer MCP attempting send to subagent, archived, or nonexistent OpenCode target -> target_unavailable, ZERO POST /prompt!
@@ -1274,8 +1274,8 @@ test('Scenario 3: Subagent and archived fail-closed enforcement for both OpenCod
       arguments: { app: 'opencode', target_id: targetId, message: `Should fail (${label})`, message_id: `s3-target-${label}` },
     });
     assert.equal(res.result.isError, true, `expected ${label} target to fail`);
-    assert.equal(res.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'target_unavailable', label);
-    assert.equal(res.result._meta['multi-agent-bridge/outcome'].outcome.delivered, false, label);
+    assert.equal(res.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'target_unavailable', label);
+    assert.equal(res.result._meta['gotcontext-bridge/outcome'].outcome.delivered, false, label);
   }
   assert.equal(ocServer.postAttempts.length, 0, 'rejected subagent/archived/404 targets must never fire POST /prompt');
 
@@ -1286,7 +1286,7 @@ test('Scenario 3: Subagent and archived fail-closed enforcement for both OpenCod
     _meta: { [OPENCODE_META_KEY]: rootSesId },
   });
   assert.equal(selfSend.result.isError, true);
-  assert.equal(selfSend.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'wrong_tool');
+  assert.equal(selfSend.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'wrong_tool');
   assert.equal(ocServer.postAttempts.length, 0);
 
   assert.deepEqual(await Promise.all([claudeMcp.close(), opencodeMcp.close()]), [0, 0]);
@@ -1312,8 +1312,8 @@ test('Scenario 4: Protocol incompatibility (v1 404), HTTP_PROXY bypass, and stal
   const [v1PeerMcp, v1OcMcp] = await Promise.all([
     spawnMcpClient(h, {
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
         CLAUDE_CODE_MESSAGING_SOCKET: claude.claudePipe.pipePath,
         XDG_STATE_HOME: xdgV1,
       }),
@@ -1321,9 +1321,9 @@ test('Scenario 4: Protocol incompatibility (v1 404), HTTP_PROXY bypass, and stal
     }),
     spawnMcpClient(h, {
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_CLIENT: 'opencode',
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: emptyRegV1,
+        GOTCONTEXT_BRIDGE_CLIENT: 'opencode',
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: emptyRegV1,
         XDG_STATE_HOME: xdgV1,
       }),
       clientInfo: { name: 'opencode', version: '1.9.0' },
@@ -1341,7 +1341,7 @@ test('Scenario 4: Protocol incompatibility (v1 404), HTTP_PROXY bypass, and stal
     }),
   ]);
   assert.equal(v1List.result.isError, true);
-  assert.equal(v1List.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'protocol_incompatible');
+  assert.equal(v1List.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'protocol_incompatible');
   assert.equal(JSON.stringify(v1List).includes(v1Password), false, 'v1 list error must never leak password');
   assert.doesNotMatch(JSON.stringify(v1List), /Basic /);
 
@@ -1393,8 +1393,8 @@ test('Scenario 4: Protocol incompatibility (v1 404), HTTP_PROXY bypass, and stal
 
   const proxiedMcp = await spawnMcpClient(h, {
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
       CLAUDE_CODE_MESSAGING_SOCKET: claude.claudePipe.pipePath,
       XDG_STATE_HOME: xdgLive,
       NODE_USE_ENV_PROXY: '1',
@@ -1449,8 +1449,8 @@ test('Scenario 4: Protocol incompatibility (v1 404), HTTP_PROXY bypass, and stal
 
   const stallMcp = await spawnMcpClient(h, {
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
       CLAUDE_CODE_MESSAGING_SOCKET: claude.claudePipe.pipePath,
       XDG_STATE_HOME: xdgStall,
     }),
@@ -1538,8 +1538,8 @@ test('Scenario 5: Unified Codex Desktop bridge_panel end-to-end over real script
   const codexMcp = await spawnMcpClient(h, {
     parentProxy: true,
     env: cleanBaseEnv(h.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
       CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath,
       CODEX_THREAD_ID: codex.threadId,
       XDG_STATE_HOME: xdgStateHome,
@@ -1565,9 +1565,9 @@ test('Scenario 5: Unified Codex Desktop bridge_panel end-to-end over real script
   if (process.platform === 'win32') {
     const ocMcp = await spawnMcpClient(h, {
       env: cleanBaseEnv(h.root, {
-        MULTI_AGENT_BRIDGE_CLIENT: 'opencode',
-        MULTI_AGENT_BRIDGE_STATE_DIR: h.stateDir,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+        GOTCONTEXT_BRIDGE_CLIENT: 'opencode',
+        GOTCONTEXT_BRIDGE_STATE_DIR: h.stateDir,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
         XDG_STATE_HOME: xdgStateHome,
       }),
       clientInfo: { name: 'opencode', version: '2.5.0' },
@@ -1594,8 +1594,8 @@ test('Scenario 5: Unified Codex Desktop bridge_panel end-to-end over real script
   });
   assert.equal(panelP1.result.isError, undefined, JSON.stringify(panelP1.result));
   const p1Visible = panelP1.result.structuredContent;
-  const p1Catalog = panelP1.result._meta?.['multi-agent-bridge/catalog'];
-  assert.ok(p1Catalog, 'bridge_panel must return _meta["multi-agent-bridge/catalog"]');
+  const p1Catalog = panelP1.result._meta?.['gotcontext-bridge/catalog'];
+  assert.ok(p1Catalog, 'bridge_panel must return _meta["gotcontext-bridge/catalog"]');
   assert.equal(p1Visible.application, 'codex');
   assert.equal(p1Visible.owner_thread_id, codex.threadId);
   assert.deepEqual(p1Visible.warnings, []);
@@ -1628,7 +1628,7 @@ test('Scenario 5: Unified Codex Desktop bridge_panel end-to-end over real script
   });
   assert.equal(panelP2.result.isError, undefined, JSON.stringify(panelP2.result));
   const p2Visible = panelP2.result.structuredContent;
-  const p2Catalog = panelP2.result._meta?.['multi-agent-bridge/catalog'];
+  const p2Catalog = panelP2.result._meta?.['gotcontext-bridge/catalog'];
   assert.deepEqual(p2Visible.warnings, []);
   assert.equal(p2Catalog.next_cursor, null);
   const p2OcRow = p2Catalog.sessions.find(s => s.app === 'opencode' && s.session_id === sesP2C);

@@ -15,7 +15,7 @@ const oldPlugin = 'codex-claude-desktop-bridge';
 const oldLocal = 'codex-claude-desktop-local';
 const oldCatalog = 'keeveeg-desktop-bridge';
 const oldPrefix = `mcp__plugin_${oldPlugin}_${oldPlugin}`;
-const newPrefix = 'mcp__plugin_multi-agent-bridge_multi-agent-bridge';
+const newPrefix = 'mcp__plugin_gotcontext-bridge_gotcontext-bridge';
 const root = path.resolve(import.meta.dirname, '..');
 function fixture(t) {
   const work = path.join(root, 'work'); fs.mkdirSync(work, { recursive: true });
@@ -75,11 +75,11 @@ test('installer migrates every released artifact through fake CLIs, preserving c
   const prepared = await main([], f.options);
   assert.ok(fs.existsSync(f.staging)); assert.ok(fs.existsSync(f.backup), 'The old name and prefix are not proof of ownership.');
   assert.equal(fs.existsSync(f.oldState), false); assert.equal(prepared.stateDir, defaultStatePath(f.homeDir));
-  assert.equal(prepared.destination, path.join(f.homeDir, 'plugins', 'multi-agent-bridge'));
-  assert.equal(JSON.parse(fs.readFileSync(path.join(prepared.destination, '.claude-plugin/marketplace.json'))).name, 'multi-agent-local');
+  assert.equal(prepared.destination, path.join(f.homeDir, 'plugins', 'gotcontext-bridge'));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(prepared.destination, '.claude-plugin/marketplace.json'))).name, 'gotcontext-bridge-local');
   assert.equal(getMessages(getSession({ stateDir: prepared.stateDir, threadId: 'record-owner' }))[0].message, f.record.message);
   assert.equal(fs.readFileSync(prepared.marketplaceBackup, 'utf8'), beforeCatalog);
-  assert.deepEqual(JSON.parse(fs.readFileSync(f.marketplacePath)).plugins.map(entry => entry.name), ['unrelated', 'multi-agent-bridge']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(f.marketplacePath)).plugins.map(entry => entry.name), ['unrelated', 'gotcontext-bridge']);
   const settings = JSON.parse(fs.readFileSync(f.settingsPath));
   assert.deepEqual(settings.enabledPlugins, { 'unrelated@personal': false });
   assert.deepEqual(settings.permissions, { allow: ['Read', `${oldPrefix}__send_to_codex`, CLAUDE_SEND_PERMISSION], ask: [`${oldPrefix}__list_deliveries(suffix)`, `${newPrefix}__list_deliveries(suffix)`, 'Write'], deny: [`${oldPrefix}__send_to_claude`, 'Bash(rm *)'] });
@@ -90,7 +90,7 @@ test('installer migrates every released artifact through fake CLIs, preserving c
   assert.equal(prepared.cleanupPending, true);
   assert.ok(cli.claude.marketplaces.some(entry => entry.name === 'keep'));
   assert.deepEqual(fs.readFileSync(f.codexConfig, 'utf8').match(/^\[.+\]$/gm),
-    ['[marketplaces.keep]', '[plugins."unrelated@keep"]', '[plugins."multi-agent-bridge@personal"]']);
+    ['[marketplaces.keep]', '[plugins."unrelated@keep"]', '[plugins."gotcontext-bridge@personal"]']);
   assert.match(fs.readFileSync(f.codexConfig, 'utf8'), /^model = "kept"/);
   assert.ok(f.logs.some(line => line.includes('Removed old bridge entry')));
   const before = snapshot(f.homeDir); const callCount = cli.calls.length; f.logs.length = 0;
@@ -114,7 +114,7 @@ test('an old Codex plugin held open by running Codex is turned off, and a later 
   const config = fs.readFileSync(f.codexConfig, 'utf8');
   assert.match(config, new RegExp(`\\[plugins\\."${oldPlugin}@personal"\\]\\nenabled = false\\n`));
   assert.match(config, new RegExp(`\\[plugins\\.'${oldPlugin}@${oldCatalog}'\\]\\nenabled = false\\n`));
-  assert.match(config, /\[plugins\."multi-agent-bridge@personal"\]\nenabled = true/);
+  assert.match(config, /\[plugins\."gotcontext-bridge@personal"\]\nenabled = true/);
   assert.ok(f.logs.some(line => line.startsWith(`Turned off codex plugin ${oldPlugin}@personal`) && line.includes('Restart Codex')));
   assert.ok(f.logs.every(line => !line.includes('os error 32') && !line.includes(f.homeDir)));
   fs.rmSync(inUse);
@@ -132,19 +132,19 @@ for (const field of ['ask', 'deny']) test(`legacy ${field} blocks the renamed se
 for (const pin of [false, true]) test(`legacy default blocks until offline cutover${pin ? ' with an installer pin' : ''}`, t => {
   const f = fixture(t);
   const destination = defaultStatePath(f.homeDir);
-  const env = pin ? { MULTI_AGENT_BRIDGE_STATE_DIR: destination } : {};
+  const env = pin ? { GOTCONTEXT_BRIDGE_STATE_DIR: destination } : {};
   assert.throws(() => defaultStateDir({ homeDir: f.homeDir, env }), {
     reason: 'state_unavailable', message: /stop bridge servers and installers/,
   });
   assert.equal(fs.existsSync(destination), false);
-  const directory = defaultStateDir({ homeDir: f.homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: f.oldState } });
+  const directory = defaultStateDir({ homeDir: f.homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: f.oldState } });
   assert.equal(directory, f.oldState);
   assert.match(stateDirectoryWarning(directory, { homeDir: f.homeDir }), /unpinned 1\.0\.x/);
   assert.equal(getMessages(getSession({ stateDir: directory, threadId: 'record-owner' }))[0].id, 'preserved');
   const selectedBeforeMove = getSession({ stateDir: directory, threadId: 'record-owner' });
   fs.renameSync(f.oldState, destination); // Operator cutover or a released 1.0.x online move.
   assert.throws(() => recordMessage(selectedBeforeMove, { id: 'late', direction: 'to_claude', message: 'Not reserved.' }, { peek: false }), { reason: 'state_unavailable' });
-  const legacyPin = { MULTI_AGENT_BRIDGE_STATE_DIR: f.oldState };
+  const legacyPin = { GOTCONTEXT_BRIDGE_STATE_DIR: f.oldState };
   assert.throws(() => defaultStateDir({ homeDir: f.homeDir, env: legacyPin }), { reason: 'state_unavailable', message: /Do not recreate/ });
   assert.equal(fs.existsSync(f.oldState), false);
   assert.equal(defaultStateDir({ homeDir: f.homeDir, env }), destination);
@@ -153,7 +153,7 @@ for (const pin of [false, true]) test(`legacy default blocks until offline cutov
 
 test('an explicit nondefault state path never triggers migration', t => {
   const f = fixture(t); const chosen = path.join(f.homeDir, 'chosen');
-  assert.equal(defaultStateDir({ homeDir: f.homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: chosen } }), chosen);
+  assert.equal(defaultStateDir({ homeDir: f.homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: chosen } }), chosen);
   assert.ok(fs.existsSync(f.oldState)); assert.equal(fs.existsSync(defaultStatePath(f.homeDir)), false);
 });
 
@@ -163,12 +163,12 @@ test('a case-only explicit override on case-sensitive NTFS does not select the l
   const share = path.dirname(destination);
   const result = spawnSync('fsutil.exe', ['file', 'SetCaseSensitiveInfo', share, 'enable'], { windowsHide: true });
   if (result.status !== 0) return t.skip('Cannot enable per-directory case sensitivity on this test volume');
-  const configured = path.join(share, 'Multi-Agent-Bridge');
+  const configured = path.join(share, 'GotContext-Bridge');
   fs.mkdirSync(configured);
   // Some Windows/volume combinations treat Win32 opens as case insensitive even
   // with the directory flag set. That is an alias, not two distinct paths.
   if (fs.existsSync(destination)) return t.skip('Win32 still resolves the case-only path on this test volume');
-  const env = { MULTI_AGENT_BRIDGE_STATE_DIR: configured };
+  const env = { GOTCONTEXT_BRIDGE_STATE_DIR: configured };
   for (let call = 0; call < 2; call++) assert.equal(defaultStateDir({ homeDir: f.homeDir, env }), configured);
   assert.ok(fs.existsSync(f.oldState));
   assert.equal(fs.existsSync(destination), false);
@@ -177,10 +177,10 @@ test('a case-only explicit override on case-sensitive NTFS does not select the l
 test('an existing Windows case alias selects the exact same real default', { skip: process.platform !== 'win32' }, t => {
   const f = fixture(t);
   const destination = defaultStatePath(f.homeDir);
-  const configured = path.join(path.dirname(destination), 'Multi-Agent-Bridge');
+  const configured = path.join(path.dirname(destination), 'GotContext-Bridge');
   fs.renameSync(f.oldState, destination);
   if (!fs.existsSync(configured)) return t.skip('The test volume does not resolve a case alias');
-  const env = { MULTI_AGENT_BRIDGE_STATE_DIR: configured };
+  const env = { GOTCONTEXT_BRIDGE_STATE_DIR: configured };
   assert.equal(defaultStateDir({ homeDir: f.homeDir, env }), destination);
   fs.mkdirSync(f.oldState, { mode: 0o700 });
   assert.throws(() => defaultStateDir({ homeDir: f.homeDir, env }), /separate/);
@@ -196,7 +196,7 @@ test('Unicode case folding does not redirect a different explicit state director
   const destination = defaultStatePath(homeDir);
   assert.equal(configured.toLowerCase(), destination.toLowerCase());
   assert.equal(fs.existsSync(destination), false);
-  const env = { MULTI_AGENT_BRIDGE_STATE_DIR: configured };
+  const env = { GOTCONTEXT_BRIDGE_STATE_DIR: configured };
   assert.equal(defaultStateDir({ homeDir, env }), configured);
   fs.mkdirSync(destination);
   assert.equal(defaultStateDir({ homeDir, env }), configured);
@@ -206,7 +206,7 @@ test('an explicit state junction resolves to one target for the writer and histo
   const f = fixture(t);
   const alias = path.join(f.homeDir, 'state-alias');
   fs.symlinkSync(f.oldState, alias, process.platform === 'win32' ? 'junction' : 'dir');
-  const stateDir = defaultStateDir({ homeDir: f.homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: alias } });
+  const stateDir = defaultStateDir({ homeDir: f.homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: alias } });
   assert.equal(stateDir, f.oldState);
   assert.equal(resolveStateDirectory(alias), stateDir);
   const sessionId = '57d26635-4071-4ce2-9d75-1c882e9534ea';
@@ -307,36 +307,36 @@ test('an obsolete state setting cannot silently select a different default', t =
   for (const legacyVar of ['CODEX_CLAUDE_BRIDGE_STATE_DIR', 'CLAUDE_CODEX_BRIDGE_STATE_DIR']) {
     const env = { [legacyVar]: chosen };
     assert.throws(() => defaultStateDir({ homeDir: f.homeDir, env }), /old state setting \(.*\) points away/);
-    assert.equal(defaultStateDir({ homeDir: f.homeDir, env: { ...env, MULTI_AGENT_BRIDGE_STATE_DIR: chosen } }), chosen);
+    assert.equal(defaultStateDir({ homeDir: f.homeDir, env: { ...env, GOTCONTEXT_BRIDGE_STATE_DIR: chosen } }), chosen);
   }
   assert.equal(fs.existsSync(chosen), false);
 });
 
 test('old environment names are diagnosed and refused before installer changes', async t => {
-  const f = fixture(t); const env = { CODEX_CLAUDE_BRIDGE_STATE_DIR: path.join(f.homeDir, 'wrong'), CODEX_CLAUDE_BRIDGE_DAEMON: 'off', CLAUDE_CODEX_BRIDGE_DAEMON: 'off', MULTI_AGENT_BRIDGE_DAEMON: 'off' };
+  const f = fixture(t); const env = { CODEX_CLAUDE_BRIDGE_STATE_DIR: path.join(f.homeDir, 'wrong'), CODEX_CLAUDE_BRIDGE_DAEMON: 'off', CLAUDE_CODEX_BRIDGE_DAEMON: 'off', GOTCONTEXT_BRIDGE_DAEMON: 'off' };
   const doctor = await executeBridgeTool('bridge_doctor', {}, { stateDir: defaultStatePath(f.homeDir), registryDir: path.join(f.homeDir, 'absent'), parentPid: 2147483647, env,
     daemonVersion: { spawnImpl: () => ({ status: 1 }) } });
   const warnings = doctor.checks.filter(check => check.name === 'legacy_environment'); assert.equal(warnings.length, 3);
-  assert.ok(warnings.every(check => check.status === 'warning' && /use MULTI_AGENT_BRIDGE_/.test(check.detail)));
+  assert.ok(warnings.every(check => check.status === 'warning' && /use GOTCONTEXT_BRIDGE_/.test(check.detail)));
   const before = snapshot(f.homeDir);
-  await assert.rejects(main([], { homeDir: f.homeDir, env, execute() { assert.fail('Must refuse before invoking a CLI'); } }), /use MULTI_AGENT_BRIDGE_STATE_DIR/);
+  await assert.rejects(main([], { homeDir: f.homeDir, env, execute() { assert.fail('Must refuse before invoking a CLI'); } }), /use GOTCONTEXT_BRIDGE_STATE_DIR/);
   assert.deepEqual(snapshot(f.homeDir), before);
 });
 
-test('1.x bridge-claude-codex artifacts, permissions, and state directory migrate cleanly to 2.0.0 multi-agent-bridge', async t => {
+test('1.x bridge-claude-codex artifacts, permissions, and state directory migrate cleanly to 2.0.0 gotcontext-bridge', async t => {
   const v1Plugin = 'bridge-claude-codex';
   const v1Local = 'claude-codex-local';
   const v1Prefix = `mcp__plugin_${v1Plugin}_${v1Plugin}`;
   const work = path.join(root, 'work'); fs.mkdirSync(work, { recursive: true });
   const homeDir = fs.mkdtempSync(path.join(work, 'migration-v1-'));
   t.after(() => fs.rmSync(homeDir, { recursive: true, force: true }));
-  // 1.x default state directory blocks until offline cutover, and can be pinned with MULTI_AGENT_BRIDGE_STATE_DIR.
+  // 1.x default state directory blocks until offline cutover, and can be pinned with GOTCONTEXT_BRIDGE_STATE_DIR.
   const v1State = path.join(homeDir, '.local', 'share', 'claude-codex-bridge');
   const session = createSession({ stateDir: v1State, threadId: 'v1-owner', cwd: homeDir });
   recordMessage(session, { id: 'v1-msg', direction: 'to_claude', message: 'From v1.x.',
     route: { from: { kind: 'codex', id: 'v1-owner' }, to: { kind: 'claude', id: 'ae83616c-17ad-427f-8665-bb6e03569c8c' } } });
   assert.throws(() => defaultStateDir({ homeDir, env: {} }), { reason: 'state_unavailable', message: /claude-codex-bridge/ });
-  assert.equal(defaultStateDir({ homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: v1State } }), v1State);
+  assert.equal(defaultStateDir({ homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: v1State } }), v1State);
   assert.match(stateDirectoryWarning(v1State, { homeDir }), /claude-codex-bridge/);
   // Simulate offline cutover to v2 default state directory.
   fs.renameSync(v1State, defaultStatePath(homeDir));
@@ -376,8 +376,8 @@ test('1.x bridge-claude-codex artifacts, permissions, and state directory migrat
 
   const prepared = await main([], options);
   assert.equal(prepared.cleanupPending, undefined);
-  assert.equal(prepared.destination, path.join(homeDir, 'plugins', 'multi-agent-bridge'));
-  assert.deepEqual(JSON.parse(fs.readFileSync(marketplacePath)).plugins.map(entry => entry.name), ['unrelated', 'multi-agent-bridge']);
+  assert.equal(prepared.destination, path.join(homeDir, 'plugins', 'gotcontext-bridge'));
+  assert.deepEqual(JSON.parse(fs.readFileSync(marketplacePath)).plugins.map(entry => entry.name), ['unrelated', 'gotcontext-bridge']);
   const settings = JSON.parse(fs.readFileSync(settingsPath));
   assert.deepEqual(settings.enabledPlugins, { 'keep@personal': true });
   assert.deepEqual(settings.permissions, {
@@ -386,9 +386,9 @@ test('1.x bridge-claude-codex artifacts, permissions, and state directory migrat
     deny: ['Bash(rm *)'],
   });
   const cli = JSON.parse(fs.readFileSync(stateFile));
-  assert.deepEqual(cli.claude.plugins.map(row => row.id), ['multi-agent-bridge@multi-agent-local']);
-  assert.deepEqual(cli.claude.marketplaces.map(row => row.name), ['multi-agent-local']);
-  assert.deepEqual(fs.readFileSync(codexConfig, 'utf8').match(/^\[.+\]$/gm), ['[plugins."multi-agent-bridge@personal"]']);
+  assert.deepEqual(cli.claude.plugins.map(row => row.id), ['gotcontext-bridge@gotcontext-bridge-local']);
+  assert.deepEqual(cli.claude.marketplaces.map(row => row.name), ['gotcontext-bridge-local']);
+  assert.deepEqual(fs.readFileSync(codexConfig, 'utf8').match(/^\[.+\]$/gm), ['[plugins."gotcontext-bridge@personal"]']);
 
   // A 1.x ask/deny rule on send_to_codex still blocks the v2.0.0 send permission grant.
   for (const field of ['ask', 'deny']) {
@@ -449,7 +449,7 @@ test('Installer H2 & M4: send_to_claude deny does not block future installs, and
   assert.equal(migrated.permissions.deny.includes(CLAUDE_SEND_PERMISSION), false, 'send_to_claude deny must never map to __send');
 
   // M4: settings.json.previous preserves the exact pre-install file (not clobbered by migrateClaudeSettings).
-  const previousBackup = path.join(path.dirname(settingsPath), '.multi-agent-bridge-backups', 'settings.json.previous');
+  const previousBackup = path.join(path.dirname(settingsPath), '.gotcontext-bridge-backups', 'settings.json.previous');
   assert.equal(first.settingsBackup, previousBackup);
   assert.equal(fs.readFileSync(previousBackup, 'utf8'), originalSettings, 'settings.json.previous must preserve original pre-install file');
 
@@ -491,10 +491,10 @@ test('H5 (win32): lowercase drive-letter state override cannot bypass existingLe
   const flipDrive = p => (/^[A-Z]:/.test(p) ? p[0].toLowerCase() : p[0].toUpperCase()) + p.slice(1);
 
   // Lowercase drive-letter + mixed-case default path must NOT bypass existingLegacy check.
-  const caseDest = flipDrive(path.join(path.dirname(destination), 'Multi-Agent-Bridge'));
+  const caseDest = flipDrive(path.join(path.dirname(destination), 'GotContext-Bridge'));
   assert.notEqual(caseDest, destination);
   assert.throws(
-    () => defaultStateDir({ homeDir: f.homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: caseDest } }),
+    () => defaultStateDir({ homeDir: f.homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: caseDest } }),
     { reason: 'state_unavailable', message: /still exists/ },
   );
   assert.equal(fs.existsSync(destination), false);
@@ -502,7 +502,7 @@ test('H5 (win32): lowercase drive-letter state override cannot bypass existingLe
   // Case-differing explicit pin to the legacy directory is recognized by defaultStateDir, stateDirectoryWarning, and ensureStateDirectory.
   const caseLegacy = flipDrive(path.join(path.dirname(f.oldState), 'Codex-Claude-Desktop-Bridge'));
   assert.notEqual(caseLegacy, f.oldState);
-  const selected = defaultStateDir({ homeDir: f.homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: caseLegacy } });
+  const selected = defaultStateDir({ homeDir: f.homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: caseLegacy } });
   assert.equal(selected.toLowerCase(), f.oldState.toLowerCase());
   assert.match(stateDirectoryWarning(caseLegacy, { homeDir: f.homeDir }), /previous state directory/);
 

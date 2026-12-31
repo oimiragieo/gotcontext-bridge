@@ -26,9 +26,9 @@ test('both Windows desktop packages use the same home-based state directory', as
   const codex = defaultStateDir({ homeDir, env: { LOCALAPPDATA: path.join(homeDir, 'AppData', 'Local', 'Packages', 'OpenAI.Codex', 'LocalCache', 'Local') } });
   const claude = defaultStateDir({ homeDir, env: { LOCALAPPDATA: path.join(homeDir, 'AppData', 'Local', 'Packages', 'Claude', 'LocalCache', 'Local') } });
   assert.equal(codex, claude);
-  assert.equal(codex, path.join(homeDir, '.local', 'share', 'multi-agent-bridge'));
+  assert.equal(codex, path.join(homeDir, '.local', 'share', 'gotcontext-bridge'));
   const override = path.join(setup.root, 'explicit-shared-state');
-  assert.equal(defaultStateDir({ homeDir, env: { LOCALAPPDATA: 'ignored', MULTI_AGENT_BRIDGE_STATE_DIR: override } }), override);
+  assert.equal(defaultStateDir({ homeDir, env: { LOCALAPPDATA: 'ignored', GOTCONTEXT_BRIDGE_STATE_DIR: override } }), override);
 });
 
 test('default shared state location is independent of the project working directory', async t => {
@@ -462,7 +462,7 @@ test('persistent Windows replacement contention stops at the retry deadline and 
     assert.deepEqual(fs.readdirSync(session.dir), ['state.json']);
   });
 
-test('H5 (win32): lowercase drive-letter MULTI_AGENT_BRIDGE_STATE_DIR cannot bypass legacy 1.x state dir detection',
+test('H5 (win32): lowercase drive-letter GOTCONTEXT_BRIDGE_STATE_DIR cannot bypass legacy 1.x state dir detection',
   { skip: process.platform !== 'win32' && 'Windows drive-letter casing is platform-specific.' }, async t => {
     const setup = await fixture(t);
     const homeDir = path.join(setup.root, 'h5-home');
@@ -473,14 +473,14 @@ test('H5 (win32): lowercase drive-letter MULTI_AGENT_BRIDGE_STATE_DIR cannot byp
     const lowerDest = flipDrive(destination);
 
     assert.throws(
-      () => defaultStateDir({ homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: lowerDest } }),
+      () => defaultStateDir({ homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: lowerDest } }),
       err => err.reason === 'state_unavailable' && /claude-codex-bridge/.test(err.message),
     );
     assert.equal(fs.existsSync(destination), false);
 
     // Pinning via lowercase drive letter still warns and registers the pin for ensureStateDirectory.
     const lowerLegacy = flipDrive(legacyV1);
-    assert.equal(defaultStateDir({ homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: lowerLegacy } }).toLowerCase(), legacyV1.toLowerCase());
+    assert.equal(defaultStateDir({ homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: lowerLegacy } }).toLowerCase(), legacyV1.toLowerCase());
     assert.match(stateDirectoryWarning(lowerLegacy, { homeDir }), /claude-codex-bridge/);
     fs.renameSync(legacyV1, destination);
     assert.throws(
@@ -500,7 +500,7 @@ test('2A-L8: rejected legacy pin does not pollute legacyPins after offline recon
 
   // 1. Separate legacy + current default rejects via verifyLegacyPeers and must NOT pin legacyV1's inode.
   assert.throws(
-    () => defaultStateDir({ homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: legacyV1 } }),
+    () => defaultStateDir({ homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: legacyV1 } }),
     err => err.reason === 'state_unavailable' && /separate/.test(err.message),
   );
 
@@ -510,7 +510,7 @@ test('2A-L8: rejected legacy pin does not pollute legacyPins after offline recon
     () => defaultStateDir({
       homeDir,
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: legacyV1,
+        GOTCONTEXT_BRIDGE_STATE_DIR: legacyV1,
         CLAUDE_CODEX_BRIDGE_STATE_DIR: path.join(homeDir, 'other-dir'),
       },
     }),
@@ -523,7 +523,7 @@ test('2A-L8: rejected legacy pin does not pollute legacyPins after offline recon
   fs.mkdirSync(legacyV1, { recursive: true });
 
   // Must succeed cleanly instead of falsely throwing movedPin() from the earlier rejected calls.
-  assert.equal(defaultStateDir({ homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: legacyV1 } }), legacyV1);
+  assert.equal(defaultStateDir({ homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: legacyV1 } }), legacyV1);
 });
 
 test('C4-P1#2: createSession refuses a symlink/junction session directory before writing state.json', async t => {

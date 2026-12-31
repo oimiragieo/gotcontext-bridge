@@ -180,20 +180,20 @@ function doctorFact(detail) {
 
 function sshHost(config) {
   if (config.platform !== 'darwin') return null;
-  if (!config.env.MULTI_AGENT_BRIDGE_SSH_HOST) throw failure('No SSH route is configured on macOS. Set MULTI_AGENT_BRIDGE_SSH_HOST to the intended SSH alias.', 'setup_incomplete');
+  if (!config.env.GOTCONTEXT_BRIDGE_SSH_HOST) throw failure('No SSH route is configured on macOS. Set GOTCONTEXT_BRIDGE_SSH_HOST to the intended SSH alias.', 'setup_incomplete');
   return {
-    sshHostAlias: validateSshHostAlias(config.env.MULTI_AGENT_BRIDGE_SSH_HOST),
+    sshHostAlias: validateSshHostAlias(config.env.GOTCONTEXT_BRIDGE_SSH_HOST),
     ...(config.sshSpawn ? { spawnImpl: config.sshSpawn } : {}),
   };
 }
 
-const DIAG_LIST_COUNTS = Symbol.for('multi-agent-bridge.diagListCounts');
+const DIAG_LIST_COUNTS = Symbol.for('gotcontext-bridge.diagListCounts');
 
 const isExpectedOptionalDaemonSkip = (error, env) =>
   error instanceof DaemonUnavailableError && (
     /^Codex terminal support is disabled/.test(error.message) ||
     error.message === NOT_RUNNING_MESSAGE ||
-    (!readEnv(env, 'MULTI_AGENT_BRIDGE_CODEX_BIN') && MISSING_CODEX_BIN_RE.test(error.message))
+    (!readEnv(env, 'GOTCONTEXT_BRIDGE_CODEX_BIN') && MISSING_CODEX_BIN_RE.test(error.message))
   );
 
 /** Run `action` on a new daemon connection and close it, unless `keep(result, connection)` takes it over. */
@@ -890,7 +890,7 @@ export function validateSend(args, _context, config) {
     throw failure('This bridge is pinned to the configured SSH host. Use auto or ssh transport; local Desktop and terminal routes are not selected from this configuration.', 'invalid_argument');
   }
   if (!ssh && transport === 'ssh') {
-    throw failure('SSH delivery requires MULTI_AGENT_BRIDGE_SSH_HOST on macOS.', 'invalid_argument');
+    throw failure('SSH delivery requires GOTCONTEXT_BRIDGE_SSH_HOST on macOS.', 'invalid_argument');
   }
   if (!ssh && !['auto', 'desktop', 'terminal'].includes(transport)) {
     throw failure('Invalid Codex transport. Choose auto, desktop, or terminal.', 'invalid_argument');
@@ -1020,7 +1020,7 @@ export async function doctor(context, config, state = {}) {
     try { ssh = sshHost(config); } catch {
       // macOS reaches Codex only through the configured alias; no local transport is a fallback (S01).
       add('codex_registry', 'fail', 'No valid Codex SSH alias is configured on macOS.', 'setup_incomplete');
-      if (outbound) diagnosis = { reason: 'setup_incomplete', next_action: 'Set MULTI_AGENT_BRIDGE_SSH_HOST to a valid SSH configuration alias.' };
+      if (outbound) diagnosis = { reason: 'setup_incomplete', next_action: 'Set GOTCONTEXT_BRIDGE_SSH_HOST to a valid SSH configuration alias.' };
       return { checks, ...found, reachable: false, diagnosis };
     }
     add('codex_registry', 'pass', 'The configured SSH route does not use the local Desktop registry or daemon.');

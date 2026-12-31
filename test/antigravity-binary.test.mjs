@@ -85,7 +85,7 @@ test('Windows agentapi.bat shim rejects shell metacharacters, multi-command, non
   for (const text of rejectedContents) {
     const viaOverride = resolveAntigravityExecutable({
       platform: 'win32',
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
       exists: filesOnly([shim, exe, 'C:\\tools\\other.cmd', 'C:\\tools\\node.exe']),
       read: () => text,
     });
@@ -96,7 +96,7 @@ test('Windows agentapi.bat shim rejects shell metacharacters, multi-command, non
   assert.equal(
     resolveAntigravityExecutable({
       platform: 'win32',
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
       exists: filesOnly([shim]),
       read: () => `@echo off\r\n"${exe}" agentapi %*\r\n`,
     }),
@@ -107,7 +107,7 @@ test('Windows agentapi.bat shim rejects shell metacharacters, multi-command, non
   assert.equal(
     resolveAntigravityExecutable({
       platform: 'win32',
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
       exists: filesOnly([shim, exe]),
       read: () => { throw new Error('EACCES'); },
     }),
@@ -115,7 +115,7 @@ test('Windows agentapi.bat shim rejects shell metacharacters, multi-command, non
   );
 });
 
-test('MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN override wins or returns null without falling back', () => {
+test('GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN override wins or returns null without falling back', () => {
   const overrideAgy = '/custom/bin/agy';
   const overrideAgentapi = '/custom/bin/agentapi';
   const fallback = '/Users/alice/.gemini/bin/agy';
@@ -124,7 +124,7 @@ test('MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN override wins or returns null without f
     resolveAntigravityExecutable({
       platform: 'darwin',
       homeDir: '/Users/alice',
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: overrideAgy, PATH: '/usr/local/bin' },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: overrideAgy, PATH: '/usr/local/bin' },
       exists: filesOnly([overrideAgy, fallback]),
     }),
     { command: overrideAgy, prefixArgs: ['agentapi'] },
@@ -134,7 +134,7 @@ test('MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN override wins or returns null without f
     resolveAntigravityExecutable({
       platform: 'darwin',
       homeDir: '/Users/alice',
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: overrideAgentapi, PATH: '/usr/local/bin' },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: overrideAgentapi, PATH: '/usr/local/bin' },
       exists: filesOnly([overrideAgentapi, fallback]),
     }),
     { command: overrideAgentapi, prefixArgs: [] },
@@ -145,7 +145,7 @@ test('MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN override wins or returns null without f
     resolveAntigravityExecutable({
       platform: 'darwin',
       homeDir: '/Users/alice',
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: '/does/not/exist/agy', PATH: '/usr/local/bin' },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: '/does/not/exist/agy', PATH: '/usr/local/bin' },
       exists: filesOnly([fallback, '/usr/local/bin/agy']),
     }),
     null,
@@ -292,7 +292,7 @@ test('real on-disk Windows .bat shim resolves via default fs reader', {
   fs.writeFileSync(shim, `@echo off\r\n"${fakeExe}" agentapi %*\r\n`);
   const resolved = resolveAntigravityExecutable({
     platform: 'win32',
-    env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+    env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
   });
   assert.deepEqual(resolved, { command: path.win32.normalize(fakeExe), prefixArgs: ['agentapi'] });
 });
@@ -331,7 +331,7 @@ test('M4: parseBatShim rejects UNC and drive-relative paths; resolveAntigravityE
   ]) {
     const resolved = resolveAntigravityExecutable({
       platform: 'win32',
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
       exists: filesOnly([shim, uncTarget, driveRelativeTarget, driveRelativeSubdir, extendedUnc]),
       read: () => content,
     });
@@ -426,12 +426,12 @@ test('Wave 1B: ANTIGRAVITY_AGENTAPI_EXE resolves with full guards and falls thro
   const ambientShim = 'C:\\Users\\Alice\\.gemini\\antigravity\\bin\\custom-agentapi.bat';
   const overrideExe = 'C:\\Custom\\agy.exe';
 
-  // 1. MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN still wins over ANTIGRAVITY_AGENTAPI_EXE and fails closed when invalid.
+  // 1. GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN still wins over ANTIGRAVITY_AGENTAPI_EXE and fails closed when invalid.
   assert.deepEqual(
     resolveAntigravityExecutable({
       platform: 'win32',
       homeDir,
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: overrideExe, ANTIGRAVITY_AGENTAPI_EXE: ambientAgy },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: overrideExe, ANTIGRAVITY_AGENTAPI_EXE: ambientAgy },
       exists: filesOnly([overrideExe, ambientAgy, defaultAgy]),
     }),
     { command: overrideExe, prefixArgs: ['agentapi'] },
@@ -440,11 +440,11 @@ test('Wave 1B: ANTIGRAVITY_AGENTAPI_EXE resolves with full guards and falls thro
     resolveAntigravityExecutable({
       platform: 'win32',
       homeDir,
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: 'C:\\missing\\agy.exe', ANTIGRAVITY_AGENTAPI_EXE: ambientAgy },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: 'C:\\missing\\agy.exe', ANTIGRAVITY_AGENTAPI_EXE: ambientAgy },
       exists: filesOnly([ambientAgy, defaultAgy]),
     }),
     null,
-    'explicit MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN must fail closed without falling back to ANTIGRAVITY_AGENTAPI_EXE',
+    'explicit GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN must fail closed without falling back to ANTIGRAVITY_AGENTAPI_EXE',
   );
 
   // 2. Valid ANTIGRAVITY_AGENTAPI_EXE resolves before default home/PATH search (.exe and safe .bat shim).
@@ -537,8 +537,8 @@ test('R1-11: Windows last-key case-insensitive env, isolated homeDir (no os.home
       platform: 'win32',
       homeDir: winHome,
       env: {
-        MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: 'C:\\old\\agy.exe',
-        multi_agent_bridge_antigravity_bin: 'C:\\new\\agy.exe',
+        GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: 'C:\\old\\agy.exe',
+        gotcontext_bridge_antigravity_bin: 'C:\\new\\agy.exe',
       },
       exists: filesOnly(['C:\\old\\agy.exe', 'C:\\new\\agy.exe']),
     }),
@@ -657,7 +657,7 @@ test('R10 C2 P2-5: parseBatShim allows safe quoted %~dp0 metachar subdir paths w
   assert.deepEqual(
     resolveAntigravityExecutable({
       platform: 'win32',
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
       exists: filesOnly([shim, rdExe]),
       read: () => '@echo off\r\n"%~dp0R&D\\agentapi.exe" %*\r\n',
     }),
@@ -667,7 +667,7 @@ test('R10 C2 P2-5: parseBatShim allows safe quoted %~dp0 metachar subdir paths w
   assert.deepEqual(
     resolveAntigravityExecutable({
       platform: 'win32',
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
       exists: filesOnly([shim, bangExe]),
       read: () => '@echo off\r\n"%~dp0\\A;B!^C\\agy.exe" agentapi %*\r\n',
     }),
@@ -685,7 +685,7 @@ test('R10 C2 P2-5: parseBatShim allows safe quoted %~dp0 metachar subdir paths w
     assert.equal(
       resolveAntigravityExecutable({
         platform: 'win32',
-        env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+        env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
         exists: () => true,
         read: () => badContent,
       }),

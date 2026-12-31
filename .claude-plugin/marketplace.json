@@ -1,10 +1,10 @@
 {
-  "name": "keeveeg",
+  "name": "gotcontext-bridge",
   "description": "Asynchronous two-way MCP bridge between Claude Code, Codex, Google Antigravity, and OpenCode conversations.",
-  "owner": { "name": "KeeVeeG" },
+  "owner": { "name": "oimiragieo" },
   "plugins": [
     {
-      "name": "multi-agent-bridge",
+      "name": "gotcontext-bridge",
       "source": "./compatibility/native",
       "description": "Asynchronous two-way MCP bridge between Claude Code, Codex, Google Antigravity, and OpenCode conversations."
     }

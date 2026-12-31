@@ -139,7 +139,7 @@ const panelUris = [panelUri, 'ui://bridge/panel-v8.html', 'ui://bridge/panel-v7.
 const noticeRetryAction = { type: 'string', const: 'panel_retry_notice' };
 const panelHtml = fs.readFileSync(new URL('../ui/bridge.html', import.meta.url), 'utf8')
   .replace('__BRIDGE_CALL_WAIT_MS__', String(CALL_DEADLINE_MS + WRITE_RESERVE_MS));
-// Read the single-source-of-truth multi-agent bridge icon from assets/bridge.svg.
+// Read the single-source-of-truth GotContext bridge icon from assets/bridge.svg.
 const bridgeIconSvg = fs.readFileSync(new URL('../assets/bridge.svg', import.meta.url), 'utf8');
 const bridgeIcon = {
   src: `data:image/svg+xml;base64,${Buffer.from(bridgeIconSvg, 'utf8').toString('base64')}`,
@@ -177,7 +177,7 @@ export function readEnvLast(env, name, platform = process.platform) {
   const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
   return match !== undefined ? env[match] : undefined;
 }
-const registryOf = (env, platform = process.platform) => readEnvLast(env, 'MULTI_AGENT_BRIDGE_REGISTRY_DIR', platform) ||
+const registryOf = (env, platform = process.platform) => readEnvLast(env, 'GOTCONTEXT_BRIDGE_REGISTRY_DIR', platform) ||
   path.join(readEnvLast(env, 'CLAUDE_CONFIG_DIR', platform) || path.join(os.homedir(), '.claude'), 'sessions');
 const appToolMeta = { ui: { visibility: ['app'] }, 'openai/widgetAccessible': true };
 // $.mcp.call requires a listed tool; Claude supplies a separate plugin-origin marker on actual calls.
@@ -248,7 +248,7 @@ export const TOOLS = [
   },
   {
     name: 'bridge_panel',
-    title: 'Multi-Agent Bridge',
+    title: 'GotContext Bridge',
     description: `Open the unified manual conversation panel (${formatList(PEER_APP_NAMES, 'and')}) beside this Codex Desktop chat.`,
     inputSchema: schema({ cursor: textProperty('Panel use only: continues the panel\'s paginated conversation catalog scan.', 2048) }),
     outputSchema: schema({ owner_thread_id: outputText, application: { type: 'string', const: 'codex' },
@@ -383,7 +383,7 @@ function toolResult(value, name) {
   } };
 }
 
-const OUTCOME_META = 'multi-agent-bridge/outcome';
+const OUTCOME_META = 'gotcontext-bridge/outcome';
 const SEND_TOOLS = ['send', 'panel_send'];
 
 /** An error reply keeps its 1.0 first text block and isError; a second block carries only the outcome
@@ -414,7 +414,7 @@ const reloadAdvice = {
 async function executeDefault(name, args, context) {
   if (name !== 'bridge_doctor') return executeBridgeTool(name, args, context);
   // An app may run an immutable cache copy. Only a local installer pins its authoritative stage.
-  const root = readEnvLast(context.env, 'MULTI_AGENT_BRIDGE_INSTALL_ROOT', context.platform);
+  const root = readEnvLast(context.env, 'GOTCONTEXT_BRIDGE_INSTALL_ROOT', context.platform);
   const checkAt = root && path.isAbsolute(root) ? path.join(root, 'config', 'plugin-source.json') : manifestUrl;
   let installed = null;
   try { const v = JSON.parse(fs.readFileSync(checkAt, 'utf8')).version; if (typeof v === 'string' && /^\d+\.\d+\.\d+(?:[-+][\w.+-]{1,64})?$/.test(v)) installed = v; } catch { /* An unreadable install does not prove a version change. */ }
@@ -477,7 +477,7 @@ function publishHostOnInitialize(env, { claudeClient = false, antigravityClient 
   let fallbackCall = null;
   try {
     const pipePath = readEnvLast(env, 'CODEX_APP_TOOLS_PIPE_PATH', platform);
-    const client = readEnvLast(env, 'MULTI_AGENT_BRIDGE_CLIENT', platform);
+    const client = readEnvLast(env, 'GOTCONTEXT_BRIDGE_CLIENT', platform);
     if (!pipePath ||
       claudeClient ||
       antigravityClient ||
@@ -510,9 +510,9 @@ function startAntigravityHostOnInitialize(env, { claudeClient = false, antigravi
   try {
     const lsAddress = readEnvLast(env, 'ANTIGRAVITY_LS_ADDRESS', platform);
     const csrfToken = readEnvLast(env, 'ANTIGRAVITY_CSRF_TOKEN', platform);
-    const client = readEnvLast(env, 'MULTI_AGENT_BRIDGE_CLIENT', platform);
+    const client = readEnvLast(env, 'GOTCONTEXT_BRIDGE_CLIENT', platform);
     if (!lsAddress || !csrfToken ||
-      readEnvLast(env, 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST', platform) === 'off' ||
+      readEnvLast(env, 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST', platform) === 'off' ||
       usesClaudeIdentity({ claudeClient, antigravityClient, opencodeClient, platform }, env) ||
       opencodeClient ||
       (!antigravityClient && client === 'opencode')) return null;
@@ -714,7 +714,7 @@ export async function runMcpServer({ input = process.stdin, output = process.std
         protocolVersion,
         capabilities: { tools: {}, resources: {} },
         serverInfo: {
-          name: 'multi-agent-bridge', title: 'Multi-Agent Bridge', icons: [bridgeIcon],
+          name: 'gotcontext-bridge', title: 'GotContext Bridge', icons: [bridgeIcon],
           version: runtimeVersion,
           description: `Find ${formatList(APP_NAMES, 'and')} conversations and send messages between them.`,
         },
@@ -734,7 +734,7 @@ export async function runMcpServer({ input = process.stdin, output = process.std
     }
     if (method === 'resources/list') {
       return respond({ resources: [{ uri: panelUri, name: 'bridge-conversations',
-        title: 'Multi-Agent Bridge conversations', description: 'Search, bridge history, and manual messaging across registered peer applications.',
+        title: 'GotContext Bridge conversations', description: 'Search, bridge history, and manual messaging across registered peer applications.',
         mimeType: 'text/html;profile=mcp-app' }] });
     }
     if (method === 'resources/read') {
@@ -787,7 +787,7 @@ export async function runMcpServer({ input = process.stdin, output = process.std
           if (hasCodexCallerMetadata(context.metadata)) {
             throw tagged(new Error('Codex callers cannot claim a Claude receiver.'), 'access_denied');
           }
-          const explicitClient = readEnvLast(env, 'MULTI_AGENT_BRIDGE_CLIENT', platform);
+          const explicitClient = readEnvLast(env, 'GOTCONTEXT_BRIDGE_CLIENT', platform);
           let agMeta = false;
           try { agMeta = hasAntigravityCallerMetadata(context.metadata); } catch { agMeta = true; }
           if (agMeta || antigravityClient || explicitClient === 'antigravity') {
@@ -902,7 +902,7 @@ export async function runMcpServer({ input = process.stdin, output = process.std
       let hasOcMeta = false;
       try { hasOcMeta = hasOpenCodeCallerMetadata(params?._meta); } catch { hasOcMeta = true; }
       const hasCodexMeta = hasCodexCallerMetadata(params?._meta);
-      const explicitClient = readEnvLast(env, 'MULTI_AGENT_BRIDGE_CLIENT', platform);
+      const explicitClient = readEnvLast(env, 'GOTCONTEXT_BRIDGE_CLIENT', platform);
       const explicitNonClaude = hasCodexMeta || hasAgMeta || antigravityClient || explicitClient === 'antigravity' ||
         hasOcMeta || opencodeClient || explicitClient === 'opencode';
       if (usesClaudeIdentity({ claudeClient, antigravityClient, opencodeClient, platform }, env) || !explicitNonClaude) {
@@ -1101,7 +1101,7 @@ if (isMainModule(import.meta.url)) {
   releaseOwnCwd(import.meta.url);
   // Node logs child argv, network headers, and environments in the parent before any child-side redaction (PR01).
   if (hasUnsafeNodeDebug()) {
-    process.stderr.write(`Multi-Agent Bridge did not start: ${UNSAFE_NODE_DEBUG_ADVICE}\n`);
+    process.stderr.write(`GotContext Bridge did not start: ${UNSAFE_NODE_DEBUG_ADVICE}\n`);
     process.exitCode = 1;
   } else {
     // Pin this worker's modules before an in-place plugin update can replace them.

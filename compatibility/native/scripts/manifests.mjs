@@ -10,8 +10,8 @@ import { waitForSharingRetry } from '../lib/state-files.mjs';
 import { validateSshHostAlias } from '../lib/providers/codex/ssh.mjs';
 import { validateLoopbackUrl } from '../lib/providers/opencode/service.mjs';
 
-export const PLUGIN_NAME = 'multi-agent-bridge';
-export const PACKAGE_NAME = 'multi-agent-bridge';
+export const PLUGIN_NAME = 'gotcontext-bridge';
+export const PACKAGE_NAME = 'gotcontext-bridge';
 export const PLUGIN_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
 export const MCP_SCHEMA = 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json';
 const NATIVE_DIRECTORY = 'compatibility/native';
@@ -47,21 +47,21 @@ const stringArray = value => Array.isArray(value) && value.every(item => typeof 
 const json = value => JSON.stringify(value, null, 2) + '\n';
 export const LOCAL_CONFIG_ENV_VARS = [
   'CLAUDE_CONFIG_DIR',
-  'MULTI_AGENT_BRIDGE_STATE_DIR',
-  'MULTI_AGENT_BRIDGE_REGISTRY_DIR',
-  'MULTI_AGENT_BRIDGE_CODEX_BIN',
-  'MULTI_AGENT_BRIDGE_DAEMON',
+  'GOTCONTEXT_BRIDGE_STATE_DIR',
+  'GOTCONTEXT_BRIDGE_REGISTRY_DIR',
+  'GOTCONTEXT_BRIDGE_CODEX_BIN',
+  'GOTCONTEXT_BRIDGE_DAEMON',
   'CODEX_HOME',
-  'MULTI_AGENT_BRIDGE_SSH_HOST',
-  'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN',
-  'MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST',
-  'MULTI_AGENT_BRIDGE_OPENCODE_URL',
-  'MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE',
-  'MULTI_AGENT_BRIDGE_OPENCODE_USERNAME',
-  'MULTI_AGENT_BRIDGE_OPENCODE_BIN',
-  'MULTI_AGENT_BRIDGE_LOG',
+  'GOTCONTEXT_BRIDGE_SSH_HOST',
+  'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN',
+  'GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST',
+  'GOTCONTEXT_BRIDGE_OPENCODE_URL',
+  'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE',
+  'GOTCONTEXT_BRIDGE_OPENCODE_USERNAME',
+  'GOTCONTEXT_BRIDGE_OPENCODE_BIN',
+  'GOTCONTEXT_BRIDGE_LOG',
 ];
-const PINNED_CONFIG_ENV_VARS = ['MULTI_AGENT_BRIDGE_INSTALL_ROOT', 'MULTI_AGENT_BRIDGE_CLIENT'];
+const PINNED_CONFIG_ENV_VARS = ['GOTCONTEXT_BRIDGE_INSTALL_ROOT', 'GOTCONTEXT_BRIDGE_CLIENT'];
 export const LEGACY_CODEX_ENV_VARS = [
   'CLAUDE_CODEX_BRIDGE_STATE_DIR', 'CODEX_CLAUDE_BRIDGE_STATE_DIR',
   'CLAUDE_CODEX_BRIDGE_REGISTRY_DIR', 'CODEX_CLAUDE_BRIDGE_REGISTRY_DIR',
@@ -71,12 +71,12 @@ export const LEGACY_CODEX_ENV_VARS = [
 ];
 export const CODEX_CONTEXT_ENV_VARS = [
   'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_THREAD_ID', 'CODEX_HOME', 'USERPROFILE', 'HOME', 'PATH', 'XDG_STATE_HOME',
-  'CLAUDE_CONFIG_DIR', 'MULTI_AGENT_BRIDGE_STATE_DIR', 'MULTI_AGENT_BRIDGE_REGISTRY_DIR',
-  'MULTI_AGENT_BRIDGE_CODEX_BIN', 'MULTI_AGENT_BRIDGE_DAEMON', 'MULTI_AGENT_BRIDGE_SSH_HOST',
-  'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN', 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST',
-  'MULTI_AGENT_BRIDGE_OPENCODE_URL', 'MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE',
-  'MULTI_AGENT_BRIDGE_OPENCODE_USERNAME', 'MULTI_AGENT_BRIDGE_OPENCODE_BIN',
-  'MULTI_AGENT_BRIDGE_LOG',
+  'CLAUDE_CONFIG_DIR', 'GOTCONTEXT_BRIDGE_STATE_DIR', 'GOTCONTEXT_BRIDGE_REGISTRY_DIR',
+  'GOTCONTEXT_BRIDGE_CODEX_BIN', 'GOTCONTEXT_BRIDGE_DAEMON', 'GOTCONTEXT_BRIDGE_SSH_HOST',
+  'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN', 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST',
+  'GOTCONTEXT_BRIDGE_OPENCODE_URL', 'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE',
+  'GOTCONTEXT_BRIDGE_OPENCODE_USERNAME', 'GOTCONTEXT_BRIDGE_OPENCODE_BIN',
+  'GOTCONTEXT_BRIDGE_LOG',
   ...LEGACY_CODEX_ENV_VARS,
 ];
 export const CLAUDE_CONTEXT_ENV_VARS = ['CLAUDE_CODE_MESSAGING_SOCKET', ...LOCAL_CONFIG_ENV_VARS];
@@ -90,8 +90,8 @@ const INTERFACE_TEXT_FIELDS = ['displayName', 'shortDescription', 'longDescripti
 const INTERFACE_LIST_FIELDS = ['capabilities', 'defaultPrompt'];
 // These are publication metadata, not configurable destinations. An HTTPS scheme alone
 // does not rule out private hosts, paths, or credentials in a URL.
-const PUBLIC_AUTHOR_URL = 'https://github.com/KeeVeeG';
-export const PUBLIC_REPOSITORY_URL = `${PUBLIC_AUTHOR_URL}/multi-agent-bridge`;
+const PUBLIC_AUTHOR_URL = 'https://github.com/oimiragieo';
+export const PUBLIC_REPOSITORY_URL = `${PUBLIC_AUTHOR_URL}/gotcontext-bridge`;
 const PUBLIC_INTERFACE_URLS = {
   websiteURL: PUBLIC_REPOSITORY_URL,
   supportURL: `${PUBLIC_REPOSITORY_URL}/issues`,
@@ -218,30 +218,30 @@ function validatePublicationMetadata(manifest) {
 export const LOG_CONFIG_PATTERN = /^(off|error|warn|info|debug)(,stderr)?$/i;
 
 const PINNED_PATH_ENV_VARS = new Set([
-  'MULTI_AGENT_BRIDGE_STATE_DIR',
-  'MULTI_AGENT_BRIDGE_CODEX_BIN',
-  'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN',
-  'MULTI_AGENT_BRIDGE_OPENCODE_BIN',
-  'MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE',
+  'GOTCONTEXT_BRIDGE_STATE_DIR',
+  'GOTCONTEXT_BRIDGE_CODEX_BIN',
+  'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN',
+  'GOTCONTEXT_BRIDGE_OPENCODE_BIN',
+  'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE',
   'CLAUDE_CONFIG_DIR',
   'CODEX_HOME',
-  'MULTI_AGENT_BRIDGE_REGISTRY_DIR',
+  'GOTCONTEXT_BRIDGE_REGISTRY_DIR',
 ]);
 
 function isAllowedPinnedEnvEntry(key, value) {
   if ((!LOCAL_CONFIG_ENV_VARS.includes(key) && !PINNED_CONFIG_ENV_VARS.includes(key)) ||
       typeof value !== 'string' || value.includes('${') || /[\r\n\0]/.test(value)) return false;
-  if (key === 'MULTI_AGENT_BRIDGE_INSTALL_ROOT') return isLocalLaunchPath(value);
+  if (key === 'GOTCONTEXT_BRIDGE_INSTALL_ROOT') return isLocalLaunchPath(value);
   if (PINNED_PATH_ENV_VARS.has(key) && value) return isLocalLaunchPath(value);
-  if (key === 'MULTI_AGENT_BRIDGE_CLIENT') return value === 'antigravity' || value === 'opencode';
-  if (key === 'MULTI_AGENT_BRIDGE_SSH_HOST' && value) {
+  if (key === 'GOTCONTEXT_BRIDGE_CLIENT') return value === 'antigravity' || value === 'opencode';
+  if (key === 'GOTCONTEXT_BRIDGE_SSH_HOST' && value) {
     try { validateSshHostAlias(value); } catch { return false; }
   }
-  if (key === 'MULTI_AGENT_BRIDGE_OPENCODE_URL' && value) {
+  if (key === 'GOTCONTEXT_BRIDGE_OPENCODE_URL' && value) {
     try { validateLoopbackUrl(value); } catch { return false; }
   }
-  if (key === 'MULTI_AGENT_BRIDGE_LOG' && !LOG_CONFIG_PATTERN.test(value)) return false;
-  if (key === 'MULTI_AGENT_BRIDGE_OPENCODE_USERNAME' && value) {
+  if (key === 'GOTCONTEXT_BRIDGE_LOG' && !LOG_CONFIG_PATTERN.test(value)) return false;
+  if (key === 'GOTCONTEXT_BRIDGE_OPENCODE_USERNAME' && value) {
     if (!value.trim() || value.includes(':')) return false;
   }
   return true;
@@ -268,7 +268,7 @@ export function compatibilityFiles(manifest, mcp) {
     .filter(key => manifest[key] !== undefined).map(key => [key, manifest[key]]));
   const portable = mcp.mcpServers[PLUGIN_NAME];
   const projectedEnv = portable.env === undefined ? undefined : Object.fromEntries(
-    Object.entries(portable.env).filter(([key]) => key !== 'MULTI_AGENT_BRIDGE_CLIENT'),
+    Object.entries(portable.env).filter(([key]) => key !== 'GOTCONTEXT_BRIDGE_CLIENT'),
   );
   const codexEnv = projectedEnv === undefined || Object.keys(projectedEnv).length === 0 ? {} : { env: projectedEnv };
   const codexServer = { command: portable.command, cwd: './', args: ['./scripts/mcp.mjs'], ...codexEnv, env_vars: [...CODEX_CONTEXT_ENV_VARS] };
@@ -307,18 +307,18 @@ export function antigravityPluginFiles(manifest, mcp, { stateDir, installRoot, e
     if (!isLocalLaunchPath(stateDir)) {
       throw new Error('Invalid Antigravity stateDir override.');
     }
-    pinnedEnv.MULTI_AGENT_BRIDGE_STATE_DIR = stateDir;
+    pinnedEnv.GOTCONTEXT_BRIDGE_STATE_DIR = stateDir;
   }
   if (installRoot !== undefined) {
     if (!isLocalLaunchPath(installRoot)) {
       throw new Error('Invalid Antigravity installRoot override.');
     }
-    pinnedEnv.MULTI_AGENT_BRIDGE_INSTALL_ROOT = installRoot;
+    pinnedEnv.GOTCONTEXT_BRIDGE_INSTALL_ROOT = installRoot;
   }
-  delete pinnedEnv.MULTI_AGENT_BRIDGE_CLIENT;
+  delete pinnedEnv.GOTCONTEXT_BRIDGE_CLIENT;
   const agManifest = {
     name: manifest.name,
-    displayName: manifest.extensions?.['com.openai']?.interface?.displayName ?? 'Multi-Agent Bridge',
+    displayName: manifest.extensions?.['com.openai']?.interface?.displayName ?? 'GotContext Bridge',
     version: manifest.version,
     description: manifest.description,
     ...(manifest.author !== undefined ? { author: manifest.author } : {}),
@@ -334,14 +334,14 @@ export function antigravityPluginFiles(manifest, mcp, { stateDir, installRoot, e
           command: portable.command,
           args: ['${PLUGIN_ROOT}/scripts/mcp.mjs'],
           env: {
-            MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
+            GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
             ...pinnedEnv,
           },
         },
       },
     },
     'hooks.json': {
-      'multi-agent-bridge-caller': {
+      'gotcontext-bridge-caller': {
         SessionStart: [
           { type: 'command', command: 'node ./hooks/antigravity-caller.mjs', timeout: 10 },
         ],
@@ -370,7 +370,7 @@ function launchPath(value) {
   return value.startsWith('/') ? value : value.replace(/\\/g, '/');
 }
 
-/** Optional Antigravity sidecar definition placed in ~/.gemini/config/sidecars/multi-agent-bridge-host/sidecar.json. */
+/** Optional Antigravity sidecar definition placed in ~/.gemini/config/sidecars/gotcontext-bridge-host/sidecar.json. */
 export function antigravitySidecarConfig({ installRoot } = {}) {
   if (!isLocalLaunchPath(installRoot)) {
     throw new Error('antigravitySidecarConfig requires a local absolute installRoot path.');
@@ -380,12 +380,12 @@ export function antigravitySidecarConfig({ installRoot } = {}) {
     command: 'node',
     args: [`${posixInstallRoot}/scripts/antigravity-host.mjs`],
     restart_policy: 'on-failure',
-    display_name: 'Multi-Agent Bridge Host',
+    display_name: 'GotContext Bridge Host',
     description: 'Keeps a local authenticated loopback host proxy running so Claude Code, Codex, and OpenCode can list and message live Antigravity conversations.',
   };
 }
 
-/** OpenCode v2.5+ mcp.servers["multi-agent-bridge"] entry. Never accepts secrets or template expansions. */
+/** OpenCode v2.5+ mcp.servers["gotcontext-bridge"] entry. Never accepts secrets or template expansions. */
 export function opencodeMcpServerEntry({ mcpScriptPath, env } = {}) {
   if (!isLocalLaunchPath(mcpScriptPath)) {
     throw new Error('opencodeMcpServerEntry requires a local absolute mcpScriptPath.');
@@ -396,12 +396,12 @@ export function opencodeMcpServerEntry({ mcpScriptPath, env } = {}) {
     }
   }
   const pinnedEnv = { ...(env ?? {}) };
-  delete pinnedEnv.MULTI_AGENT_BRIDGE_CLIENT;
+  delete pinnedEnv.GOTCONTEXT_BRIDGE_CLIENT;
   return {
     type: 'local',
     command: ['node', launchPath(mcpScriptPath)],
     environment: {
-      MULTI_AGENT_BRIDGE_CLIENT: 'opencode',
+      GOTCONTEXT_BRIDGE_CLIENT: 'opencode',
       ...pinnedEnv,
     },
     codemode: false,

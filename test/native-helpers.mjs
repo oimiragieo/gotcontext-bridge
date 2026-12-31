@@ -15,11 +15,11 @@ const RUNTIME_IDENTITY_ENV_VARS = [
 // Keep every test process off the real Codex daemon. Always force it (an inherited
 // value such as "on" must not win); only an explicitly injected fake command bypasses it.
 for (const name of Object.keys(process.env)) {
-  if (name.startsWith('MULTI_AGENT_BRIDGE_') || name.startsWith('CLAUDE_CODEX_BRIDGE_') || name.startsWith('CODEX_CLAUDE_BRIDGE_')) {
+  if (name.startsWith('GOTCONTEXT_BRIDGE_') || name.startsWith('CLAUDE_CODEX_BRIDGE_') || name.startsWith('CODEX_CLAUDE_BRIDGE_')) {
     delete process.env[name];
   }
 }
-process.env.MULTI_AGENT_BRIDGE_DAEMON = 'off';
+process.env.GOTCONTEXT_BRIDGE_DAEMON = 'off';
 // A run started inside a Claude Code, Codex, or Antigravity session inherits that session's
 // runtime identity, which would override the fixtures' own callers. Drop the ambient values.
 for (const name of RUNTIME_IDENTITY_ENV_VARS) delete process.env[name];

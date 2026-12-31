@@ -68,7 +68,7 @@ test('doctor reports missing configuration without registering a host or creatin
 });
 
 test('R4O02: a pipe and startup task without per-call metadata or a verified Claude parent cannot identify the caller', windowsOnly, async t => {
-  const f = await claudeFixture(t), env = { CODEX_APP_TOOLS_PIPE_PATH: `\\\\.\\pipe\\fixture-${randomUUID()}`, CODEX_THREAD_ID: 'startup-only', MULTI_AGENT_BRIDGE_DAEMON: 'off' };
+  const f = await claudeFixture(t), env = { CODEX_APP_TOOLS_PIPE_PATH: `\\\\.\\pipe\\fixture-${randomUUID()}`, CODEX_THREAD_ID: 'startup-only', GOTCONTEXT_BRIDGE_DAEMON: 'off' };
   const context = { ...f, env, parentPid: 2147483647 };
   const report = await executeBridgeTool('bridge_doctor', {}, context), caller = report.checks.find(c => c.name === 'caller');
   assert.equal(caller.status, 'fail'); assert.match(caller.detail, /Codex task context/); assert.match(report.diagnosis.next_action, /conversation|task/);
@@ -78,7 +78,7 @@ test('R4O02: a pipe and startup task without per-call metadata or a verified Cla
 });
 
 // The generated Claude launcher passes each optional setting as `${NAME:-}`, so an unset socket arrives as exactly "".
-const claudeLauncher = JSON.parse(fs.readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8')).mcpServers['multi-agent-bridge'];
+const claudeLauncher = JSON.parse(fs.readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8')).mcpServers['gotcontext-bridge'];
 const launchedEnv = inherited => ({ ...inherited, ...Object.fromEntries(Object.entries(claudeLauncher.env)
   .map(([name, value]) => [name, value.replace(/\$\{(\w+):-([^}]*)\}/g, (_, key, fallback) => inherited[key] || fallback)])) });
 
@@ -86,7 +86,7 @@ test('R5G01: the generated launcher\'s empty optional socket is absence, with or
   const f = await claudeFixture(t);
   assert.equal(claudeLauncher.env.CLAUDE_CODE_MESSAGING_SOCKET, '${CLAUDE_CODE_MESSAGING_SOCKET:-}');
   for (const inherited of [{}, { CODEX_APP_TOOLS_PIPE_PATH: `\\\\.\\pipe\\fixture-${randomUUID()}`, CODEX_THREAD_ID: 'startup-only' }]) {
-    const env = launchedEnv({ ...inherited, MULTI_AGENT_BRIDGE_DAEMON: 'off' });
+    const env = launchedEnv({ ...inherited, GOTCONTEXT_BRIDGE_DAEMON: 'off' });
     assert.equal(env.CLAUDE_CODE_MESSAGING_SOCKET, '');
     const context = { stateDir: f.stateDir, registryDir: f.registryDir, processProbe: f.processProbe, parentPid: f.record.pid, env };
     assert.equal((await resolveClaudeCaller({ registryDir: f.registryDir, parentPid: f.record.pid, socketPath: '', probe: f.processProbe })).sessionId, f.record.sessionId);
@@ -110,7 +110,7 @@ test('R5G01: the generated launcher\'s empty optional socket is absence, with or
 });
 
 test('R4O03: an unsaved missing current pipe is not described as a saved earlier launch', windowsOnly, async t => {
-  const f = await nativeFixture(t), env = { CODEX_APP_TOOLS_PIPE_PATH: `\\\\.\\pipe\\fixture-${randomUUID()}`, MULTI_AGENT_BRIDGE_DAEMON: 'off' };
+  const f = await nativeFixture(t), env = { CODEX_APP_TOOLS_PIPE_PATH: `\\\\.\\pipe\\fixture-${randomUUID()}`, GOTCONTEXT_BRIDGE_DAEMON: 'off' };
   const report = await executeBridgeTool('bridge_doctor', {}, { env, stateDir: f.stateDir, registryDir: path.join(f.root, 'absent'), parentPid: 2147483647 });
   const detail = name => report.checks.find(c => c.name === name).detail;
   assert.match(detail('codex_registry'), /No Codex Desktop registration/);
@@ -395,7 +395,7 @@ test('MCP output backpressure after a transport write gives inspection advice an
     if (id === 'send') finish(result);
     next();
   } });
-  const done = runMcpServer({ input, output, env: { ...context.env, MULTI_AGENT_BRIDGE_LOG: 'off' },
+  const done = runMcpServer({ input, output, env: { ...context.env, GOTCONTEXT_BRIDGE_LOG: 'off' },
     executor(name, args, { signal }) {
       active = signal;
       return executeBridgeTool(name, args, { ...context, signal });
@@ -443,7 +443,7 @@ test('catalog cancellation never reports message delivery uncertainty', async t 
 
 function claudeCaller(fixture) {
   return { stateDir: fixture.stateDir, registryDir: fixture.registryDir, processProbe: fixture.processProbe, parentPid: process.pid,
-    env: { CLAUDE_CODE_MESSAGING_SOCKET: fixture.inbox.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CLAUDE_CODE_MESSAGING_SOCKET: fixture.inbox.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     desktop: { catalogMs: 500, listMs: 400, budgetMs: 5000 } };
 }
 
@@ -483,7 +483,7 @@ test('a stalled Desktop is reported as stalled, not hidden behind endpoints of e
 test('bridge_doctor from a Codex Desktop task registers its endpoint, as the recovery advice says', async t => {
   const fixture = await nativeFixture(t);
   const codex = await mockPipe(t, { framed: true });
-  const doctor = await executeBridgeTool('bridge_doctor', {}, { env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+  const doctor = await executeBridgeTool('bridge_doctor', {}, { env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     metadata: { 'openai/threadId': 'doctor-context' }, stateDir: fixture.stateDir, registryDir: path.join(fixture.root, 'absent') });
   assert.deepEqual(doctor.diagnosis, { reason: 'target_unavailable',
     next_action: 'Check the Peer address in /status from a Claude Code conversation you want to reach.' });
@@ -517,7 +517,7 @@ test('doctor diagnoses incompatible Desktop tools only when its caller needs the
   assert.deepEqual(outbound.diagnosis, { reason: 'protocol_incompatible',
     next_action: 'Check that Codex Desktop exposes the bridge’s supported app tools.' });
   const reverse = await executeBridgeTool('bridge_doctor', {}, { ...claudeCaller(fixture),
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' }, metadata: { 'openai/threadId': 'terminal-doctor' } });
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' }, metadata: { 'openai/threadId': 'terminal-doctor' } });
   assert.equal(reverse.ready, false, 'legacy ready checks both sides');
   assert.equal(Object.hasOwn(reverse, 'diagnosis'), false);
   assert.equal(reverse.checks.find(check => check.name === 'codex_context').detail,
@@ -528,7 +528,7 @@ test('doctor diagnoses incompatible Desktop tools only when its caller needs the
 test('legacy doctor readiness stays false without the reverse route, but a one-way sender gets no repair', windowsOnly, async t => {
   const fixture = await claudeFixture(t);
   const context = { stateDir: fixture.stateDir, registryDir: fixture.registryDir, processProbe: fixture.processProbe,
-    metadata: { 'openai/threadId': 'terminal-doctor' }, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } };
+    metadata: { 'openai/threadId': 'terminal-doctor' }, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } };
   const doctor = await executeBridgeTool('bridge_doctor', {}, context);
   assert.equal(doctor.ready, false);
   assert.equal(Object.hasOwn(doctor, 'diagnosis'), false);
@@ -549,7 +549,7 @@ test('doctor distinguishes an unsupported registered inbox key from a missing ad
   const key = path.join(fixture.registryDir, fs.readdirSync(fixture.registryDir).find(name => name.endsWith('.key')));
   fs.writeFileSync(key, JSON.stringify({ ...JSON.parse(fs.readFileSync(key, 'utf8')), peerToken: 'unsupported-fixture' }));
   const report = await executeBridgeTool('bridge_doctor', {}, { ...claudeCaller(fixture),
-    metadata: { 'openai/threadId': 'codex-fixture' }, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } });
+    metadata: { 'openai/threadId': 'codex-fixture' }, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } });
   assert.deepEqual(report.diagnosis, { reason: 'target_unavailable', next_action: 'Update the bridge to a version that supports this Claude Code release.' });
   assert.equal(fixture.inbox.messages.length, 0);
 });
@@ -557,7 +557,7 @@ test('doctor distinguishes an unsupported registered inbox key from a missing ad
 test('doctor does not blame the reverse route when Claude inbox verification is inconclusive', windowsOnly, async t => {
   const fixture = await claudeFixture(t);
   const doctor = await executeBridgeTool('bridge_doctor', {}, { stateDir: fixture.stateDir, registryDir: fixture.registryDir,
-    metadata: { 'openai/threadId': 'terminal-doctor' }, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    metadata: { 'openai/threadId': 'terminal-doctor' }, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     processProbe: async () => { throw Object.assign(new Error('fixture timeout'), { transient: true }); } });
   assert.equal(doctor.ready, false);
   assert.deepEqual(doctor.issues.find(issue => issue.check === 'claude_inbox'),
@@ -709,7 +709,7 @@ test('bridge_panel({}) coalesces concurrent live catalog scans per owner and abo
     env: {
       CODEX_APP_TOOLS_PIPE_PATH: process.platform === 'win32' ? `\\\\.\\pipe\\unused-${randomUUID()}` : `/tmp/unused-${randomUUID().slice(0, 12)}.sock`,
       CLAUDE_CONFIG_DIR: claudeConfigDir,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
     antigravity,
   });
@@ -787,7 +787,7 @@ test('bridge_doctor recent_diagnostics is omitted when clean/missing and redacte
     stateDir: fixture.stateDir,
     registryDir: path.join(fixture.root, 'absent-registry'),
     metadata: { 'openai/threadId': 'doctor-diag-thread' },
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   // Isolate the recent-event filter from the separate slow-call recorder.
@@ -810,7 +810,7 @@ test('bridge_doctor recent_diagnostics is omitted when clean/missing and redacte
   // 3. Write a bridge_doctor event (must be excluded) plus a failed send event with stripped fields.
   diagEvent({
     comp: 'service', lvl: 'error', op: 'bridge_doctor', phase: 'doctor_check', ok: false, reason: 'internal_error',
-  }, { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' } });
+  }, { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' } });
   diagEvent({
     comp: 'service',
     lvl: 'error',
@@ -829,7 +829,7 @@ test('bridge_doctor recent_diagnostics is omitted when clean/missing and redacte
     // Forbidden fields must be dropped by allowlist sanitizer
     message: 'TOP_SECRET_BODY',
     cwd: fixture.root,
-  }, { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' } });
+  }, { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' } });
 
   const afterFailure = await doctor();
   assert.equal(afterFailure.ready, cleanDoctor.ready);
@@ -853,7 +853,7 @@ test('state-lock emits diagnostics only on >=500ms contention, state_busy, LOCK_
   const fixture = await nativeFixture(t);
   t.after(() => resetDiagnosticsCache());
   fs.mkdirSync(fixture.stateDir, { recursive: true, mode: 0o700 });
-  const diagEnv = { MULTI_AGENT_BRIDGE_LOG: 'warn' };
+  const diagEnv = { GOTCONTEXT_BRIDGE_LOG: 'warn' };
 
   // 1. Fast uncontended lock: 0 bytes written.
   await runWithDiagContext({ stateDir: fixture.stateDir, env: diagEnv, comp: 'service', op: 'send' }, () =>
@@ -929,7 +929,7 @@ test('antigravity-caller hook emits fail-open diagnostic only when stateDir exis
   const outMissing = await runHook({
     payload: '{bad json',
     argv: ['--event=PreToolUse'],
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   });
   assert.equal(outMissing, '');
   assert.equal(fs.existsSync(fixture.stateDir), false);
@@ -939,7 +939,7 @@ test('antigravity-caller hook emits fail-open diagnostic only when stateDir exis
   const outUnsafe = await runHook({
     payload: '{bad json',
     argv: [],
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir, NODE_DEBUG: 'http' },
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir, NODE_DEBUG: 'http' },
   });
   assert.equal(outUnsafe, '{}\n');
   assert.equal(fs.existsSync(path.join(fixture.stateDir, 'diagnostics')), false);
@@ -948,13 +948,13 @@ test('antigravity-caller hook emits fail-open diagnostic only when stateDir exis
   const outPtu = await runHook({
     payload: '{bad json',
     argv: ['--event=PreToolUse'],
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   });
   assert.equal(outPtu, '');
   const outSession = await runHook({
     payload: '{still bad',
     argv: [],
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   });
   assert.equal(outSession, '{}\n');
 
@@ -1000,10 +1000,10 @@ test('Codex optional daemon unavailable and thread_not_found probes write 0 diag
     registryDir: fixture.registryDir,
     parentPid: fixture.record.pid,
     processProbe: fixture.processProbe,
-    env: { CLAUDE_CODE_MESSAGING_SOCKET: fixture.inbox.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CLAUDE_CODE_MESSAGING_SOCKET: fixture.inbox.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
-  // 1. Healthy Desktop-only list_conversations & send with MULTI_AGENT_BRIDGE_DAEMON=off write 0 diagnostic files.
+  // 1. Healthy Desktop-only list_conversations & send with GOTCONTEXT_BRIDGE_DAEMON=off write 0 diagnostic files.
   const listed = await executeBridgeTool('list_conversations', { app: 'codex' }, claudeCtx);
   assert.equal(listed.conversations.length, 1);
   assert.equal(listed.conversations[0].id, 'desk-chat-1');
@@ -1039,11 +1039,11 @@ test('real non-optional Codex daemon and Desktop failures log explicit reasons, 
   t.after(() => resetDiagnosticsCache());
   const errStateDir = path.join(fixture.root, 'codex-errors-state');
   fs.mkdirSync(errStateDir, { recursive: true, mode: 0o700 });
-  const diagEnv = { MULTI_AGENT_BRIDGE_LOG: 'warn' };
+  const diagEnv = { GOTCONTEXT_BRIDGE_LOG: 'warn' };
 
   await assert.rejects(
     runWithDiagContext({ stateDir: errStateDir, env: diagEnv, comp: 'service', op: 'send', app: 'codex' }, () =>
-      openDaemon({ env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' }, optional: false })),
+      openDaemon({ env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' }, optional: false })),
   );
   const hangDaemon = await fakeDaemon(t, { silent: 'initialize' });
   await assert.rejects(
@@ -1081,7 +1081,7 @@ test('v2.1.1: Desktop pipe ATTEMPT_TIMEOUT/BRIDGE_DEADLINE classification, pre-w
   t.after(() => resetDiagnosticsCache());
   const stateDir = path.join(fixture.root, 'v211-desktop-diag');
   fs.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
-  const diagEnv = { MULTI_AGENT_BRIDGE_LOG: 'warn' };
+  const diagEnv = { GOTCONTEXT_BRIDGE_LOG: 'warn' };
 
   // 1. inquire ATTEMPT_TIMEOUT racing desktop timer logs DESKTOP_TIMEOUT (route_unverified), NEVER ABORT_ERR (cancelled)!
   const stalledDesktop = await mockPipe(t, { framed: true, onMessage() { /* intentionally silent */ } });
@@ -1862,7 +1862,7 @@ test('R1-7: bridge-service sets accurate call phases for bridge_panel, list_deli
     stateDir: fixture.stateDir,
     registryDir,
     metadata: { 'x-codex-turn-metadata': { thread_id: 'phase-owner' } },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: codexPipe, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: codexPipe, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   // 1. bridge_panel catalog scan deadline reports phase 'route' (not 'caller').
@@ -1909,7 +1909,7 @@ test('R1-7: bridge-service sets accurate call phases for bridge_panel, list_deli
         stateDir: cf.stateDir,
         registryDir: cf.registryDir,
         parentPid: cf.record.pid,
-        env: { CLAUDE_CODE_MESSAGING_SOCKET: cf.inbox.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+        env: { CLAUDE_CODE_MESSAGING_SOCKET: cf.inbox.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
         signal: doctorCall.signal,
         processProbe(_pid, { signal }) {
           return new Promise((_resolve, reject) => {
@@ -1932,7 +1932,7 @@ test('R1-8: list_conversations propagates Antigravity subagent access_denied and
     executeBridgeTool('list_conversations', { app: 'codex' }, {
       stateDir: fixture.stateDir,
       registryDir: path.join(fixture.root, 'absent'),
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
       metadata: {
         'antigravity.google/conversation_id': 'subagent-conv-1',
         'antigravity.google/parent_conversation_id': 'main-conv-1',
@@ -1951,7 +1951,7 @@ test('R1-9: Codex Desktop caller list_conversations honors config.desktop timeou
     executeBridgeTool('list_conversations', { app: 'codex', limit: 5 }, {
       stateDir: fixture.stateDir,
       metadata: { 'openai/threadId': 'desktop-caller-ctx' },
-      env: { CODEX_APP_TOOLS_PIPE_PATH: hangCatalog.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { CODEX_APP_TOOLS_PIPE_PATH: hangCatalog.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
       desktop: { connectMs: 120, catalogMs: 150, listMs: 150, budgetMs: 500 },
     }),
     err => err.reason === 'route_unverified',
@@ -1970,7 +1970,7 @@ test('R1-9: Codex Desktop caller list_conversations honors config.desktop timeou
     executeBridgeTool('list_conversations', { app: 'codex', limit: 5 }, {
       stateDir: fixture.stateDir,
       metadata: { 'openai/threadId': 'desktop-caller-ctx-2' },
-      env: { CODEX_APP_TOOLS_PIPE_PATH: hangList.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { CODEX_APP_TOOLS_PIPE_PATH: hangList.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
       desktop: { connectMs: 120, catalogMs: 500, listMs: 150, budgetMs: 1000 },
     }),
     err => err.reason === 'route_unverified',
@@ -1989,7 +1989,7 @@ test('R1-9: Codex Desktop caller list_conversations honors config.desktop timeou
     stateDir: fixture.stateDir,
     registryDir: path.join(fixture.root, 'absent'),
     parentPid: 2_147_483_647,
-    env: { CODEX_APP_TOOLS_PIPE_PATH: stallUnsaved.pipePath, CODEX_THREAD_ID: 'unsaved-ctx', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: stallUnsaved.pipePath, CODEX_THREAD_ID: 'unsaved-ctx', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   const contextDetail = doc.checks.find(c => c.name === 'codex_context').detail;
   assert.match(contextDetail, /1 live pipe, 1 context\.\)$/);
@@ -2187,7 +2187,7 @@ test('R2-2: cold pipe dying with ENDPOINT_GONE between tools/list and list_threa
 
     const doc = await executeBridgeTool('bridge_doctor', {}, {
       ...claudeCaller(fixture),
-      env: { ...claudeCaller(fixture).env, MULTI_AGENT_BRIDGE_LOG: 'debug' },
+      env: { ...claudeCaller(fixture).env, GOTCONTEXT_BRIDGE_LOG: 'debug' },
     });
     assert.equal(doc.checks.find(c => c.name === 'codex_tools').status, 'fail', 'gone cold pipe must revert report.compatible to 0');
     assert.equal(doc.checks.find(c => c.name === 'codex_context').status, 'fail');
@@ -2286,7 +2286,7 @@ test('R2-4: call phase transitions cover list_conversations caller hooks, termin
       executeBridgeTool('list_conversations', { app: 'codex' }, {
         stateDir: fixture.stateDir,
         registryDir: path.join(fixture.root, 'absent'),
-        env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+        env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
         signal: agCall.signal,
         metadata: {
           'antigravity.google/conversation_id': 'ag-sub-phase',
@@ -2310,7 +2310,7 @@ test('R2-4: call phase transitions cover list_conversations caller hooks, termin
         registryDir: path.join(fixture.root, 'absent'),
         opencodeClient: true,
         metadata: { 'ai.opencode/sessionID': 'ses_phase_oc_1' },
-        env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+        env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
         signal: ocCall.signal,
         opencode: {
           url: 'http://127.0.0.1:49222',
@@ -2385,7 +2385,7 @@ test('R2-4: call phase transitions cover list_conversations caller hooks, termin
         stateDir: fixture.stateDir,
         registryDir: path.join(fixture.root, 'absent'),
         metadata: { 'openai/threadId': 'r2-4-precheck-owner' },
-        env: { CODEX_APP_TOOLS_PIPE_PATH: codexPipe, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+        env: { CODEX_APP_TOOLS_PIPE_PATH: codexPipe, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
         signal: precheckCall.signal,
       }),
       err => err.code === 'BRIDGE_DEADLINE' && err.phase === 'precheck' && /during pre-write verification/.test(err.message),
@@ -2587,7 +2587,7 @@ test('R2-6: readPanelEnvValue honors last-key case-insensitive env lookup on win
     stateDir: fixture.stateDir,
     registryDir,
     metadata: { 'x-codex-turn-metadata': { thread_id: owner } },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: pipe, MULTI_AGENT_BRIDGE_DAEMON: 'off', ...env },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: pipe, GOTCONTEXT_BRIDGE_DAEMON: 'off', ...env },
     antigravity,
   });
   const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -2613,7 +2613,7 @@ test('R2-6: readPanelEnvValue honors last-key case-insensitive env lookup on win
   await Promise.all([pOverride, pDirA, pDirB, pCleared]);
 });
 
-test('R2-7: bridge_doctor preserves invalid_argument detail and diagnosis for OpenCode callers with invalid MULTI_AGENT_BRIDGE_OPENCODE_URL', async t => {
+test('R2-7: bridge_doctor preserves invalid_argument detail and diagnosis for OpenCode callers with invalid GOTCONTEXT_BRIDGE_OPENCODE_URL', async t => {
   const fixture = await nativeFixture(t);
   const badUrl = 'https://remote.example.com:4096/secret-path';
   const doc = await executeBridgeTool('bridge_doctor', {}, {
@@ -2622,8 +2622,8 @@ test('R2-7: bridge_doctor preserves invalid_argument detail and diagnosis for Op
     opencodeClient: true,
     metadata: { 'ai.opencode/sessionID': 'ses_invalid_url_1' },
     env: {
-      MULTI_AGENT_BRIDGE_OPENCODE_URL: badUrl,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_OPENCODE_URL: badUrl,
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   assert.equal(doc.application, 'opencode');
@@ -2638,7 +2638,7 @@ test('R2-7: bridge_doctor preserves invalid_argument detail and diagnosis for Op
   );
   assert.deepEqual(doc.diagnosis, {
     reason: 'invalid_argument',
-    next_action: 'Set MULTI_AGENT_BRIDGE_OPENCODE_URL to a loopback http:// URL with an explicit port (for example http://127.0.0.1:4096).',
+    next_action: 'Set GOTCONTEXT_BRIDGE_OPENCODE_URL to a loopback http:// URL with an explicit port (for example http://127.0.0.1:4096).',
   });
   assert.equal(JSON.stringify(doc).includes(badUrl), false, 'bridge_doctor must never echo raw invalid URL');
 });
@@ -2650,7 +2650,7 @@ test('R4-1: list_conversations swallows only unidentified Antigravity misses and
     stateDir: fixture.stateDir,
     registryDir: emptyRegistry,
     antigravityClient: true,
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   // 1. Hookless main-session list_conversations (unidentified: true) succeeds cleanly.
@@ -3077,7 +3077,7 @@ test('R7-8: diagnostics logs delivery_unconfirmed on deliveryUnknown, rescans on
     fs.mkdirSync(fixture.stateDir, { recursive: true, mode: 0o700 });
     resetDiagnosticsCache();
     const fixedNow = Date.UTC(2026, 11, 20, 12, 0, 0);
-    const opts = { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, now: () => fixedNow };
+    const opts = { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, now: () => fixedNow };
     diagEvent({ comp: 'mcp', lvl: 'info', op: 'rpc', detail: 'before_rollover' }, opts);
 
     const diagDir = path.join(fixture.stateDir, 'diagnostics');
@@ -3097,7 +3097,7 @@ test('R7-8: diagnostics logs delivery_unconfirmed on deliveryUnknown, rescans on
     fs.mkdirSync(fixture.stateDir, { recursive: true, mode: 0o700 });
     resetDiagnosticsCache();
     const fixedNow = Date.UTC(2026, 11, 20, 13, 0, 0);
-    const opts = { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, now: () => fixedNow };
+    const opts = { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, now: () => fixedNow };
     diagEvent({ comp: 'mcp', lvl: 'info', op: 'rpc', detail: 'seed_nlink0' }, opts);
 
     const diagDir = path.join(fixture.stateDir, 'diagnostics');
@@ -3162,20 +3162,20 @@ test('R7-8: diagnostics logs delivery_unconfirmed on deliveryUnknown, rescans on
   }
 
   // 8e. parseLogConfig honors last-key case-insensitive lookup on win32 and exact-case on POSIX.
-  assert.deepEqual(parseLogConfig({ multi_agent_bridge_log: 'debug,stderr' }, { platform: 'win32' }), { level: 'debug', stderr: true });
+  assert.deepEqual(parseLogConfig({ gotcontext_bridge_log: 'debug,stderr' }, { platform: 'win32' }), { level: 'debug', stderr: true });
   assert.deepEqual(
-    parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: 'debug', multi_agent_bridge_log: 'error' }, { platform: 'win32' }),
+    parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: 'debug', gotcontext_bridge_log: 'error' }, { platform: 'win32' }),
     { level: 'error', stderr: false },
   );
   assert.deepEqual(
-    parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: 'debug', multi_agent_bridge_log: '' }, { platform: 'win32' }),
+    parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: 'debug', gotcontext_bridge_log: '' }, { platform: 'win32' }),
     { level: 'warn', stderr: false },
   );
   assert.deepEqual(
-    parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: 'debug', multi_agent_bridge_log: 'off' }, { platform: 'darwin' }),
+    parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: 'debug', gotcontext_bridge_log: 'off' }, { platform: 'darwin' }),
     { level: 'debug', stderr: false },
   );
-  assert.deepEqual(parseLogConfig({ multi_agent_bridge_log: 'debug' }, { platform: 'darwin' }), { level: 'warn', stderr: false });
+  assert.deepEqual(parseLogConfig({ gotcontext_bridge_log: 'debug' }, { platform: 'darwin' }), { level: 'warn', stderr: false });
 });
 
 test('R9 C8-P1-1: bridgeDoctor isolates per-provider sub-budget timeouts and unexpected errors, and aborts sibling probes on outer stop', async t => {
@@ -3192,7 +3192,7 @@ test('R9 C8-P1-1: bridgeDoctor isolates per-provider sub-budget timeouts and une
         stateDir: fixture.stateDir,
         registryDir: path.join(fixture.root, 'absent-registry'),
         parentPid: 2_147_483_647,
-        env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+        env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
         doctorBudgets: { antigravityMs: 40, opencodeMs: 40 },
         antigravity: {
           probe({ signal }) {
@@ -3234,7 +3234,7 @@ test('R9 C8-P1-1: bridgeDoctor isolates per-provider sub-budget timeouts and une
       stateDir: fixture.stateDir,
       registryDir: path.join(fixture.root, 'absent-registry'),
       parentPid: 2_147_483_647,
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
       antigravity: {
         async probe() {
           throw new Error('private secret antigravity explosion');
@@ -3267,7 +3267,7 @@ test('R9 C8-P1-1: bridgeDoctor isolates per-provider sub-budget timeouts and une
         stateDir: fixture.stateDir,
         registryDir: path.join(fixture.root, 'absent-registry'),
         parentPid: 2_147_483_647,
-        env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+        env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
         signal: ac.signal,
         antigravity: {
           probe({ signal }) {
@@ -3321,7 +3321,7 @@ test('R9 C8-P2-6: inspectStateDirectory retries transient probe cleanup errors a
       stateDir: fixture.stateDir,
       registryDir: path.join(fixture.root, 'absent-registry'),
       parentPid: 2_147_483_647,
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     });
     t.mock.restoreAll();
     assert.equal(unlinkFaults, 2);
@@ -3363,7 +3363,7 @@ test('R9 C8-P2-6: inspectStateDirectory retries transient probe cleanup errors a
       stateDir: fixture.stateDir,
       registryDir: path.join(fixture.root, 'absent-registry'),
       parentPid: 2_147_483_647,
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     });
     t.mock.restoreAll();
     assert.ok(linkUnlinkHits >= 2, 'must retry transient unlink failure before giving up');
@@ -3410,7 +3410,7 @@ test('R9 C8-P2-7: runCoalescedPanelScan disposes upstream deadline timer immedia
       env: {
         CODEX_APP_TOOLS_PIPE_PATH: process.platform === 'win32' ? `\\\\.\\pipe\\unused-${randomUUID()}` : `/tmp/unused-${randomUUID().slice(0, 12)}.sock`,
         CLAUDE_CONFIG_DIR: claudeConfigDir,
-        MULTI_AGENT_BRIDGE_DAEMON: 'off',
+        GOTCONTEXT_BRIDGE_DAEMON: 'off',
       },
       antigravity: {
         list({ signal }) {

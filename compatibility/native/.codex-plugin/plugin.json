@@ -1,13 +1,13 @@
 {
-  "name": "multi-agent-bridge",
+  "name": "gotcontext-bridge",
   "version": "2.1.2",
   "description": "Asynchronous two-way MCP bridge between Claude Code, Codex, Google Antigravity, and OpenCode conversations.",
   "author": {
-    "name": "KeeVeeG",
-    "url": "https://github.com/KeeVeeG"
+    "name": "oimiragieo",
+    "url": "https://github.com/oimiragieo"
   },
-  "homepage": "https://github.com/KeeVeeG/multi-agent-bridge",
-  "repository": "https://github.com/KeeVeeG/multi-agent-bridge",
+  "homepage": "https://github.com/oimiragieo/gotcontext-bridge",
+  "repository": "https://github.com/oimiragieo/gotcontext-bridge",
   "license": "MIT",
   "keywords": [
     "claude-code",
@@ -30,7 +30,7 @@
   ],
   "skills": "./skills/",
   "mcpServers": {
-    "multi-agent-bridge": {
+    "gotcontext-bridge": {
       "command": "node",
       "cwd": "./",
       "args": [
@@ -45,18 +45,18 @@
         "PATH",
         "XDG_STATE_HOME",
         "CLAUDE_CONFIG_DIR",
-        "MULTI_AGENT_BRIDGE_STATE_DIR",
-        "MULTI_AGENT_BRIDGE_REGISTRY_DIR",
-        "MULTI_AGENT_BRIDGE_CODEX_BIN",
-        "MULTI_AGENT_BRIDGE_DAEMON",
-        "MULTI_AGENT_BRIDGE_SSH_HOST",
-        "MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN",
-        "MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST",
-        "MULTI_AGENT_BRIDGE_OPENCODE_URL",
-        "MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE",
-        "MULTI_AGENT_BRIDGE_OPENCODE_USERNAME",
-        "MULTI_AGENT_BRIDGE_OPENCODE_BIN",
-        "MULTI_AGENT_BRIDGE_LOG",
+        "GOTCONTEXT_BRIDGE_STATE_DIR",
+        "GOTCONTEXT_BRIDGE_REGISTRY_DIR",
+        "GOTCONTEXT_BRIDGE_CODEX_BIN",
+        "GOTCONTEXT_BRIDGE_DAEMON",
+        "GOTCONTEXT_BRIDGE_SSH_HOST",
+        "GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN",
+        "GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST",
+        "GOTCONTEXT_BRIDGE_OPENCODE_URL",
+        "GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE",
+        "GOTCONTEXT_BRIDGE_OPENCODE_USERNAME",
+        "GOTCONTEXT_BRIDGE_OPENCODE_BIN",
+        "GOTCONTEXT_BRIDGE_LOG",
         "CLAUDE_CODEX_BRIDGE_STATE_DIR",
         "CODEX_CLAUDE_BRIDGE_STATE_DIR",
         "CLAUDE_CODEX_BRIDGE_REGISTRY_DIR",
@@ -74,19 +74,19 @@
     "hooks": {}
   },
   "interface": {
-    "displayName": "Multi-Agent Bridge",
+    "displayName": "GotContext Bridge",
     "shortDescription": "Send messages between Claude Code, Codex, Google Antigravity, and OpenCode.",
     "longDescription": "Find conversations and send text between Claude Code, Codex, Google Antigravity (App, IDE, and CLI), and OpenCode (v2+). Works across desktop apps, IDEs, and terminals in any combination. Any peer can start a conversation or reply. Windows uses native local transports; macOS reaches local Claude, Antigravity, and OpenCode directly and Codex through a configured SSH host.",
-    "developerName": "KeeVeeG",
+    "developerName": "oimiragieo",
     "category": "Productivity",
     "capabilities": [
       "Read",
       "Write"
     ],
-    "websiteURL": "https://github.com/KeeVeeG/multi-agent-bridge",
-    "supportURL": "https://github.com/KeeVeeG/multi-agent-bridge/issues",
-    "privacyPolicyURL": "https://github.com/KeeVeeG/multi-agent-bridge/blob/main/docs/PRIVACY.md",
-    "termsOfServiceURL": "https://github.com/KeeVeeG/multi-agent-bridge/blob/main/docs/TERMS.md",
+    "websiteURL": "https://github.com/oimiragieo/gotcontext-bridge",
+    "supportURL": "https://github.com/oimiragieo/gotcontext-bridge/issues",
+    "privacyPolicyURL": "https://github.com/oimiragieo/gotcontext-bridge/blob/main/docs/PRIVACY.md",
+    "termsOfServiceURL": "https://github.com/oimiragieo/gotcontext-bridge/blob/main/docs/TERMS.md",
     "composerIcon": "./assets/bridge.svg",
     "composerIconDark": "./assets/bridge-dark.svg",
     "logo": "./assets/bridge.svg",

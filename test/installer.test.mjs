@@ -27,7 +27,7 @@ function fixture(t) {
   return { homeDir, marketplacePath };
 }
 
-const previousFile = file => path.join(path.dirname(file), '.multi-agent-bridge-backups', path.basename(file) + '.previous');
+const previousFile = file => path.join(path.dirname(file), '.gotcontext-bridge-backups', path.basename(file) + '.previous');
 
 function installationOptions(homeDir) {
   return { homeDir, env: {}, log() {}, execute() { return '[]'; } };
@@ -293,7 +293,7 @@ test('both staged plugins share a profile state path despite different MSIX LOCA
   const { homeDir } = fixture(t);
   const sourceFile = path.join(root, '.claude-plugin/plugin.json');
   const sourceBefore = fs.readFileSync(sourceFile, 'utf8');
-  const expected = path.join(homeDir, '.local', 'share', 'multi-agent-bridge');
+  const expected = path.join(homeDir, '.local', 'share', 'gotcontext-bridge');
   const statePaths = [];
   for (const application of ['Codex', 'Claude']) {
     const localAppData = path.join(homeDir, 'Packages', application, 'LocalCache', 'Local');
@@ -302,10 +302,10 @@ test('both staged plugins share a profile state path despite different MSIX LOCA
     assert.ok(path.isAbsolute(prepared.stateDir));
     assert.ok(!prepared.stateDir.startsWith(localAppData));
     for (const manifestDirectory of ['.codex-plugin', '.claude-plugin']) {
-      statePaths.push(stagedServer(prepared.destination, manifestDirectory).env.MULTI_AGENT_BRIDGE_STATE_DIR);
+      statePaths.push(stagedServer(prepared.destination, manifestDirectory).env.GOTCONTEXT_BRIDGE_STATE_DIR);
     }
     const canonicalMcp = JSON.parse(fs.readFileSync(path.join(prepared.destination, 'config/mcp-source.json'), 'utf8'));
-    assert.equal(canonicalMcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_STATE_DIR, expected);
+    assert.equal(canonicalMcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_STATE_DIR, expected);
     assert.equal(fs.existsSync(path.join(prepared.destination, 'plugin.json')), false, 'native install must retain Codex env_vars forwarding');
     assert.equal(fs.existsSync(path.join(prepared.destination, 'mcp.json')), false);
     const aligned = checkManifests(prepared.destination, { allowConfiguredSource: true });
@@ -335,11 +335,11 @@ test('installer pins an explicit shared state override without changing portable
   const sourceBefore = fs.readFileSync(sourceFile, 'utf8');
   const override = path.join(homeDir, 'chosen-shared-state');
   const prepared = prepareInstallation({ sourceRoot: root, homeDir, codex: false, claude: true,
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: override, LOCALAPPDATA: path.join(homeDir, 'app-private') } });
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: override, LOCALAPPDATA: path.join(homeDir, 'app-private') } });
   const config = JSON.parse(fs.readFileSync(path.join(prepared.destination, '.claude-plugin/plugin.json'), 'utf8'));
   assert.equal(prepared.stateDir, override);
-  assert.equal(config.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_STATE_DIR, override);
-  assert.equal(stagedServer(prepared.destination, '.codex-plugin').env.MULTI_AGENT_BRIDGE_STATE_DIR, override);
+  assert.equal(config.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_STATE_DIR, override);
+  assert.equal(stagedServer(prepared.destination, '.codex-plugin').env.GOTCONTEXT_BRIDGE_STATE_DIR, override);
   assert.equal(fs.readFileSync(sourceFile, 'utf8'), sourceBefore);
 });
 
@@ -369,7 +369,7 @@ test('staged Claude and Codex configurations start the complete MCP catalog from
   assert.ok(claude.args.some(value => value.includes('${CLAUDE_PLUGIN_ROOT}')));
   const expectedTools = ['bridge_doctor', 'bridge_panel', 'list_conversations', 'list_deliveries', 'panel_history', 'panel_retry_notice', 'panel_send', 'send'];
   for (const [application, config] of [['Codex', codex], ['Claude', claude]]) {
-    assert.equal(config.env.MULTI_AGENT_BRIDGE_STATE_DIR, prepared.stateDir);
+    assert.equal(config.env.GOTCONTEXT_BRIDGE_STATE_DIR, prepared.stateDir);
     const env = { ...process.env, ...config.env, HOME: homeDir, USERPROFILE: homeDir, LOCALAPPDATA: path.join(homeDir, `${application} app cache`) };
     for (const key of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_APP_TOOLS_PIPE_PATH',
       'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN']) delete env[key];
@@ -449,16 +449,16 @@ test('a native deployment can prepare a new installation without depending on th
   assert.equal(bundle.native, true);
   assert.equal(bundle.manifest.version, `${JSON.parse(fs.readFileSync(path.join(root, 'plugin.json'), 'utf8')).version}+codex.${second.build}`);
   assert.equal(bundle.packageJson.version, bundle.manifest.version);
-  assert.equal(bundle.mcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_STATE_DIR, second.stateDir);
-  assert.equal(stagedServer(second.destination, '.codex-plugin').env.MULTI_AGENT_BRIDGE_STATE_DIR, second.stateDir);
-  assert.equal(stagedServer(second.destination, '.claude-plugin').env.MULTI_AGENT_BRIDGE_STATE_DIR, second.stateDir);
+  assert.equal(bundle.mcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_STATE_DIR, second.stateDir);
+  assert.equal(stagedServer(second.destination, '.codex-plugin').env.GOTCONTEXT_BRIDGE_STATE_DIR, second.stateDir);
+  assert.equal(stagedServer(second.destination, '.claude-plugin').env.GOTCONTEXT_BRIDGE_STATE_DIR, second.stateDir);
   assert.ok(stagedServer(second.destination, '.codex-plugin').env_vars.includes('CODEX_APP_TOOLS_PIPE_PATH'));
 });
 
 test('explicit Claude permission grant creates only the exact send allow rule', t => {
   const { homeDir } = fixture(t);
   const settingsFile = path.join(homeDir, '.claude', 'settings.json');
-  assert.equal(CLAUDE_SEND_PERMISSION, 'mcp__plugin_multi-agent-bridge_multi-agent-bridge__send');
+  assert.equal(CLAUDE_SEND_PERMISSION, 'mcp__plugin_gotcontext-bridge_gotcontext-bridge__send');
   grantClaudeSendPermission({ homeDir, env: {} });
   assert.deepEqual(JSON.parse(fs.readFileSync(settingsFile, 'utf8')), {
     permissions: { allow: [CLAUDE_SEND_PERMISSION] },
@@ -811,12 +811,12 @@ test('R4 P2-5: claude plugin marketplace add rollback uses selectsStage known_ma
         execute(app, args) {
           if (args[0] === '--version') return '1';
           if (app === 'claude' && args[1] === 'marketplace') {
-            if (args[2] === 'list') return JSON.stringify(marketPresent ? [{ name: 'multi-agent-local' }] : []);
+            if (args[2] === 'list') return JSON.stringify(marketPresent ? [{ name: 'gotcontext-bridge-local' }] : []);
             if (args[2] === 'add') {
               marketPresent = true;
               fs.mkdirSync(path.dirname(knownPath), { recursive: true });
               fs.writeFileSync(knownPath, JSON.stringify({
-                'multi-agent-local': { installLocation: args[3] },
+                'gotcontext-bridge-local': { installLocation: args[3] },
               }));
               throw new Error('simulated marketplace add failure after writing known_marketplaces.json');
             }
@@ -852,12 +852,12 @@ test('R4 P2-5: claude plugin marketplace add rollback uses selectsStage known_ma
         execute(app, args) {
           if (args[0] === '--version') return '1';
           if (app === 'claude' && args[1] === 'marketplace') {
-            if (args[2] === 'list') return JSON.stringify(marketPresent ? [{ name: 'multi-agent-local' }] : []);
+            if (args[2] === 'list') return JSON.stringify(marketPresent ? [{ name: 'gotcontext-bridge-local' }] : []);
             if (args[2] === 'add') {
               marketPresent = true;
               fs.mkdirSync(path.dirname(knownPath), { recursive: true });
               fs.writeFileSync(knownPath, JSON.stringify({
-                'multi-agent-local': { installLocation: foreignDir },
+                'gotcontext-bridge-local': { installLocation: foreignDir },
               }));
               throw new Error('simulated marketplace add failure');
             }
@@ -876,35 +876,35 @@ test('R4 P2-5: claude plugin marketplace add rollback uses selectsStage known_ma
   }
 });
 
-test('R5 P2-1: primary installer pins valid MULTI_AGENT_BRIDGE_LOG (case-normalized) and fails closed preflight on invalid values', async t => {
+test('R5 P2-1: primary installer pins valid GOTCONTEXT_BRIDGE_LOG (case-normalized) and fails closed preflight on invalid values', async t => {
   for (const [input, expected] of [['debug', 'debug'], ['  Info,StdErr  ', 'info,stderr']]) {
     const { homeDir } = fixture(t);
     const prepared = await main(['--claude', '--prepare-only'], {
       homeDir,
-      env: { MULTI_AGENT_BRIDGE_LOG: input },
+      env: { GOTCONTEXT_BRIDGE_LOG: input },
       log() {},
       execute() { assert.fail('must not run CLIs'); },
     });
     const sourceMcp = JSON.parse(fs.readFileSync(path.join(prepared.destination, 'config', 'mcp-source.json'), 'utf8'));
-    assert.equal(sourceMcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_LOG, expected);
-    assert.equal(stagedServer(prepared.destination, '.codex-plugin').env.MULTI_AGENT_BRIDGE_LOG, expected);
-    assert.equal(stagedServer(prepared.destination, '.claude-plugin').env.MULTI_AGENT_BRIDGE_LOG, expected);
+    assert.equal(sourceMcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_LOG, expected);
+    assert.equal(stagedServer(prepared.destination, '.codex-plugin').env.GOTCONTEXT_BRIDGE_LOG, expected);
+    assert.equal(stagedServer(prepared.destination, '.claude-plugin').env.GOTCONTEXT_BRIDGE_LOG, expected);
     assert.equal(
-      checkManifests(prepared.destination, { allowConfiguredSource: true }).mcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_LOG,
+      checkManifests(prepared.destination, { allowConfiguredSource: true }).mcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_LOG,
       expected,
     );
   }
 
-  for (const invalid of ['verbose', 'debug,stdout', 'debug, stderr', '   ', 'debug\n', '${MULTI_AGENT_BRIDGE_LOG}']) {
+  for (const invalid of ['verbose', 'debug,stdout', 'debug, stderr', '   ', 'debug\n', '${GOTCONTEXT_BRIDGE_LOG}']) {
     const { homeDir } = fixture(t);
     await assert.rejects(
       main(['--claude', '--prepare-only'], {
         homeDir,
-        env: { MULTI_AGENT_BRIDGE_LOG: invalid },
+        env: { GOTCONTEXT_BRIDGE_LOG: invalid },
         log() {},
         execute() { assert.fail('must not run CLIs'); },
       }),
-      /MULTI_AGENT_BRIDGE_LOG/,
+      /GOTCONTEXT_BRIDGE_LOG/,
     );
     assert.equal(fs.existsSync(path.join(homeDir, 'plugins')), false, `invalid ${JSON.stringify(invalid)} must fail preflight before creating ~/plugins`);
   }
@@ -952,7 +952,7 @@ test('R5 P2-2: primary backup pruning uses removeVerifiedTree and preserves conc
 });
 
 test('R7 Item 2 & Item 8: resolveInstallEnv validates inherited SSH host, uses last-key case-insensitive env lookup, trims/validates path vars, and rejects non-.exe Codex bin on Windows', async t => {
-  // 1. Inherited invalid empty MULTI_AGENT_BRIDGE_SSH_HOST from sourceConfig is rejected in resolveInstallEnv.
+  // 1. Inherited invalid empty GOTCONTEXT_BRIDGE_SSH_HOST from sourceConfig is rejected in resolveInstallEnv.
   {
     const { homeDir } = fixture(t);
     const customSource = path.join(homeDir, 'custom-source');
@@ -964,7 +964,7 @@ test('R7 Item 2 & Item 8: resolveInstallEnv validates inherited SSH host, uses l
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       fs.copyFileSync(src, dst);
     }
-    sourceMcp.mcpServers[PLUGIN_NAME].env = { MULTI_AGENT_BRIDGE_SSH_HOST: '' };
+    sourceMcp.mcpServers[PLUGIN_NAME].env = { GOTCONTEXT_BRIDGE_SSH_HOST: '' };
     fs.writeFileSync(path.join(customSource, 'mcp.json'), JSON.stringify(sourceMcp, null, 2) + '\n');
     assert.throws(
       () => prepareInstallation({ sourceRoot: customSource, homeDir: path.join(homeDir, 'profile'), env: {}, codex: false, claude: true, log() {} }),
@@ -972,13 +972,13 @@ test('R7 Item 2 & Item 8: resolveInstallEnv validates inherited SSH host, uses l
     );
 
     // Valid inherited alias is preserved.
-    sourceMcp.mcpServers[PLUGIN_NAME].env = { MULTI_AGENT_BRIDGE_SSH_HOST: 'inherited-box' };
+    sourceMcp.mcpServers[PLUGIN_NAME].env = { GOTCONTEXT_BRIDGE_SSH_HOST: 'inherited-box' };
     fs.writeFileSync(path.join(customSource, 'mcp.json'), JSON.stringify(sourceMcp, null, 2) + '\n');
     const okPrepared = prepareInstallation({ sourceRoot: customSource, homeDir: path.join(homeDir, 'profile-ok'), env: {}, codex: false, claude: true, log() {} });
-    assert.equal(stagedServer(okPrepared.destination, '.codex-plugin').env.MULTI_AGENT_BRIDGE_SSH_HOST, 'inherited-box');
+    assert.equal(stagedServer(okPrepared.destination, '.codex-plugin').env.GOTCONTEXT_BRIDGE_SSH_HOST, 'inherited-box');
   }
 
-  // 2. Trim and validate CLAUDE_CONFIG_DIR, CODEX_HOME, MULTI_AGENT_BRIDGE_REGISTRY_DIR, and XDG_CONFIG_HOME.
+  // 2. Trim and validate CLAUDE_CONFIG_DIR, CODEX_HOME, GOTCONTEXT_BRIDGE_REGISTRY_DIR, and XDG_CONFIG_HOME.
   {
     const { homeDir } = fixture(t);
     const customClaude = path.join(homeDir, 'trimmed-claude');
@@ -992,7 +992,7 @@ test('R7 Item 2 & Item 8: resolveInstallEnv validates inherited SSH host, uses l
       env: {
         CLAUDE_CONFIG_DIR: `  ${customClaude}  `,
         CODEX_HOME: `\t${customCodex}\t`,
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: ` ${customRegistry} `,
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: ` ${customRegistry} `,
         XDG_CONFIG_HOME: '   ',
       },
       log() {},
@@ -1000,7 +1000,7 @@ test('R7 Item 2 & Item 8: resolveInstallEnv validates inherited SSH host, uses l
     const pinned = stagedServer(prepared.destination, '.codex-plugin').env;
     assert.equal(pinned.CLAUDE_CONFIG_DIR, path.resolve(customClaude));
     assert.equal(pinned.CODEX_HOME, path.resolve(customCodex));
-    assert.equal(pinned.MULTI_AGENT_BRIDGE_REGISTRY_DIR, path.resolve(customRegistry));
+    assert.equal(pinned.GOTCONTEXT_BRIDGE_REGISTRY_DIR, path.resolve(customRegistry));
 
     // Whitespace-only values are ignored (not pinned).
     const { homeDir: wsHome } = fixture(t);
@@ -1012,7 +1012,7 @@ test('R7 Item 2 & Item 8: resolveInstallEnv validates inherited SSH host, uses l
       env: {
         CLAUDE_CONFIG_DIR: '   ',
         CODEX_HOME: '\t ',
-        MULTI_AGENT_BRIDGE_REGISTRY_DIR: '  ',
+        GOTCONTEXT_BRIDGE_REGISTRY_DIR: '  ',
         XDG_CONFIG_HOME: '  ',
       },
       log() {},
@@ -1020,10 +1020,10 @@ test('R7 Item 2 & Item 8: resolveInstallEnv validates inherited SSH host, uses l
     const wsPinned = stagedServer(wsPrepared.destination, '.codex-plugin').env;
     assert.equal(Object.hasOwn(wsPinned, 'CLAUDE_CONFIG_DIR'), false);
     assert.equal(Object.hasOwn(wsPinned, 'CODEX_HOME'), false);
-    assert.equal(Object.hasOwn(wsPinned, 'MULTI_AGENT_BRIDGE_REGISTRY_DIR'), false);
+    assert.equal(Object.hasOwn(wsPinned, 'GOTCONTEXT_BRIDGE_REGISTRY_DIR'), false);
 
     // Control chars, UNC prefixes, and ${ template expansions fail closed before creating ~/plugins.
-    for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'MULTI_AGENT_BRIDGE_REGISTRY_DIR', 'XDG_CONFIG_HOME']) {
+    for (const key of ['CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GOTCONTEXT_BRIDGE_REGISTRY_DIR', 'XDG_CONFIG_HOME']) {
       for (const bad of ['\\\\attacker\\share\\dir', '//attacker/share/dir', '/tmp/${SECRET}', 'bad\npath', 'bad\rpath', 'bad\0path']) {
         const { homeDir: badHome } = fixture(t);
         await assert.rejects(
@@ -1043,59 +1043,59 @@ test('R7 Item 2 & Item 8: resolveInstallEnv validates inherited SSH host, uses l
     const customCodex = path.join(homeDir, 'win-codex-lower');
     const customReg = path.join(homeDir, 'win-reg-lower');
     const env = {
-      MULTI_AGENT_BRIDGE_SSH_HOST: 'bad;cmd',
-      multi_agent_bridge_ssh_host: 'win-alias',
+      GOTCONTEXT_BRIDGE_SSH_HOST: 'bad;cmd',
+      gotcontext_bridge_ssh_host: 'win-alias',
       CLAUDE_CONFIG_DIR: '\\\\ignored-first\\share',
       claude_config_dir: customClaude,
       codex_home: customCodex,
-      multi_agent_bridge_registry_dir: customReg,
-      multi_agent_bridge_daemon: 'off',
-      multi_agent_bridge_antigravity_host: 'off',
-      multi_agent_bridge_opencode_url: 'http://127.0.0.1:4199',
-      multi_agent_bridge_opencode_username: 'winuser',
-      multi_agent_bridge_log: 'INFO',
+      gotcontext_bridge_registry_dir: customReg,
+      gotcontext_bridge_daemon: 'off',
+      gotcontext_bridge_antigravity_host: 'off',
+      gotcontext_bridge_opencode_url: 'http://127.0.0.1:4199',
+      gotcontext_bridge_opencode_username: 'winuser',
+      gotcontext_bridge_log: 'INFO',
     };
     const prepared = prepareInstallation({ sourceRoot: root, homeDir, codex: false, claude: true, env, log() {} });
     const pinned = stagedServer(prepared.destination, '.codex-plugin').env;
-    assert.equal(pinned.MULTI_AGENT_BRIDGE_SSH_HOST, 'win-alias');
+    assert.equal(pinned.GOTCONTEXT_BRIDGE_SSH_HOST, 'win-alias');
     assert.equal(pinned.CLAUDE_CONFIG_DIR, path.resolve(customClaude));
     assert.equal(pinned.CODEX_HOME, path.resolve(customCodex));
-    assert.equal(pinned.MULTI_AGENT_BRIDGE_REGISTRY_DIR, path.resolve(customReg));
-    assert.equal(pinned.MULTI_AGENT_BRIDGE_DAEMON, 'off');
-    assert.equal(pinned.MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST, 'off');
-    assert.equal(pinned.MULTI_AGENT_BRIDGE_OPENCODE_URL, 'http://127.0.0.1:4199');
-    assert.equal(pinned.MULTI_AGENT_BRIDGE_OPENCODE_USERNAME, 'winuser');
-    assert.equal(pinned.MULTI_AGENT_BRIDGE_LOG, 'info');
+    assert.equal(pinned.GOTCONTEXT_BRIDGE_REGISTRY_DIR, path.resolve(customReg));
+    assert.equal(pinned.GOTCONTEXT_BRIDGE_DAEMON, 'off');
+    assert.equal(pinned.GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST, 'off');
+    assert.equal(pinned.GOTCONTEXT_BRIDGE_OPENCODE_URL, 'http://127.0.0.1:4199');
+    assert.equal(pinned.GOTCONTEXT_BRIDGE_OPENCODE_USERNAME, 'winuser');
+    assert.equal(pinned.GOTCONTEXT_BRIDGE_LOG, 'info');
 
     const granted = grantClaudeSendPermission({ homeDir, env });
     assert.equal(granted.settingsPath, path.join(customClaude, 'settings.json'));
     assert.equal(granted.added, true);
   }
 
-  // 4. Reject non-.exe MULTI_AGENT_BRIDGE_CODEX_BIN on Windows in both resolveInstallEnv and run().
+  // 4. Reject non-.exe GOTCONTEXT_BRIDGE_CODEX_BIN on Windows in both resolveInstallEnv and run().
   if (process.platform === 'win32') {
     for (const badBin of ['C:\\bin\\codex.cmd', 'C:\\bin\\codex.bat', 'C:\\bin\\codex.js', 'C:\\bin\\codex']) {
       const { homeDir } = fixture(t);
       await assert.rejects(
-        main(['--codex', '--prepare-only'], { homeDir, env: { MULTI_AGENT_BRIDGE_CODEX_BIN: badBin }, log() {}, execute() { assert.fail('no cli'); } }),
-        /MULTI_AGENT_BRIDGE_CODEX_BIN must point to a native Codex \.exe, not a \.cmd\/\.bat shim or script\./,
+        main(['--codex', '--prepare-only'], { homeDir, env: { GOTCONTEXT_BRIDGE_CODEX_BIN: badBin }, log() {}, execute() { assert.fail('no cli'); } }),
+        /GOTCONTEXT_BRIDGE_CODEX_BIN must point to a native Codex \.exe, not a \.cmd\/\.bat shim or script\./,
         `main must reject ${badBin}`,
       );
       assert.throws(
-        () => prepareInstallation({ sourceRoot: root, homeDir, codex: true, claude: false, env: { multi_agent_bridge_codex_bin: badBin }, log() {} }),
-        /MULTI_AGENT_BRIDGE_CODEX_BIN must point to a native Codex \.exe, not a \.cmd\/\.bat shim or script\./,
+        () => prepareInstallation({ sourceRoot: root, homeDir, codex: true, claude: false, env: { gotcontext_bridge_codex_bin: badBin }, log() {} }),
+        /GOTCONTEXT_BRIDGE_CODEX_BIN must point to a native Codex \.exe, not a \.cmd\/\.bat shim or script\./,
       );
       // Direct run() path via installApplications without custom execute.
       const prepared = prepareInstallation({ sourceRoot: root, homeDir, codex: true, claude: false, env: {}, log() {} });
       assert.throws(
-        () => installApplications(prepared, { homeDir, env: { MULTI_AGENT_BRIDGE_CODEX_BIN: badBin }, log() {} }),
-        /MULTI_AGENT_BRIDGE_CODEX_BIN must point to a native Codex \.exe, not a \.cmd\/\.bat shim or script\./,
+        () => installApplications(prepared, { homeDir, env: { GOTCONTEXT_BRIDGE_CODEX_BIN: badBin }, log() {} }),
+        /GOTCONTEXT_BRIDGE_CODEX_BIN must point to a native Codex \.exe, not a \.cmd\/\.bat shim or script\./,
       );
     }
     // Native .exe (process.execPath) succeeds cleanly.
     const { homeDir } = fixture(t);
-    const ok = prepareInstallation({ sourceRoot: root, homeDir, codex: true, claude: false, env: { MULTI_AGENT_BRIDGE_CODEX_BIN: process.execPath }, log() {} });
-    assert.equal(stagedServer(ok.destination, '.codex-plugin').env.MULTI_AGENT_BRIDGE_CODEX_BIN, process.execPath);
+    const ok = prepareInstallation({ sourceRoot: root, homeDir, codex: true, claude: false, env: { GOTCONTEXT_BRIDGE_CODEX_BIN: process.execPath }, log() {} });
+    assert.equal(stagedServer(ok.destination, '.codex-plugin').env.GOTCONTEXT_BRIDGE_CODEX_BIN, process.execPath);
   }
 });
 
@@ -1367,12 +1367,12 @@ test('R8 C10 P1-1 & IU05: writeJsonAtomic preserves prior .previous backup on ta
   }
 });
 
-test('R8 C10 P1-3: readValidatedPathEnv rejects mixed-slash UNC paths and win32 UNC resolutions, and validates MULTI_AGENT_BRIDGE_STATE_DIR before defaultStateDir', async t => {
+test('R8 C10 P1-3: readValidatedPathEnv rejects mixed-slash UNC paths and win32 UNC resolutions, and validates GOTCONTEXT_BRIDGE_STATE_DIR before defaultStateDir', async t => {
   // 1. Mixed-slash UNC paths rejected across all path env vars and binary/service path overrides.
   for (const key of [
-    'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'MULTI_AGENT_BRIDGE_REGISTRY_DIR', 'XDG_CONFIG_HOME', 'MULTI_AGENT_BRIDGE_STATE_DIR',
-    'MULTI_AGENT_BRIDGE_CODEX_BIN', 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN',
-    'MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE', 'MULTI_AGENT_BRIDGE_OPENCODE_BIN',
+    'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'GOTCONTEXT_BRIDGE_REGISTRY_DIR', 'XDG_CONFIG_HOME', 'GOTCONTEXT_BRIDGE_STATE_DIR',
+    'GOTCONTEXT_BRIDGE_CODEX_BIN', 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN',
+    'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE', 'GOTCONTEXT_BRIDGE_OPENCODE_BIN',
   ]) {
     for (const bad of ['\\/attacker\\share\\dir', '/\\attacker/share/dir']) {
       const { homeDir } = fixture(t);
@@ -1385,7 +1385,7 @@ test('R8 C10 P1-3: readValidatedPathEnv rejects mixed-slash UNC paths and win32 
     }
   }
 
-  // 2. MULTI_AGENT_BRIDGE_STATE_DIR is validated BEFORE defaultStateDir touches fs.lstatSync.
+  // 2. GOTCONTEXT_BRIDGE_STATE_DIR is validated BEFORE defaultStateDir touches fs.lstatSync.
   for (const bad of ['\\\\attacker\\share\\state', '//attacker/share/state', '\\/attacker\\share\\state', '/\\attacker/share/state', '/tmp/${SECRET}/state', 'bad\nstate', 'bad\0state']) {
     const { homeDir } = fixture(t);
     const origLstat = fs.lstatSync;
@@ -1396,9 +1396,9 @@ test('R8 C10 P1-3: readValidatedPathEnv rejects mixed-slash UNC paths and win32 
     };
     try {
       await assert.rejects(
-        main(['--claude', '--prepare-only'], { homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: bad }, log() {}, execute() { assert.fail('no cli'); } }),
-        /Invalid MULTI_AGENT_BRIDGE_STATE_DIR/,
-        `MULTI_AGENT_BRIDGE_STATE_DIR must reject ${JSON.stringify(bad)}`,
+        main(['--claude', '--prepare-only'], { homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: bad }, log() {}, execute() { assert.fail('no cli'); } }),
+        /Invalid GOTCONTEXT_BRIDGE_STATE_DIR/,
+        `GOTCONTEXT_BRIDGE_STATE_DIR must reject ${JSON.stringify(bad)}`,
       );
     } finally {
       fs.lstatSync = origLstat;
@@ -1407,7 +1407,7 @@ test('R8 C10 P1-3: readValidatedPathEnv rejects mixed-slash UNC paths and win32 
     assert.equal(fs.existsSync(path.join(homeDir, 'plugins')), false);
   }
 
-  // 3. Whitespace-only MULTI_AGENT_BRIDGE_STATE_DIR falls back to default state dir; padded valid path is trimmed.
+  // 3. Whitespace-only GOTCONTEXT_BRIDGE_STATE_DIR falls back to default state dir; padded valid path is trimmed.
   {
     const { homeDir } = fixture(t);
     const wsPrepared = prepareInstallation({
@@ -1415,10 +1415,10 @@ test('R8 C10 P1-3: readValidatedPathEnv rejects mixed-slash UNC paths and win32 
       homeDir,
       codex: false,
       claude: true,
-      env: { MULTI_AGENT_BRIDGE_STATE_DIR: '   \t ' },
+      env: { GOTCONTEXT_BRIDGE_STATE_DIR: '   \t ' },
       log() {},
     });
-    assert.equal(wsPrepared.stateDir, path.join(homeDir, '.local', 'share', 'multi-agent-bridge'));
+    assert.equal(wsPrepared.stateDir, path.join(homeDir, '.local', 'share', 'gotcontext-bridge'));
 
     const customState = path.join(homeDir, 'trimmed-state');
     const trimmedPrepared = prepareInstallation({
@@ -1426,7 +1426,7 @@ test('R8 C10 P1-3: readValidatedPathEnv rejects mixed-slash UNC paths and win32 
       homeDir,
       codex: false,
       claude: true,
-      env: { MULTI_AGENT_BRIDGE_STATE_DIR: `  ${customState}  ` },
+      env: { GOTCONTEXT_BRIDGE_STATE_DIR: `  ${customState}  ` },
       log() {},
     });
     assert.equal(trimmedPrepared.stateDir, path.resolve(customState));
@@ -1443,11 +1443,11 @@ test('R8 C10 P1-3: readValidatedPathEnv rejects mixed-slash UNC paths and win32 
     await assert.rejects(
       main(['--claude', '--prepare-only'], {
         homeDir,
-        env: { MULTI_AGENT_BRIDGE_STATE_DIR: 'relative-unc-escape' },
+        env: { GOTCONTEXT_BRIDGE_STATE_DIR: 'relative-unc-escape' },
         log() {},
         execute() { assert.fail('no cli'); },
       }),
-      /Invalid MULTI_AGENT_BRIDGE_STATE_DIR/,
+      /Invalid GOTCONTEXT_BRIDGE_STATE_DIR/,
     );
   }
 });
@@ -1603,7 +1603,7 @@ test('R9 C10 P1-2, P2-1, P2-2: privateBackupFolder marker failure cleanup, write
   {
     const { homeDir } = fixture(t);
     const target = path.join(homeDir, 'marker-fail', 'settings.json');
-    const backupDir = path.join(path.dirname(target), '.multi-agent-bridge-backups');
+    const backupDir = path.join(path.dirname(target), '.gotcontext-bridge-backups');
     const markerPath = path.join(backupDir, '.bridge-installed');
     const origWrite = fs.writeFileSync;
     let failedOnce = false;
@@ -1633,7 +1633,7 @@ test('R9 C10 P1-2, P2-1, P2-2: privateBackupFolder marker failure cleanup, write
   {
     const { homeDir } = fixture(t);
     const target = path.join(homeDir, 'finally-unlink-retry', 'config.json');
-    const backupDir = path.join(path.dirname(target), '.multi-agent-bridge-backups');
+    const backupDir = path.join(path.dirname(target), '.gotcontext-bridge-backups');
     const origUnlink = fs.unlinkSync;
     let tmpUnlinkAttempts = 0;
 
@@ -1732,7 +1732,7 @@ test('R10 C10 P1-2: privateBackupFolder unlinks partial 0-byte marker before rmd
   {
     const { homeDir } = fixture(t);
     const target = path.join(homeDir, 'partial-marker-enospc', 'settings.json');
-    const backupDir = path.join(path.dirname(target), '.multi-agent-bridge-backups');
+    const backupDir = path.join(path.dirname(target), '.gotcontext-bridge-backups');
     const markerPath = path.join(backupDir, '.bridge-installed');
     const origWrite = fs.writeFileSync;
     let failedOnce = false;
@@ -1764,7 +1764,7 @@ test('R10 C10 P1-2: privateBackupFolder unlinks partial 0-byte marker before rmd
   {
     const { homeDir } = fixture(t);
     const target = path.join(homeDir, 'competing-marker-eexist', 'settings.json');
-    const backupDir = path.join(path.dirname(target), '.multi-agent-bridge-backups');
+    const backupDir = path.join(path.dirname(target), '.gotcontext-bridge-backups');
     const markerPath = path.join(backupDir, '.bridge-installed');
     const origWrite = fs.writeFileSync;
     let raced = false;
@@ -2145,7 +2145,7 @@ test('R13 C10 P2-2: privateBackupFolder retries partial marker unlink and delete
     const { homeDir } = fixture(t);
     const parentDir = path.join(homeDir, 'p2-2-retry-cleanup');
     const target = path.join(parentDir, 'settings.json');
-    const backupDir = path.join(parentDir, '.multi-agent-bridge-backups');
+    const backupDir = path.join(parentDir, '.gotcontext-bridge-backups');
     const markerPath = path.join(backupDir, '.bridge-installed');
     const origWrite = fs.writeFileSync;
     const origUnlink = fs.unlinkSync;
@@ -2212,13 +2212,13 @@ test('R13 C10 P2-2: privateBackupFolder retries partial marker unlink and delete
     const { homeDir } = fixture(t);
     const parentDir = path.join(homeDir, 'p2-2-parent-swap');
     const outsideParent = path.join(homeDir, 'outside-backup-parent');
-    const outsideBackupDir = path.join(outsideParent, '.multi-agent-bridge-backups');
+    const outsideBackupDir = path.join(outsideParent, '.gotcontext-bridge-backups');
     const outsideMarker = path.join(outsideBackupDir, '.bridge-installed');
     fs.mkdirSync(outsideBackupDir, { recursive: true });
     fs.writeFileSync(outsideMarker, 'keep-outside-marker\n');
 
     const target = path.join(parentDir, 'settings.json');
-    const backupDir = path.join(parentDir, '.multi-agent-bridge-backups');
+    const backupDir = path.join(parentDir, '.gotcontext-bridge-backups');
     const markerPath = path.join(backupDir, '.bridge-installed');
     const origWrite = fs.writeFileSync;
     const origUnlink = fs.unlinkSync;
@@ -2267,7 +2267,7 @@ test('R13 C10 P2-2: privateBackupFolder retries partial marker unlink and delete
   {
     const { homeDir } = fixture(t);
     const target = path.join(homeDir, 'p2-2-unexpected-entry', 'settings.json');
-    const backupDir = path.join(path.dirname(target), '.multi-agent-bridge-backups');
+    const backupDir = path.join(path.dirname(target), '.gotcontext-bridge-backups');
     const markerPath = path.join(backupDir, '.bridge-installed');
     const strayFile = path.join(backupDir, 'user-note.txt');
     const origWrite = fs.writeFileSync;
@@ -2312,7 +2312,7 @@ test('R14 C10 P2-1: writeTextAtomic rechecks backup dir and temporary/backup lin
     const { homeDir } = fixture(t);
     const parentDir = path.join(homeDir, 'r14-p2-1-after-private');
     const target = path.join(parentDir, 'config.json');
-    const backupDir = path.join(parentDir, '.multi-agent-bridge-backups');
+    const backupDir = path.join(parentDir, '.gotcontext-bridge-backups');
     const markerPath = path.join(backupDir, '.bridge-installed');
     const outsideDir = path.join(homeDir, 'outside-after-private');
     fs.mkdirSync(outsideDir, { recursive: true });
@@ -2353,7 +2353,7 @@ test('R14 C10 P2-1: writeTextAtomic rechecks backup dir and temporary/backup lin
     const { homeDir } = fixture(t);
     const parentDir = path.join(homeDir, 'r14-p2-1-before-prev-dir');
     const target = path.join(parentDir, 'config.json');
-    const backupDir = path.join(parentDir, '.multi-agent-bridge-backups');
+    const backupDir = path.join(parentDir, '.gotcontext-bridge-backups');
     const outsideDir = path.join(homeDir, 'outside-before-prev-dir');
     fs.mkdirSync(parentDir, { recursive: true });
     fs.mkdirSync(outsideDir, { recursive: true });
@@ -2467,7 +2467,7 @@ test('R14 C10 P2-1: writeTextAtomic rechecks backup dir and temporary/backup lin
     const { homeDir } = fixture(t);
     const parentDir = path.join(homeDir, 'r14-p2-1-publish-dir-link');
     const target = path.join(parentDir, 'config.json');
-    const backupDir = path.join(parentDir, '.multi-agent-bridge-backups');
+    const backupDir = path.join(parentDir, '.gotcontext-bridge-backups');
     const outsideDir = path.join(homeDir, 'outside-publish-dir');
     fs.mkdirSync(outsideDir, { recursive: true });
 
@@ -2539,7 +2539,7 @@ test('R14 C10 P2-1: writeTextAtomic rechecks backup dir and temporary/backup lin
     const { homeDir } = fixture(t);
     const parentDir = path.join(homeDir, `r14-p2-1-promote-${kind}`);
     const target = path.join(parentDir, 'config.json');
-    const backupDir = path.join(parentDir, '.multi-agent-bridge-backups');
+    const backupDir = path.join(parentDir, '.gotcontext-bridge-backups');
     const backup = path.join(backupDir, 'config.json.previous');
     const outsideDir = path.join(homeDir, `outside-promote-${kind}`);
     const outsidePrev = path.join(outsideDir, 'config.json.previous');
@@ -2583,7 +2583,7 @@ test('R14 C10 P2-1: writeTextAtomic rechecks backup dir and temporary/backup lin
     const { homeDir } = fixture(t);
     const parentDir = path.join(homeDir, `r14-p2-1-finally-${kind}`);
     const target = path.join(parentDir, 'config.json');
-    const backupDir = path.join(parentDir, '.multi-agent-bridge-backups');
+    const backupDir = path.join(parentDir, '.gotcontext-bridge-backups');
     const outsideDir = path.join(homeDir, `outside-finally-${kind}`);
     fs.mkdirSync(parentDir, { recursive: true });
     fs.mkdirSync(outsideDir, { recursive: true });

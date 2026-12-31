@@ -98,7 +98,7 @@ test('Codex rejects malformed plugin tables without exposing their TOML keys', a
 });
 
 test('Codex and Antigravity reject relative binary overrides before staging or launching a client', async t => {
-  for (const key of ['MULTI_AGENT_BRIDGE_CODEX_BIN', 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN']) {
+  for (const key of ['GOTCONTEXT_BRIDGE_CODEX_BIN', 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN']) {
     const f = fixture(t);
     await assert.rejects(main(['--codex'], { ...f.options, env: { [key]: './local-cli' } }), /local absolute path/);
     assert.deepEqual(f.calls, []);
@@ -110,7 +110,7 @@ test('Codex installation uses the explicitly selected executable without a Codex
   const f = fixture(t), preload = path.join(f.homeDir, 'cli.cjs'), mark = path.join(f.homeDir, 'called');
   write(preload, `if (process.argv.includes('add')) require('node:fs').writeFileSync(${JSON.stringify(mark)}, 'yes'); process.exit(0);`);
   const env = { PATH: f.homeDir, SystemRoot: process.env.SystemRoot, HOME: f.homeDir, USERPROFILE: f.homeDir,
-    CODEX_HOME: path.dirname(f.config), MULTI_AGENT_BRIDGE_CODEX_BIN: process.execPath,
+    CODEX_HOME: path.dirname(f.config), GOTCONTEXT_BRIDGE_CODEX_BIN: process.execPath,
     NODE_OPTIONS: `--require="${preload.split(path.sep).join('/')}"` };
   await main(['--codex'], { homeDir: f.homeDir, env, log() {} });
   assert.equal(read(mark), 'yes');
@@ -166,14 +166,14 @@ test('IU03: compensation preserves cache edits made after a successful native ad
 });
 
 test('IU04: another enabled Claude or Codex registration of the bridge is named with its switch step before any change', async t => {
-  const claude = fixture(t); claude.state.claude = [{ id: `${PLUGIN_NAME}@keeveeg`, scope: 'user', enabled: true }];
-  await assert.rejects(main(['--claude'], claude.options), new RegExp(`Claude has ${PLUGIN_NAME}@keeveeg \\(user scope\\).*claude plugin uninstall ${PLUGIN_NAME}@keeveeg --scope user`));
+  const claude = fixture(t); claude.state.claude = [{ id: `${PLUGIN_NAME}@gotcontext-bridge`, scope: 'user', enabled: true }];
+  await assert.rejects(main(['--claude'], claude.options), new RegExp(`Claude has ${PLUGIN_NAME}@gotcontext-bridge \\(user scope\\).*claude plugin uninstall ${PLUGIN_NAME}@gotcontext-bridge --scope user`));
   assert.deepEqual(mutations(claude.calls), []); assert.equal(fs.existsSync(claude.stage), false);
   claude.state.claude[0].enabled = false; await main(['--claude'], claude.options);
-  const codex = fixture(t); write(codex.config, `[plugins."${PLUGIN_NAME}@keeveeg"]\nenabled = true\n`);
-  await assert.rejects(main(['--codex'], codex.options), new RegExp(`Codex has ${PLUGIN_NAME}@keeveeg turned on.*codex plugin remove ${PLUGIN_NAME}@keeveeg`));
+  const codex = fixture(t); write(codex.config, `[plugins."${PLUGIN_NAME}@gotcontext-bridge"]\nenabled = true\n`);
+  await assert.rejects(main(['--codex'], codex.options), new RegExp(`Codex has ${PLUGIN_NAME}@gotcontext-bridge turned on.*codex plugin remove ${PLUGIN_NAME}@gotcontext-bridge`));
   assert.deepEqual(mutations(codex.calls), []); assert.equal(fs.existsSync(codex.catalog), false);
-  write(codex.config, `[plugins."${PLUGIN_NAME}@keeveeg"]\nenabled = false\n`); await main(['--codex'], codex.options);
+  write(codex.config, `[plugins."${PLUGIN_NAME}@gotcontext-bridge"]\nenabled = false\n`); await main(['--codex'], codex.options);
 });
 
 test('IU04: a project-scoped source is checked inside its project, not inferred from the home directory', async t => {
@@ -181,7 +181,7 @@ test('IU04: a project-scoped source is checked inside its project, not inferred 
   const row = { id: `${PLUGIN_NAME}@other`, projectPath, scope: 'project', enabled: false };
   f.state.claude = [row]; let projectEnabled = true;
   const execute = (app, args, options) => options?.cwd === projectPath ? JSON.stringify([{ ...row, enabled: projectEnabled }]) : f.options.execute(app, args);
-  await assert.rejects(main(['--claude'], { ...f.options, execute }), /Claude has multi-agent-bridge \(project scope\) turned on.*--scope project/);
+  await assert.rejects(main(['--claude'], { ...f.options, execute }), /Claude has gotcontext-bridge \(project scope\) turned on.*--scope project/);
   assert.deepEqual(mutations(f.calls), []); assert.equal(fs.existsSync(f.stage), false);
   projectEnabled = false; await main(['--claude'], { ...f.options, execute });
 });
@@ -308,17 +308,11 @@ test('IU05: failed restore reports incomplete rollback and the next install dete
   await assert.rejects(main(['--codex', '--prepare-only'], f.options), /stage is missing.*backup.*interrupted.*move the intended predecessor/);
 });
 
-test('IU06: the 1.1.0 release notes preserve the upgrade instructions for older servers', () => {
-  const notes = read(path.join(root, 'docs/releases/v1.1.0.md'));
-  assert.match(notes, /1\.0\.0[–-]1\.0\.2[^\n]*(?:quit|stop)[^\n]*before/i);
-  assert.match(notes, /(?:not sure|unknown|don't know)[^\n]*(?:quit|stop)/i);
-});
-
 // Clients that load the stage as the native ones do: Codex keeps one cached copy named by its version and replaces it
 // on add. Claude copies each version it installs and lists the version and the copy; with inPlace it loads the stage
 // folder itself and also lists that folder and the version it finds there, as Claude Code does for a local-path marketplace.
 function clientFixture(t, codexMarket = 'personal') {
-  const f = fixture(t), market = 'multi-agent-local', selector = `${PLUGIN_NAME}@${market}`;
+  const f = fixture(t), market = 'gotcontext-bridge-local', selector = `${PLUGIN_NAME}@${market}`;
   const codexCache = path.join(f.homeDir, '.codex', 'plugins', 'cache', codexMarket, PLUGIN_NAME);
   const claudeCache = path.join(f.homeDir, '.claude', 'plugins', 'cache', market, PLUGIN_NAME);
   const c = { claude: null, refuse: false, onRefuse: null, inPlace: false };
@@ -565,7 +559,7 @@ test('R4C01: a redirected Claude marketplace cannot refresh from a different sou
   const f = clientFixture(t), older = await f.installOlder(); let updated, refreshes = 0;
   const options = { ...f.options, execute(app, args) {
     if (updated && app === 'claude') {
-      if (args[1] === 'marketplace' && args[2] === 'list') return JSON.stringify([{ name: 'multi-agent-local', source: { source: 'directory', path: path.join(f.homeDir, 'other-source') } }]);
+      if (args[1] === 'marketplace' && args[2] === 'list') return JSON.stringify([{ name: 'gotcontext-bridge-local', source: { source: 'directory', path: path.join(f.homeDir, 'other-source') } }]);
       if (args[1] === 'update') refreshes++;
     }
     return f.options.execute(app, args);

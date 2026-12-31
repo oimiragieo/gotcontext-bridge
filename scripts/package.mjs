@@ -8,7 +8,7 @@ import { waitForSharingRetry } from '../lib/state-files.mjs';
 import { PLUGIN_NAME, PORTABLE_RUNTIME_FILES, assertGeneratedTarget, checkManifests, nativeBundleEntries, runtimePackageJson } from './manifests.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const catalogName = 'keeveeg';
+const catalogName = 'gotcontext-bridge';
 const crcTable = Array.from({ length: 256 }, (_, index) => {
   let value = index;
   for (let i = 0; i < 8; i++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
@@ -172,11 +172,11 @@ export function buildPackages({ sourceRoot = root, outputDir = path.join(root, '
       put(safeChild(portable, relative), relative === 'package.json'
         ? json(runtimePackageJson(bundle.packageJson)) : fs.readFileSync(filename));
     }
-    const codexCatalog = { name: catalogName, interface: { displayName: 'Multi-Agent Bridge' }, plugins: [{
+    const codexCatalog = { name: catalogName, interface: { displayName: 'GotContext Bridge' }, plugins: [{
       name: PLUGIN_NAME, source: { source: 'local', path: `./plugins/${PLUGIN_NAME}` },
       policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' }, category: 'Productivity',
     }] };
-    const claudeCatalog = { name: catalogName, owner: { name: 'KeeVeeG' },
+    const claudeCatalog = { name: catalogName, owner: { name: 'oimiragieo' },
       description: bundle.manifest.description,
       plugins: [{ name: PLUGIN_NAME, source: `./plugins/${PLUGIN_NAME}` }],
     };

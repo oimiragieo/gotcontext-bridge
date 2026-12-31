@@ -44,29 +44,29 @@ test('a daemon that is not running is reported plainly, without the OS error, an
 });
 
 test('a missing Codex executable and the kill switch are reported as unavailable', async () => {
-  await assert.rejects(() => openDaemon({ env: { MULTI_AGENT_BRIDGE_DAEMON: '', MULTI_AGENT_BRIDGE_CODEX_BIN: '', PATH: '', LOCALAPPDATA: '', APPDATA: '' } }),
+  await assert.rejects(() => openDaemon({ env: { GOTCONTEXT_BRIDGE_DAEMON: '', GOTCONTEXT_BRIDGE_CODEX_BIN: '', PATH: '', LOCALAPPDATA: '', APPDATA: '' } }),
     error => error instanceof DaemonUnavailableError && /not found/.test(error.message));
   // A partial env must not lift the kill switch forced on the test process.
   await assert.rejects(() => openDaemon({ env: { PATH: process.env.PATH } }),
     error => error instanceof DaemonUnavailableError && /disabled/.test(error.message));
-  await assert.rejects(() => openDaemon({ env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } }),
+  await assert.rejects(() => openDaemon({ env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } }),
     error => error instanceof DaemonUnavailableError && /disabled/.test(error.message));
 });
 
 test('Windows honors a mixed-case daemon opt-out before resolving either executable', { skip: process.platform !== 'win32' }, async () => {
-  const env = { MULTI_AGENT_BRIDGE_DAEMON: '', multi_agent_bridge_daemon: 'off', MULTI_AGENT_BRIDGE_CODEX_BIN: 'absent' };
+  const env = { GOTCONTEXT_BRIDGE_DAEMON: '', gotcontext_bridge_daemon: 'off', GOTCONTEXT_BRIDGE_CODEX_BIN: 'absent' };
   await assert.rejects(openDaemon({ env }), /disabled/);
   await assert.rejects(queueToTerminalThread({ env, threadId: randomUUID(), text: 'fixture' }), /disabled/);
 });
 
 test('the kill switch accepts the usual spellings of off, and nothing else disables terminal support', async () => {
   for (const value of ['OFF', ' off ', '0', 'false', 'No', 'disabled']) {
-    await assert.rejects(() => openDaemon({ env: { MULTI_AGENT_BRIDGE_DAEMON: value } }),
+    await assert.rejects(() => openDaemon({ env: { GOTCONTEXT_BRIDGE_DAEMON: value } }),
       error => error instanceof DaemonUnavailableError && /disabled/.test(error.message), JSON.stringify(value));
-    assert.equal(await readDaemonVersions({ env: { MULTI_AGENT_BRIDGE_DAEMON: value } }), null);
+    assert.equal(await readDaemonVersions({ env: { GOTCONTEXT_BRIDGE_DAEMON: value } }), null);
   }
   for (const value of ['', 'on', 'offline']) {
-    await assert.rejects(() => openDaemon({ env: { MULTI_AGENT_BRIDGE_DAEMON: value, MULTI_AGENT_BRIDGE_CODEX_BIN: '', PATH: '', LOCALAPPDATA: '', APPDATA: '' } }),
+    await assert.rejects(() => openDaemon({ env: { GOTCONTEXT_BRIDGE_DAEMON: value, GOTCONTEXT_BRIDGE_CODEX_BIN: '', PATH: '', LOCALAPPDATA: '', APPDATA: '' } }),
       error => /not found/.test(error.message), JSON.stringify(value));
   }
 });
@@ -317,7 +317,7 @@ test('a codex.cmd shim is refused with a clear message instead of throwing from 
   const fixture = await nativeFixture(t);
   const shim = path.join(fixture.root, 'codex.cmd');
   fs.writeFileSync(shim, '');
-  const env = { MULTI_AGENT_BRIDGE_CODEX_BIN: shim, MULTI_AGENT_BRIDGE_DAEMON: '' };
+  const env = { GOTCONTEXT_BRIDGE_CODEX_BIN: shim, GOTCONTEXT_BRIDGE_DAEMON: '' };
   await assert.rejects(() => openDaemon({ env }),
     error => error instanceof DaemonUnavailableError && /must point to a native Codex \.exe/.test(error.message));
   assert.equal(await readDaemonVersions({ env }), null);
@@ -447,7 +447,7 @@ test('the queue route honors the kill switch and refuses a codex.cmd shim', asyn
   const shim = path.join(fixture.root, 'codex.cmd');
   fs.writeFileSync(shim, '');
   await assert.rejects(() => queueToTerminalThread({ threadId: QUEUE_TARGET_ID, text: 'y',
-    env: { MULTI_AGENT_BRIDGE_CODEX_BIN: shim, MULTI_AGENT_BRIDGE_DAEMON: '' } }),
+    env: { GOTCONTEXT_BRIDGE_CODEX_BIN: shim, GOTCONTEXT_BRIDGE_DAEMON: '' } }),
     error => error instanceof DaemonUnavailableError && /must point to a native Codex \.exe/.test(error.message));
 });
 
@@ -495,7 +495,7 @@ test('Wave 1C: readDaemonVersions honors AbortSignal and codexProvider.doctor fo
         {
           platform: 'win32',
           stateDir: fixture.stateDir,
-          env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+          env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
           daemonVersion: { command: process.execPath, args: ['-e', 'setTimeout(() => {}, 15000)'], timeoutMs: 10000 },
         },
         { signal: docAc.signal },
@@ -591,7 +591,7 @@ test('v2.1.1: Windows localized os error 10050/10054 suppresses optional daemon 
       unreachableStderr: `Error: failed to connect to socket at C:\\Users\\test\\.codex\\app-server-control\\app-server-control.sock\n\nCaused by:\n    Операция на сокете обнаружила отключение сети. (os error ${osErr})\n`,
     });
     let caught = null;
-    await runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' }, async () => {
+    await runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' }, async () => {
       try {
         await openDaemon({ ...down.daemon, optional: true });
       } catch (error) {
@@ -607,7 +607,7 @@ test('v2.1.1: Windows localized os error 10050/10054 suppresses optional daemon 
   const hang = await fakeDaemon(t, { silent: 'initialize' });
   let attemptTrace;
   await assert.rejects(
-    runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' }, () => {
+    runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' }, () => {
       attemptTrace = currentTraceId();
       return inquire(attempt => openDaemon({ ...hang.daemon, signal: attempt.signal, timeoutMs: attempt.timeoutMs }), { attempts: 1, attemptMs: 120 });
     }),
@@ -627,7 +627,7 @@ test('v2.1.1: Windows localized os error 10050/10054 suppresses optional daemon 
   t.after(() => call.dispose());
   let deadlineTrace;
   await assert.rejects(
-    runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' }, () => {
+    runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' }, () => {
       deadlineTrace = currentTraceId();
       return conn.request('thread/list', {}, { signal: call.signal, timeoutMs: 5_000 });
     }),
@@ -646,7 +646,7 @@ test('v2.1.1: Windows localized os error 10050/10054 suppresses optional daemon 
   t.after(() => writeConn.close());
   let mutatingTrace;
   await assert.rejects(
-    runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+    runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
       mutatingTrace = currentTraceId();
       return writeConn.request('turn/start', { threadId: QUEUE_TARGET_ID }, { mutating: true, timeoutMs: 100 });
     }),
@@ -742,7 +742,7 @@ test('R5-P2-3: DAEMON_NOT_RUNNING_RE classifies Windows ERROR_PATH_NOT_FOUND (os
       `${label}: direct openDaemon must report NOT_RUNNING_MESSAGE`,
     );
     let caught = null;
-    await runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' }, async () => {
+    await runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' }, async () => {
       try {
         await openDaemon({ ...down.daemon, optional: true });
       } catch (error) {
@@ -1013,7 +1013,7 @@ test('R7-3: optional daemon probes are bounded (auto route 6s/12s, list 6s/8s) w
   const routeStart = now;
   let routeTrace;
   const routeOutcome = await driveToSettlement(
-    runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+    runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'send', app: 'codex' }, () => {
       routeTrace = currentTraceId();
       return codexProvider.deliver({
         target: { transport: 'auto' },
@@ -1021,7 +1021,7 @@ test('R7-3: optional daemon probes are bounded (auto route 6s/12s, list 6s/8s) w
         who: { kind: 'opencode' },
         messageId: 'm-r7-3',
         message: 'hello',
-        config: { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: '' }, daemon: hang.daemon },
+        config: { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: '' }, daemon: hang.daemon },
       });
     }),
     2_000,
@@ -1041,9 +1041,9 @@ test('R7-3: optional daemon probes are bounded (auto route 6s/12s, list 6s/8s) w
   const listStart = now;
   let listTrace;
   const listOutcome = await driveToSettlement(
-    runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'list_conversations', app: 'codex' }, () => {
+    runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'list_conversations', app: 'codex' }, () => {
       listTrace = currentTraceId();
-      return codexProvider.list({}, {}, { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: '' }, daemon: hang.daemon });
+      return codexProvider.list({}, {}, { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: '' }, daemon: hang.daemon });
     }),
     2_000,
     10,
@@ -1098,7 +1098,7 @@ test('R7-5: post-open ATTEMPT_TIMEOUT does not clobber with DaemonUnavailableErr
   const slowRead = await fakeDaemon(t, { threads: [], silent: 'thread/read' });
   const ac = new AbortController();
   let initTrace;
-  const conn = await runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+  const conn = await runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'send', app: 'codex' }, () => {
     initTrace = currentTraceId();
     return openDaemon({ ...slowRead.daemon, signal: ac.signal, timeoutMs: 2_500 });
   });
@@ -1194,7 +1194,7 @@ process.stdin.on('data', chunk => {
       messageId: 'm-race',
       message: 'hi',
       signal: ac.signal,
-      config: { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: '' }, daemon: { command: process.execPath, args: [script] } },
+      config: { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: '' }, daemon: { command: process.execPath, args: [script] } },
     }),
     err => err.name === 'AbortError' || err.code === 'ABORT_ERR',
   );
@@ -1288,10 +1288,10 @@ test('R7-10: defaultFileProbe falls back to lstatSync + F_OK for Windows MSIX Ap
   assert.equal(resolveCodexExecutable({ env: { PATH: aliasDir, LOCALAPPDATA: '', APPDATA: '' }, platform: 'win32' }), aliasExe);
 
   // 2. Non-win32 does not apply the MSIX EACCES fallback.
-  assert.equal(resolveCodexExecutable({ env: { MULTI_AGENT_BRIDGE_CODEX_BIN: '/opt/codex.exe', PATH: '' }, platform: 'darwin' }), null);
+  assert.equal(resolveCodexExecutable({ env: { GOTCONTEXT_BRIDGE_CODEX_BIN: '/opt/codex.exe', PATH: '' }, platform: 'darwin' }), null);
 
   // 3. Non-.exe (codex.cmd) with EACCES is not treated as an MSIX .exe alias.
-  assert.equal(resolveCodexExecutable({ env: { MULTI_AGENT_BRIDGE_CODEX_BIN: aliasCmd, PATH: '' }, platform: 'win32' }), null);
+  assert.equal(resolveCodexExecutable({ env: { GOTCONTEXT_BRIDGE_CODEX_BIN: aliasCmd, PATH: '' }, platform: 'win32' }), null);
 
   // 4. Directory symlink, regular file EACCES, failed accessSync, and ENOENT all return null.
   for (const rejectMode of ['dir-symlink', 'regular-eacces', 'access-fail', 'enoent']) {
@@ -1461,7 +1461,7 @@ test('R9 C4-P1-1 & C4-P2-1/2/3/5: daemon stream cleanup, stdout data guards, typ
   // 5a. User abort -> killed: true, detail: 'cli_killed'.
   const cancelAc = new AbortController();
   let cancelTrace;
-  const cancelPending = runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+  const cancelPending = runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
     cancelTrace = currentTraceId();
     return queueToTerminalThread({ threadId: targetId, text: 'hi', command: 'mock-r9-exec', signal: cancelAc.signal });
   });
@@ -1476,7 +1476,7 @@ test('R9 C4-P1-1 & C4-P2-1/2/3/5: daemon stream cleanup, stdout data guards, typ
   const deadlineCall = startCall({ deadlineMs: 10_000 });
   t.after(() => deadlineCall.dispose());
   let deadlineTrace;
-  const deadlinePending = runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+  const deadlinePending = runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
     deadlineTrace = currentTraceId();
     return queueToTerminalThread({ threadId: targetId, text: 'hi', command: 'mock-r9-exec', signal: deadlineCall.signal });
   });
@@ -1578,7 +1578,7 @@ test('R10 C4-P1-1, P1-2, P1-3, P2-1 & P2-4: daemon closed-request fallback, exit
   cPostClosed.stdout.end(); // triggers stdoutEnded = true and 250 ms grace timer, while closeCause is still undefined
   let postTrace;
   await assert.rejects(
-    runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+    runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
       postTrace = currentTraceId();
       return connPost.request('thread/read', { threadId: 't-eof' });
     }),
@@ -1614,7 +1614,7 @@ test('R10 C4-P1-1, P1-2, P1-3, P2-1 & P2-4: daemon closed-request fallback, exit
   let preExitTrace;
   const tPreExit = performance.now();
   await assert.rejects(
-    runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' }, () => {
+    runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' }, () => {
       preExitTrace = currentTraceId();
       return openDaemon({ command: 'mock-r10-daemon', args: [], timeoutMs: 8_000 });
     }),
@@ -1816,7 +1816,7 @@ test('R12 C4-P2-1: postOpenCloseError classifies clean exit(0) and permission-de
     c.emit('exit', 0, null); // ends stdin + starts 250 ms grace timer; closeCause is still undefined
     let trace;
     await assert.rejects(
-      runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+      runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
         trace = currentTraceId();
         return conn.request('thread/read', { threadId: 't-clean-0' });
       }),
@@ -1848,7 +1848,7 @@ test('R12 C4-P2-1: postOpenCloseError classifies clean exit(0) and permission-de
     }
     let trace;
     await assert.rejects(
-      runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+      runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
         trace = currentTraceId();
         return conn.request('thread/read', { threadId: 't-denied' });
       }),
@@ -1970,7 +1970,7 @@ test('R13 C4-P1-2: openDaemon and request() resolve stopped signals consistently
     let trace;
     capture = true;
     await assert.rejects(
-      runWithDiagContext({ stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
+      runWithDiagContext({ stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' }, () => {
         trace = currentTraceId();
         return openDaemon({ command: 'mock-r13-daemon', args: [], signal: call.signal, timeoutMs: 5_000 });
       }),
@@ -2101,7 +2101,7 @@ test('R13 C4-P1-2: openDaemon and request() resolve stopped signals consistently
     capture = true;
     let trace;
     const pending = runWithDiagContext(
-      { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' },
+      { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' },
       () => {
         trace = currentTraceId();
         return conn.request('turn/start', { threadId: 't-mut' }, { mutating: true, signal: call.signal, timeoutMs: 80.3 });

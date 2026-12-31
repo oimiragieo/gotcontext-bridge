@@ -98,12 +98,12 @@ export function readAntigravityHostPins(configUrl = STAGED_MCP_CONFIG_URL) {
         throw error;
       }
     }
-    const server = config?.mcpServers?.['multi-agent-bridge'];
+    const server = config?.mcpServers?.['gotcontext-bridge'];
     if (!server || typeof server !== 'object' || Array.isArray(server)) throw invalid();
     const { env = {} } = server;
     if (!env || typeof env !== 'object' || Array.isArray(env) || Object.values(env).some(value =>
       typeof value !== 'string' || value.includes('${') || /[\r\n\0]/.test(value))) throw invalid();
-    for (const key of ['MULTI_AGENT_BRIDGE_STATE_DIR', 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN']) {
+    for (const key of ['GOTCONTEXT_BRIDGE_STATE_DIR', 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN']) {
       if (env[key] !== undefined && !isLocalAbsolutePath(env[key])) throw invalid();
     }
     return env;
@@ -126,7 +126,7 @@ function isTlsError(error) {
   return /\b(?:tls|ssl|psk|handshake|alert)\b/i.test(String(error.message ?? ''));
 }
 const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
-const NO_LIVE_HOST_MESSAGE = 'No live Antigravity host is registered in this bridge’s state directory. In Antigravity App, enable multi-agent-bridge-host under "sidecars" in ~/.gemini/config/config.json and restart; in Antigravity IDE, App, or CLI, start node ~/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs as a background daemon from an Antigravity chat shell.';
+const NO_LIVE_HOST_MESSAGE = 'No live Antigravity host is registered in this bridge’s state directory. In Antigravity App, enable gotcontext-bridge-host under "sidecars" in ~/.gemini/config/config.json and restart; in Antigravity IDE, App, or CLI, start node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs as a background daemon from an Antigravity chat shell.';
 const hasReason = reason => typeof reason === 'string' && Object.hasOwn(REASONS, reason);
 const SAFE_ERR_CODE_RE = /^[A-Z][A-Z0-9_]{1,39}$/;
 const SAFE_ENDPOINTS = new Set(['/health', '/list', '/get', '/send']);

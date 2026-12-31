@@ -78,20 +78,20 @@ function makeMemoryStream() {
 
 test('parseLogConfig parses valid values and defaults invalid or absent values to warn without stderr', () => {
   assert.deepEqual(parseLogConfig({}), { level: 'warn', stderr: false });
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: '' }), { level: 'warn', stderr: false });
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: '   ' }), { level: 'warn', stderr: false });
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: 'verbose' }), { level: 'warn', stderr: false });
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: 'info,stdout' }), { level: 'warn', stderr: false });
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: 'debug,stderr,extra' }), { level: 'warn', stderr: false });
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: 'debug, stderr' }), { level: 'warn', stderr: false });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: '' }), { level: 'warn', stderr: false });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: '   ' }), { level: 'warn', stderr: false });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: 'verbose' }), { level: 'warn', stderr: false });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: 'info,stdout' }), { level: 'warn', stderr: false });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: 'debug,stderr,extra' }), { level: 'warn', stderr: false });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: 'debug, stderr' }), { level: 'warn', stderr: false });
   assert.deepEqual(parseLogConfig(null), { level: 'warn', stderr: false });
 
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: 'off' }), { level: 'off', stderr: false });
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: 'off,stderr' }), { level: 'off', stderr: true });
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: 'ERROR' }), { level: 'error', stderr: false });
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: '  Warn  ' }), { level: 'warn', stderr: false });
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: 'info,stderr' }), { level: 'info', stderr: true });
-  assert.deepEqual(parseLogConfig({ MULTI_AGENT_BRIDGE_LOG: '  DeBuG,STDERR  ' }), { level: 'debug', stderr: true });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: 'off' }), { level: 'off', stderr: false });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: 'off,stderr' }), { level: 'off', stderr: true });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: 'ERROR' }), { level: 'error', stderr: false });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: '  Warn  ' }), { level: 'warn', stderr: false });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: 'info,stderr' }), { level: 'info', stderr: true });
+  assert.deepEqual(parseLogConfig({ GOTCONTEXT_BRIDGE_LOG: '  DeBuG,STDERR  ' }), { level: 'debug', stderr: true });
 });
 
 test('refuses all file and stderr writes when NODE_DEBUG or NODE_DEBUG_NATIVE is unsafe', async t => {
@@ -101,12 +101,12 @@ test('refuses all file and stderr writes when NODE_DEBUG or NODE_DEBUG_NATIVE is
   // Synthetic NODE_DEBUG_NATIVE in env
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'send', ok: false, reason: 'internal_error' },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug,stderr', NODE_DEBUG_NATIVE: 'tls' }, stderr: stderr.stream },
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug,stderr', NODE_DEBUG_NATIVE: 'tls' }, stderr: stderr.stream },
   );
   // Synthetic NODE_DEBUG in env
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'send', ok: false, reason: 'internal_error' },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug,stderr', NODE_DEBUG: 'http' }, stderr: stderr.stream },
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug,stderr', NODE_DEBUG: 'http' }, stderr: stderr.stream },
   );
 
   assert.equal(stderr.text(), '');
@@ -121,7 +121,7 @@ test('refuses all file and stderr writes when NODE_DEBUG or NODE_DEBUG_NATIVE is
     env: {
       ...process.env,
       TEST_STATE_DIR: stateDir,
-      MULTI_AGENT_BRIDGE_LOG: 'debug,stderr',
+      GOTCONTEXT_BRIDGE_LOG: 'debug,stderr',
       NODE_DEBUG: 'child_process',
     },
   });
@@ -135,7 +135,7 @@ test('stderr mirroring skips a blocked stream and resumes after drain', async t 
   let release;
   const stderr = new Writable({ highWaterMark: 1, write(_chunk, _enc, done) { release = done; } });
   const emit = () => diagEvent({ comp: 'mcp', lvl: 'warn', op: 'send', ok: false },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn,stderr' }, stderr });
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn,stderr' }, stderr });
   emit();
   const first = stderr.writableLength;
   assert.ok(first > 0);
@@ -157,7 +157,7 @@ test('stderr mirroring is opt-in only and survives async EPIPE and sync write er
   const quietStderr = makeMemoryStream();
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'send', ok: false },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, stderr: quietStderr.stream },
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, stderr: quietStderr.stream },
   );
   assert.equal(quietStderr.text(), '');
 
@@ -165,7 +165,7 @@ test('stderr mirroring is opt-in only and survives async EPIPE and sync write er
   const activeStderr = makeMemoryStream();
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'send', ok: false, reason: 'deadline' },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn,stderr' }, stderr: activeStderr.stream },
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn,stderr' }, stderr: activeStderr.stream },
   );
   const parsed = JSON.parse(activeStderr.text().trim());
   assert.equal(parsed.comp, 'mcp');
@@ -184,7 +184,7 @@ test('stderr mirroring is opt-in only and survives async EPIPE and sync write er
   assert.doesNotThrow(() => {
     diagEvent(
       { comp: 'mcp', lvl: 'error', op: 'send', ok: false },
-      { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'error,stderr' }, stderr: epipeStream },
+      { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'error,stderr' }, stderr: epipeStream },
     );
   });
   await new Promise(resolve => setImmediate(resolve));
@@ -197,7 +197,7 @@ test('stderr mirroring is opt-in only and survives async EPIPE and sync write er
   assert.doesNotThrow(() => {
     diagEvent(
       { comp: 'mcp', lvl: 'error', op: 'send', ok: false },
-      { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'error,stderr' }, stderr: throwingStream },
+      { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'error,stderr' }, stderr: throwingStream },
     );
   });
   await new Promise(resolve => setImmediate(resolve));
@@ -492,11 +492,11 @@ test('never creates missing stateDir on write, flight recorder, read, summary, o
 
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'send', ok: false },
-    { stateDir: missingStateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' } },
+    { stateDir: missingStateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' } },
   );
   await assert.rejects(
     runWithDiagContext(
-      { stateDir: missingStateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'send' },
+      { stateDir: missingStateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'send' },
       async () => { throw failure('boom', 'target_unavailable'); },
     ),
     { reason: 'target_unavailable' },
@@ -541,7 +541,7 @@ test('rejects symlink/junction diagnostics directory and symlink segment files w
 
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'send', ok: false },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' } },
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' } },
   );
   assert.equal(fs.readdirSync(outsideDir).length, 1, 'writer must not create or append through symlinked diagnostics dir');
   assert.equal(fs.readFileSync(path.join(outsideDir, 'bridge-20261211-00.jsonl'), 'utf8'), decoyLine);
@@ -553,7 +553,7 @@ test('rejects symlink/junction diagnostics directory and symlink segment files w
   fs.mkdirSync(stateDir2);
   fs.writeFileSync(path.join(stateDir2, 'diagnostics'), 'not a dir');
   assert.doesNotThrow(() => {
-    diagEvent({ comp: 'mcp', lvl: 'error' }, { stateDir: stateDir2, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' } });
+    diagEvent({ comp: 'mcp', lvl: 'error' }, { stateDir: stateDir2, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' } });
   });
   assert.deepEqual(readDiagnosticEvents({ stateDir: stateDir2 }), []);
 
@@ -575,7 +575,7 @@ test('rejects symlink/junction diagnostics directory and symlink segment files w
   if (createdFileSymlink) {
     diagEvent(
       { comp: 'mcp', lvl: 'error', op: 'send' },
-      { stateDir: stateDir3, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, now: () => fixedNow },
+      { stateDir: stateDir3, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, now: () => fixedNow },
     );
     assert.equal(fs.readFileSync(victim, 'utf8'), decoyLine, 'writer must never follow file symlink');
     assert.deepEqual(readDiagnosticEvents({ stateDir: stateDir3, now: fixedNow }), [], 'reader must never follow file symlink');
@@ -585,7 +585,7 @@ test('rejects symlink/junction diagnostics directory and symlink segment files w
 test('diagnostic segments cannot read or append through another hard link, even on a cache hit', t => {
   const stateDir = makeTempDir(t);
   const now = Date.UTC(2026, 11, 11, 12);
-  const opts = { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, now: () => now };
+  const opts = { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, now: () => now };
   const event = { comp: 'service', lvl: 'error', op: 'send' };
   diagEvent(event, opts);
   const segment = path.join(stateDir, 'diagnostics', 'bridge-20261211-00.jsonl');
@@ -618,7 +618,7 @@ test('POSIX mode checks create 0700 dir / 0600 segments and refuse group/world-a
   const stateDir = makeTempDir(t);
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'send' },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' } },
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' } },
   );
   const diagDir = path.join(stateDir, 'diagnostics');
   assert.equal(fs.lstatSync(diagDir).mode & 0o077, 0);
@@ -630,7 +630,7 @@ test('POSIX mode checks create 0700 dir / 0600 segments and refuse group/world-a
   resetDiagnosticsCache();
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'shutdown' },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' } },
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' } },
   );
   assert.deepEqual(readDiagnosticEvents({ stateDir }), []);
 });
@@ -654,7 +654,7 @@ test('rollover enforces maxSegmentBytes, keeps at most maxSegments, prunes >14d 
   // First write triggers retention pruning of >14d file while keeping 13d file
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'send', ok: false, reason: 'deadline', detail: 'seed_event' },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, maxSegmentBytes: 400, maxSegments: 4, now: () => baseNow },
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, maxSegmentBytes: 400, maxSegments: 4, now: () => baseNow },
   );
   let files = fs.readdirSync(diagDir).sort();
   assert.ok(!files.includes('bridge-20261205-00.jsonl'), '15-day-old segment must be pruned');
@@ -675,7 +675,7 @@ test('rollover enforces maxSegmentBytes, keeps at most maxSegments, prunes >14d 
       },
       {
         stateDir,
-        env: { MULTI_AGENT_BRIDGE_LOG: 'debug' },
+        env: { GOTCONTEXT_BRIDGE_LOG: 'debug' },
         maxSegmentBytes: 350,
         maxSegments: 4,
         now: () => baseNow + i * 1000,
@@ -692,7 +692,7 @@ test('rollover enforces maxSegmentBytes, keeps at most maxSegments, prunes >14d 
   fs.unlinkSync(path.join(diagDir, newest));
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'shutdown', detail: 'after_external_unlink' },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, maxSegmentBytes: 350, maxSegments: 4, now: () => baseNow + 30_000 },
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, maxSegmentBytes: 350, maxSegments: 4, now: () => baseNow + 30_000 },
   );
   const afterUnlink = readDiagnosticEvents({ stateDir, limit: 100 });
   assert.ok(afterUnlink.some(ev => ev.detail === 'after_external_unlink'));
@@ -707,7 +707,7 @@ test('rollover enforces maxSegmentBytes, keeps at most maxSegments, prunes >14d 
 
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'send', detail: 'should_trip_circuit_breaker' },
-    { stateDir: cbStateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, maxSegmentBytes: 300, maxSegments: 4, now: () => baseNow },
+    { stateDir: cbStateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, maxSegmentBytes: 300, maxSegments: 4, now: () => baseNow },
   );
   const cbFilesSameDay = fs.readdirSync(cbDiagDir).sort();
   assert.deepEqual(cbFilesSameDay, ['bridge-20261220-99.jsonl']);
@@ -717,7 +717,7 @@ test('rollover enforces maxSegmentBytes, keeps at most maxSegments, prunes >14d 
   const nextDayNow = baseNow + 86_400_000;
   diagEvent(
     { comp: 'mcp', lvl: 'error', op: 'send', detail: 'next_day_resumed' },
-    { stateDir: cbStateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, maxSegmentBytes: 300, maxSegments: 4, now: () => nextDayNow },
+    { stateDir: cbStateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, maxSegmentBytes: 300, maxSegments: 4, now: () => nextDayNow },
   );
   const cbFilesNextDay = fs.readdirSync(cbDiagDir).sort();
   assert.ok(cbFilesNextDay.includes('bridge-20261221-00.jsonl'));
@@ -868,13 +868,13 @@ test('flight recorder respects info, quietSuccess, debug, error, off levels, 32-
   // info level: quietSuccess suppresses healthy finish, non-quietSuccess writes finish only (no debug spans)
   const infoStateDir = makeTempDir(t);
   runWithDiagContext(
-    { stateDir: infoStateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'info' }, comp: 'mcp', op: 'initialize', quietSuccess: true },
+    { stateDir: infoStateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'info' }, comp: 'mcp', op: 'initialize', quietSuccess: true },
     () => { diagSpan({ phase: 'init_step' }, () => {}); },
   );
   assert.equal(readDiagnosticEvents({ stateDir: infoStateDir }).length, 0);
 
   runWithDiagContext(
-    { stateDir: infoStateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'info' }, comp: 'service', op: 'send', quietSuccess: false },
+    { stateDir: infoStateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'info' }, comp: 'service', op: 'send', quietSuccess: false },
     () => { diagSpan({ phase: 'inner_debug' }, () => {}); },
   );
   const infoEvents = readDiagnosticEvents({ stateDir: infoStateDir });
@@ -885,7 +885,7 @@ test('flight recorder respects info, quietSuccess, debug, error, off levels, 32-
   // debug level: writes every span including quietSuccess calls
   const debugStateDir = makeTempDir(t);
   runWithDiagContext(
-    { stateDir: debugStateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, comp: 'mcp', op: 'initialize', quietSuccess: true },
+    { stateDir: debugStateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, comp: 'mcp', op: 'initialize', quietSuccess: true },
     () => { diagSpan({ phase: 'debug_step' }, () => {}); },
   );
   const debugEvents = readDiagnosticEvents({ stateDir: debugStateDir });
@@ -895,7 +895,7 @@ test('flight recorder respects info, quietSuccess, debug, error, off levels, 32-
   const errStateDir = makeTempDir(t);
   let mono = 0;
   runWithDiagContext(
-    { stateDir: errStateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'error' }, comp: 'service', op: 'send', slowCallMs: 50, monoNow: () => mono },
+    { stateDir: errStateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'error' }, comp: 'service', op: 'send', slowCallMs: 50, monoNow: () => mono },
     () => { mono += 100; },
   );
   assert.equal(readDiagnosticEvents({ stateDir: errStateDir }).length, 0);
@@ -904,7 +904,7 @@ test('flight recorder respects info, quietSuccess, debug, error, off levels, 32-
   const offStateDir = makeTempDir(t);
   assert.throws(() => {
     runWithDiagContext(
-      { stateDir: offStateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'off' }, comp: 'service', op: 'send' },
+      { stateDir: offStateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'off' }, comp: 'service', op: 'send' },
       () => { throw new Error('silent'); },
     );
   }, /silent/);
@@ -913,11 +913,11 @@ test('flight recorder respects info, quietSuccess, debug, error, off levels, 32-
   // Concurrent async contexts keep distinct isolated traces
   const isoStateDir = makeTempDir(t);
   const [t1, t2] = await Promise.all([
-    runWithDiagContext({ stateDir: isoStateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'send', app: 'codex' }, async () => {
+    runWithDiagContext({ stateDir: isoStateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'send', app: 'codex' }, async () => {
       await new Promise(r => setTimeout(r, 15));
       return currentTraceId();
     }),
-    runWithDiagContext({ stateDir: isoStateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'send', app: 'claude' }, async () => {
+    runWithDiagContext({ stateDir: isoStateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, comp: 'service', op: 'send', app: 'claude' }, async () => {
       await new Promise(r => setTimeout(r, 5));
       return currentTraceId();
     }),
@@ -1095,11 +1095,11 @@ test('CLI parses flags, renders chronological table + JSONL, validates bad flags
   const now = Date.now();
   diagEvent(
     { comp: 'service', lvl: 'info', op: 'list_conversations', app: 'codex', ok: true, ms: 18, trace: 'aaaabbbbccccdddd' },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, now: () => now - 10_000 },
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, now: () => now - 10_000 },
   );
   diagEvent(
     { comp: 'service', lvl: 'error', op: 'send', app: 'claude', from: 'codex', ok: false, reason: 'target_unavailable', ms: 95, trace: '1111222233334444', detail: 'inbox_gone' },
-    { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug' }, now: () => now - 2_000 },
+    { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, now: () => now - 2_000 },
   );
 
   // Table output via real subprocess
@@ -1115,7 +1115,7 @@ test('CLI parses flags, renders chronological table + JSONL, validates bad flags
   assert.match(tableOut, /codex->claude/);
   assert.match(tableOut, /reason=target_unavailable/);
   assert.match(tableOut, /Segments: 1 \(/);
-  assert.match(tableOut, /MULTI_AGENT_BRIDGE_LOG=debug/);
+  assert.match(tableOut, /GOTCONTEXT_BRIDGE_LOG=debug/);
 
   // JSONL + --errors + --trace + --app + --op
   const { stdout: jsonOut } = await execFileAsync(process.execPath, [
@@ -1136,9 +1136,9 @@ test('CLI parses flags, renders chronological table + JSONL, validates bad flags
   const { stdout: helpOut } = await execFileAsync(process.execPath, [diagnosticsCliPath, '--help']);
   assert.match(helpOut, /--tail/);
   assert.match(helpOut, /--since/);
-  assert.match(helpOut, /MULTI_AGENT_BRIDGE_LOG/);
+  assert.match(helpOut, /GOTCONTEXT_BRIDGE_LOG/);
 
-  // Honors MULTI_AGENT_BRIDGE_STATE_DIR and --flag=value syntax when --state-dir is omitted
+  // Honors GOTCONTEXT_BRIDGE_STATE_DIR and --flag=value syntax when --state-dir is omitted
   const { stdout: envOut } = await execFileAsync(process.execPath, [
     diagnosticsCliPath,
     '--tail=1',
@@ -1146,7 +1146,7 @@ test('CLI parses flags, renders chronological table + JSONL, validates bad flags
     '--since=1h',
     '--json',
   ], {
-    env: { ...process.env, MULTI_AGENT_BRIDGE_STATE_DIR: stateDir },
+    env: { ...process.env, GOTCONTEXT_BRIDGE_STATE_DIR: stateDir },
   });
   const envLines = envOut.trim().split('\n').map(line => JSON.parse(line));
   assert.equal(envLines.length, 1);
@@ -1177,7 +1177,7 @@ test('4 concurrent OS processes append and roll over without locks, renameSync, 
     const count = Number(process.env.EVENTS_PER_WORKER);
     const maxSegmentBytes = Number(process.env.MAX_SEGMENT_BYTES);
     const maxSegments = Number(process.env.MAX_SEGMENTS);
-    const env = { MULTI_AGENT_BRIDGE_LOG: 'debug' };
+    const env = { GOTCONTEXT_BRIDGE_LOG: 'debug' };
 
     for (let i = 0; i < count; i++) {
       if (i % 5 === 0) {
@@ -1273,7 +1273,7 @@ test('2-second active segment cache avoids per-write readdirSync calls', t => {
   };
   t.after(() => { fs.readdirSync = originalReaddirSync; });
 
-  const env = { MULTI_AGENT_BRIDGE_LOG: 'debug' };
+  const env = { GOTCONTEXT_BRIDGE_LOG: 'debug' };
   for (let i = 0; i < 20; i++) {
     diagEvent({ comp: 'mcp', lvl: 'info', op: 'rpc', detail: `cached_write_${i}` }, { stateDir, env });
   }
@@ -1288,7 +1288,7 @@ test('slowCallMs: Infinity suppresses slow-call flushes for long-poll tools and 
   const monoNow = () => mono;
 
   // 1. Healthy 8.5s claude_mod_inbox long-poll with slowCallMs: Infinity performs 0 disk writes at warn & info levels.
-  for (const env of [{}, { MULTI_AGENT_BRIDGE_LOG: 'info' }]) {
+  for (const env of [{}, { GOTCONTEXT_BRIDGE_LOG: 'info' }]) {
     await runWithDiagContext(
       { stateDir, env, comp: 'mcp', op: 'claude_mod_inbox', quietSuccess: true, slowCallMs: Infinity, monoNow },
       async () => { mono += 8500; },
@@ -1315,7 +1315,7 @@ test('slowCallMs: Infinity suppresses slow-call flushes for long-poll tools and 
   // 3. readRecentDoctorDiagnostics excludes healthy slow claude_mod_inbox events (>=2000ms) while keeping warn/error claude_mod_inbox and other slow ops.
   const docStateDir = makeTempDir(t);
   const now = Date.UTC(2026, 11, 11, 18, 0, 0);
-  const env = { MULTI_AGENT_BRIDGE_LOG: 'debug' };
+  const env = { GOTCONTEXT_BRIDGE_LOG: 'debug' };
   diagEvent(
     { comp: 'mcp', lvl: 'info', op: 'claude_mod_inbox', phase: 'finish', ok: true, ms: 8000 },
     { stateDir: docStateDir, env, now: () => now - 10_000 },
@@ -1349,7 +1349,7 @@ test('R2-C4-P2#10b: diagnostics delegates unsafe NODE_DEBUG check solely to hasU
     // and lowercase unsafe keys suppress logging.
     diagEvent(
       { comp: 'mcp', lvl: 'error', op: 'send', ok: false, detail: 'last_key_cleared' },
-      { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug', NODE_DEBUG: 'http', node_debug: '' } },
+      { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug', NODE_DEBUG: 'http', node_debug: '' } },
     );
     const events = readDiagnosticEvents({ stateDir });
     assert.equal(events.length, 1);
@@ -1357,24 +1357,24 @@ test('R2-C4-P2#10b: diagnostics delegates unsafe NODE_DEBUG check solely to hasU
 
     diagEvent(
       { comp: 'mcp', lvl: 'error', op: 'send', ok: false, detail: 'suppressed_lower' },
-      { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug', node_debug: 'http*' } },
+      { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug', node_debug: 'http*' } },
     );
     diagEvent(
       { comp: 'mcp', lvl: 'error', op: 'send', ok: false, detail: 'suppressed_last' },
-      { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug', node_debug: '', NODE_DEBUG: 'tls' } },
+      { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug', node_debug: '', NODE_DEBUG: 'tls' } },
     );
     assert.equal(readDiagnosticEvents({ stateDir }).length, 1);
   } else {
     // On case-sensitive POSIX, lowercase node_debug cannot shadow active uppercase NODE_DEBUG.
     diagEvent(
       { comp: 'mcp', lvl: 'error', op: 'send', ok: false, detail: 'suppressed_posix_upper' },
-      { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug', NODE_DEBUG: 'http', node_debug: '' } },
+      { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug', NODE_DEBUG: 'http', node_debug: '' } },
     );
     assert.equal(readDiagnosticEvents({ stateDir }).length, 0);
 
     diagEvent(
       { comp: 'mcp', lvl: 'error', op: 'send', ok: false, detail: 'allowed_posix_lower_only' },
-      { stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'debug', node_debug: 'http*' } },
+      { stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug', node_debug: 'http*' } },
     );
     assert.equal(readDiagnosticEvents({ stateDir }).length, 1);
   }
@@ -1383,7 +1383,7 @@ test('R2-C4-P2#10b: diagnostics delegates unsafe NODE_DEBUG check solely to hasU
 test('R8 C8-P2-4: rollover probe lstatSync errors invalidate segment cache and rescan cleanly without throwing', t => {
   const stateDir = makeTempDir(t);
   const fixedNow = Date.UTC(2026, 11, 28, 12, 0, 0);
-  const env = { MULTI_AGENT_BRIDGE_LOG: 'debug' };
+  const env = { GOTCONTEXT_BRIDGE_LOG: 'debug' };
 
   // 1. Seed segment 00 to populate segmentCache.
   diagEvent(
@@ -1443,7 +1443,7 @@ test('R8 C8-P2-4: rollover probe lstatSync errors invalidate segment cache and r
 
 test('R9 C8-P1-4: appendPayloadToFileSink passes create:createdNew, rescans on missing without resurrecting pruned segments, and bounds read-only loops', t => {
   const fixedNow = Date.UTC(2026, 11, 28, 14, 0, 0);
-  const env = { MULTI_AGENT_BRIDGE_LOG: 'debug' };
+  const env = { GOTCONTEXT_BRIDGE_LOG: 'debug' };
 
   // 1. Pruned tail segment 02 disappears between listSegmentsInDir and tryAppendBuffer while peers advanced to 04:
   //    must NOT resurrect 02 (create: false) and must rescan straight to live tail 04.
@@ -1537,7 +1537,7 @@ test('R9 C8-P1-4: appendPayloadToFileSink passes create:createdNew, rescans on m
 test('R9 C8-P2-5: pruneSegments never pushes deletion into the newest maxSegments window when activeName is older', t => {
   const stateDir = makeTempDir(t);
   const fixedNow = Date.UTC(2026, 11, 28, 15, 0, 0);
-  const env = { MULTI_AGENT_BRIDGE_LOG: 'debug' };
+  const env = { GOTCONTEXT_BRIDGE_LOG: 'debug' };
   const diagDir = path.join(stateDir, 'diagnostics');
   fs.mkdirSync(diagDir, { recursive: true, mode: 0o700 });
   const realDiag = fs.realpathSync.native(diagDir);
@@ -1583,7 +1583,7 @@ test('R9 C8-P2-5: pruneSegments never pushes deletion into the newest maxSegment
 
 test('R10 C8-P1-3: backward NTP jump prunes stale future-dated segments (> +1d) and bounds readRecentDoctorDiagnostics upper timestamp', t => {
   const fixedNow = Date.UTC(2026, 11, 28, 12, 0, 0);
-  const env = { MULTI_AGENT_BRIDGE_LOG: 'debug' };
+  const env = { GOTCONTEXT_BRIDGE_LOG: 'debug' };
 
   // 1. Stale future-dated segments (> today + 1 UTC day) are pruned even when appending to an existing segment
   //    (needsPrune triggers without createdNew) and before count-based pruning so today's live logs survive.
@@ -1702,7 +1702,7 @@ test('R10 C8-P1-3: backward NTP jump prunes stale future-dated segments (> +1d) 
 test('R12 C8-P2-4: appendPayloadToFileSink fails open after 2 missing rescans without resurrecting pruned lower segments behind burst frontier', t => {
   const stateDir = makeTempDir(t);
   const fixedNow = Date.UTC(2026, 11, 28, 16, 0, 0);
-  const env = { MULTI_AGENT_BRIDGE_LOG: 'debug' };
+  const env = { GOTCONTEXT_BRIDGE_LOG: 'debug' };
   const diagDir = path.join(stateDir, 'diagnostics');
   fs.mkdirSync(diagDir, { recursive: true, mode: 0o700 });
   const realDiag = fs.realpathSync.native(diagDir);
@@ -1757,7 +1757,7 @@ test('R12 C8-P2-4: appendPayloadToFileSink fails open after 2 missing rescans wi
 
 test('R12 C8-P2-4: pruneSegments enforces maxSegments cap across UTC midnight clock rollback within +1d tolerance window', t => {
   const fixedNow = Date.UTC(2026, 11, 28, 23, 55, 0);
-  const env = { MULTI_AGENT_BRIDGE_LOG: 'debug' };
+  const env = { GOTCONTEXT_BRIDGE_LOG: 'debug' };
 
   const writeSeg = (dir, name, ts, detail) => {
     fs.writeFileSync(

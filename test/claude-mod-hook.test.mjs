@@ -7,7 +7,7 @@ function runtime({ enabled, entrypoint = 'cli', settings = {} } = {}) {
   const hooks = new Map(), timers = [], calls = [], prompts = [];
   const host = { id: 'first', item: {}, settings, hooks, calls, timers, prompts };
   const $ = {
-    plugin: { name: 'multi-agent-bridge' },
+    plugin: { name: 'gotcontext-bridge' },
     session: { id: async () => host.readId ? host.readId() : host.id },
     env: { get: async () => entrypoint },
     settings: { read: async ({ key, source }) => {
@@ -21,7 +21,7 @@ function runtime({ enabled, entrypoint = 'cli', settings = {} } = {}) {
     } },
     mcp: {
       connect: async name => {
-        assert.equal(name, 'multi-agent-bridge');
+        assert.equal(name, 'gotcontext-bridge');
         return { isConnected: true, server: 'own-bridge' };
       },
       call: async (server, tool, args) => {
@@ -434,7 +434,7 @@ test('R9 [C9 P1-1]: definitive claim refusal during disposition closes inbox and
     const hooks = new Map(), timers = [], calls = [], prompts = [];
     let phase = 0;
     const $ = {
-      plugin: { name: 'multi-agent-bridge' },
+      plugin: { name: 'gotcontext-bridge' },
       session: { id: async () => 'sess-1' },
       env: { get: async () => 'cli' },
       settings: { read: async () => undefined },
@@ -459,7 +459,7 @@ test('R9 [C9 P1-1]: definitive claim refusal during disposition closes inbox and
           if (args.action === 'settle' && args.id === 'stuck') {
             return {
               isError: true,
-              _meta: { 'multi-agent-bridge/outcome': { outcome: { reason: refusalReason } } },
+              _meta: { 'gotcontext-bridge/outcome': { outcome: { reason: refusalReason } } },
               content: [{ type: 'text', text: refusalReason }],
             };
           }
@@ -498,7 +498,7 @@ test('R9 [C9 P1-1]: definitive claim refusal during disposition closes inbox and
     const hooks = new Map(), timers = [], calls = [], prompts = [];
     let settleAttempts = 0;
     const $ = {
-      plugin: { name: 'multi-agent-bridge' },
+      plugin: { name: 'gotcontext-bridge' },
       session: { id: async () => 'sess-2' },
       env: { get: async () => 'cli' },
       settings: { read: async () => undefined },
@@ -517,7 +517,7 @@ test('R9 [C9 P1-1]: definitive claim refusal during disposition closes inbox and
           if (args.action === 'settle' && ++settleAttempts === 1) {
             return {
               isError: true,
-              _meta: { 'multi-agent-bridge/outcome': { outcome: { reason: 'caller_unverified' } } },
+              _meta: { 'gotcontext-bridge/outcome': { outcome: { reason: 'caller_unverified' } } },
               content: [{ type: 'text', text: 'transient' }],
             };
           }
@@ -620,7 +620,7 @@ test('R10 [C5 P1-1]: definitive claim refusal hands off untaken 202-accepted fol
     forward: async (_target, item) => { forwarded.push(item.text); },
   });
   const $ = {
-    plugin: { name: 'multi-agent-bridge' },
+    plugin: { name: 'gotcontext-bridge' },
     session: { id: async () => 'sess-r10-p1' },
     env: { get: async () => 'cli' },
     settings: { read: async () => undefined },
@@ -644,7 +644,7 @@ test('R10 [C5 P1-1]: definitive claim refusal hands off untaken 202-accepted fol
         } catch (error) {
           return {
             isError: true,
-            _meta: { 'multi-agent-bridge/outcome': { outcome: { reason: error.reason } } },
+            _meta: { 'gotcontext-bridge/outcome': { outcome: { reason: error.reason } } },
             content: [{ type: 'text', text: error.message }],
           };
         }
@@ -805,7 +805,7 @@ test('R11 [C5 P1-1]: schedule catch passes unsubmittedId on hand_off for interru
     });
 
     const $ = {
-      plugin: { name: 'multi-agent-bridge' },
+      plugin: { name: 'gotcontext-bridge' },
       session: { id: async () => 'sess-r11-c5' },
       env: { get: async () => 'cli' },
       settings: { read: async () => undefined },
@@ -823,7 +823,7 @@ test('R11 [C5 P1-1]: schedule catch passes unsubmittedId on hand_off for interru
           if (args.action === scenario.failAction && args.id === 'm1') {
             return {
               isError: true,
-              _meta: { 'multi-agent-bridge/outcome': { outcome: { reason: 'access_denied' } } },
+              _meta: { 'gotcontext-bridge/outcome': { outcome: { reason: 'access_denied' } } },
               content: [{ type: 'text', text: 'access_denied' }],
             };
           }
@@ -836,7 +836,7 @@ test('R11 [C5 P1-1]: schedule catch passes unsubmittedId on hand_off for interru
           } catch (error) {
             return {
               isError: true,
-              _meta: { 'multi-agent-bridge/outcome': { outcome: { reason: error.reason } } },
+              _meta: { 'gotcontext-bridge/outcome': { outcome: { reason: error.reason } } },
               content: [{ type: 'text', text: error.message }],
             };
           }

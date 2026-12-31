@@ -94,22 +94,22 @@ async function probeMcpStartup(command, args, { cwd, env }) {
 
 test('opencodeMcpServerEntry produces verified OpenCode v2.5 schema and rejects secrets or invalid paths', () => {
   const winEntry = opencodeMcpServerEntry({
-    mcpScriptPath: 'C:\\Users\\Alice\\.config\\opencode\\multi-agent-bridge\\scripts\\mcp.mjs',
+    mcpScriptPath: 'C:\\Users\\Alice\\.config\\opencode\\gotcontext-bridge\\scripts\\mcp.mjs',
     env: {
-      MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', // forced to 'opencode'
-      MULTI_AGENT_BRIDGE_STATE_DIR: 'C:\\Users\\Alice\\.local\\share\\multi-agent-bridge',
-      MULTI_AGENT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4096',
-      MULTI_AGENT_BRIDGE_OPENCODE_USERNAME: 'opencode',
+      GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', // forced to 'opencode'
+      GOTCONTEXT_BRIDGE_STATE_DIR: 'C:\\Users\\Alice\\.local\\share\\gotcontext-bridge',
+      GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4096',
+      GOTCONTEXT_BRIDGE_OPENCODE_USERNAME: 'opencode',
     },
   });
   assert.deepEqual(winEntry, {
     type: 'local',
-    command: ['node', 'C:/Users/Alice/.config/opencode/multi-agent-bridge/scripts/mcp.mjs'],
+    command: ['node', 'C:/Users/Alice/.config/opencode/gotcontext-bridge/scripts/mcp.mjs'],
     environment: {
-      MULTI_AGENT_BRIDGE_CLIENT: 'opencode',
-      MULTI_AGENT_BRIDGE_STATE_DIR: 'C:\\Users\\Alice\\.local\\share\\multi-agent-bridge',
-      MULTI_AGENT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4096',
-      MULTI_AGENT_BRIDGE_OPENCODE_USERNAME: 'opencode',
+      GOTCONTEXT_BRIDGE_CLIENT: 'opencode',
+      GOTCONTEXT_BRIDGE_STATE_DIR: 'C:\\Users\\Alice\\.local\\share\\gotcontext-bridge',
+      GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4096',
+      GOTCONTEXT_BRIDGE_OPENCODE_USERNAME: 'opencode',
     },
     codemode: false,
     protocol: 'legacy',
@@ -117,11 +117,11 @@ test('opencodeMcpServerEntry produces verified OpenCode v2.5 schema and rejects 
   assert.equal(winEntry.command[1].includes('\\'), false);
 
   const macEntry = opencodeMcpServerEntry({
-    mcpScriptPath: '/Users/alice/.config/opencode/multi-agent-bridge/scripts/mcp.mjs',
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: '/Users/alice/.local/share/multi-agent-bridge' },
+    mcpScriptPath: '/Users/alice/.config/opencode/gotcontext-bridge/scripts/mcp.mjs',
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: '/Users/alice/.local/share/gotcontext-bridge' },
   });
-  assert.deepEqual(macEntry.command, ['node', '/Users/alice/.config/opencode/multi-agent-bridge/scripts/mcp.mjs']);
-  assert.equal(macEntry.environment.MULTI_AGENT_BRIDGE_CLIENT, 'opencode');
+  assert.deepEqual(macEntry.command, ['node', '/Users/alice/.config/opencode/gotcontext-bridge/scripts/mcp.mjs']);
+  assert.equal(macEntry.environment.GOTCONTEXT_BRIDGE_CLIENT, 'opencode');
 
   // Rejects relative paths, UNC paths, Windows drive-relative paths, template expansions, and secrets
   for (const invalidPath of [
@@ -136,10 +136,10 @@ test('opencodeMcpServerEntry produces verified OpenCode v2.5 schema and rejects 
     assert.throws(() => opencodeMcpServerEntry({ mcpScriptPath: invalidPath }), /absolute/, `must reject ${invalidPath}`);
   }
   for (const forbidden of [
-    { MULTI_AGENT_BRIDGE_CLIENT: 'claude' },
-    { MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: 'secret-value' },
+    { GOTCONTEXT_BRIDGE_CLIENT: 'claude' },
+    { GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: 'secret-value' },
     { OPENCODE_SERVER_PASSWORD: 'secret-value' },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: '${HOME}/state' },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: '${HOME}/state' },
   ]) {
     assert.throws(
       () => opencodeMcpServerEntry({ mcpScriptPath: '/tmp/mcp.mjs', env: forbidden }),
@@ -164,7 +164,7 @@ test('install.mjs --opencode fresh install creates opencode.json, stages standal
   const prepared = prepareInstallation({
     sourceRoot: tempSource,
     homeDir,
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: pinnedStateDir },
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: pinnedStateDir },
     codex: false,
     claude: false,
     antigravity: false,
@@ -216,15 +216,15 @@ test('install.mjs --opencode fresh install creates opencode.json, stages standal
   assert.match(skillText, /^---\r?\nname:\s*bridge\r?\ndescription:\s*.+\r?\n---/m);
   assert.match(skillText, /"opencode"/);
 
-  // Fresh opencode.json includes default $schema and exact v2.5 mcp.servers["multi-agent-bridge"] entry
+  // Fresh opencode.json includes default $schema and exact v2.5 mcp.servers["gotcontext-bridge"] entry
   const ocConfig = readJson(configPath);
   assert.equal(ocConfig.$schema, 'https://opencode.ai/config.json');
   const server = ocConfig.mcp.servers[PLUGIN_NAME];
   assert.equal(server.type, 'local');
   assert.deepEqual(server.command, ['node', `${runtimeDir.replace(/\\/g, '/')}/scripts/mcp.mjs`]);
-  assert.equal(server.environment.MULTI_AGENT_BRIDGE_CLIENT, 'opencode');
-  assert.equal(server.environment.MULTI_AGENT_BRIDGE_STATE_DIR, pinnedStateDir);
-  assert.equal(server.environment.MULTI_AGENT_BRIDGE_INSTALL_ROOT, runtimeDir);
+  assert.equal(server.environment.GOTCONTEXT_BRIDGE_CLIENT, 'opencode');
+  assert.equal(server.environment.GOTCONTEXT_BRIDGE_STATE_DIR, pinnedStateDir);
+  assert.equal(server.environment.GOTCONTEXT_BRIDGE_INSTALL_ROOT, runtimeDir);
   assert.equal(server.codemode, false);
   assert.equal(server.protocol, 'legacy');
 
@@ -235,7 +235,7 @@ test('install.mjs --opencode fresh install creates opencode.json, stages standal
     cwd: unrelatedCwd,
     env: {
       ...server.environment,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
       ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
       ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
     },
@@ -251,7 +251,7 @@ test('install.mjs --opencode fresh install creates opencode.json, stages standal
 });
 
 test('install.mjs --opencode preserves v1/v2 MCP entries and user keys, migrates legacy flat key, and preserves $schema behavior', async t => {
-  // Case 1: Custom $schema, provider/plugin keys, v1 flat mcp.<other>, v2 mcp.servers.<other>, and legacy flat mcp["multi-agent-bridge"]
+  // Case 1: Custom $schema, provider/plugin keys, v1 flat mcp.<other>, v2 mcp.servers.<other>, and legacy flat mcp["gotcontext-bridge"]
   {
     const { homeDir } = installerFixture(t);
     const configDir = path.join(homeDir, '.config', 'opencode');
@@ -285,7 +285,7 @@ test('install.mjs --opencode preserves v1/v2 MCP entries and user keys, migrates
     assert.deepEqual(updated.provider, { anthropic: { options: { timeout: 60000 } } });
     assert.deepEqual(updated.plugin, ['my-custom-plugin']);
     assert.deepEqual(updated.mcp['legacy-v1-server'], { type: 'local', command: ['npx', 'some-v1-server'] }, 'unrelated v1 flat entry preserved');
-    assert.equal(Object.hasOwn(updated.mcp, PLUGIN_NAME), false, 'duplicate legacy flat multi-agent-bridge key must be removed');
+    assert.equal(Object.hasOwn(updated.mcp, PLUGIN_NAME), false, 'duplicate legacy flat gotcontext-bridge key must be removed');
     assert.deepEqual(updated.mcp.servers['existing-v2-server'], { type: 'remote', url: 'https://mcp.example.com' }, 'existing v2 server preserved');
     assert.equal(updated.mcp.servers[PLUGIN_NAME].type, 'local');
     assert.equal(updated.mcp.servers[PLUGIN_NAME].codemode, false);
@@ -358,7 +358,7 @@ test('install.mjs --opencode handles commented opencode.jsonc non-destructively 
     assert.equal(snippet.mcp.servers[PLUGIN_NAME].type, 'local');
     assert.equal(snippet.mcp.servers[PLUGIN_NAME].codemode, false);
     assert.equal(snippet.mcp.servers[PLUGIN_NAME].protocol, 'legacy');
-    assert.equal(snippet.mcp.servers[PLUGIN_NAME].environment.MULTI_AGENT_BRIDGE_CLIENT, 'opencode');
+    assert.equal(snippet.mcp.servers[PLUGIN_NAME].environment.GOTCONTEXT_BRIDGE_CLIENT, 'opencode');
     const output = logs.join('\n');
     assert.match(output, /opencode\.jsonc/);
     assert.ok(logs.includes(prepared.opencodeManualConfigSnippet), 'installer must print the exact JSON snippet separately');
@@ -587,8 +587,8 @@ test('OpenCode upgrade/re-install is idempotent and failures roll back runtime, 
   {
     const { homeDir } = installerFixture(t);
     const configDir = path.join(homeDir, '.config', 'opencode');
-    // Unmarked .multi-agent-bridge-backups causes writeTextAtomic for opencode.json to fail post-staging.
-    fs.mkdirSync(path.join(configDir, '.multi-agent-bridge-backups'), { recursive: true });
+    // Unmarked .gotcontext-bridge-backups causes writeTextAtomic for opencode.json to fail post-staging.
+    fs.mkdirSync(path.join(configDir, '.gotcontext-bridge-backups'), { recursive: true });
 
     assert.throws(
       () => prepareInstallation({ homeDir, env: {}, codex: false, claude: false, antigravity: false, opencode: true, log() {} }),
@@ -644,7 +644,7 @@ test('OpenCode installer refuses symlinks, unmanaged directories, malformed open
     }
   }
 
-  // 3. Unmanaged <opencodeConfigDir>/multi-agent-bridge refused without touching opencode.json
+  // 3. Unmanaged <opencodeConfigDir>/gotcontext-bridge refused without touching opencode.json
   {
     const { homeDir } = installerFixture(t);
     const configDir = path.join(homeDir, '.config', 'opencode');
@@ -677,10 +677,10 @@ test('OpenCode installer refuses symlinks, unmanaged directories, malformed open
 
   // 5. Failed preflight (bad OpenCode URL, legacy env, ${...}) never creates ~/.config/opencode
   for (const [label, makeEnv] of [
-    ['non-loopback OpenCode URL', () => ({ MULTI_AGENT_BRIDGE_OPENCODE_URL: 'http://example.com:4096' })],
-    ['credential-bearing OpenCode URL', () => ({ MULTI_AGENT_BRIDGE_OPENCODE_URL: 'http://user:pass@127.0.0.1:4096' })],
+    ['non-loopback OpenCode URL', () => ({ GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://example.com:4096' })],
+    ['credential-bearing OpenCode URL', () => ({ GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://user:pass@127.0.0.1:4096' })],
     ['legacy env var', () => ({ CLAUDE_CODEX_BRIDGE_STATE_DIR: '/tmp/legacy' })],
-    ['${...} stateDir', homeDir => ({ MULTI_AGENT_BRIDGE_STATE_DIR: path.join(homeDir, '${SECRET}', 'state') })],
+    ['${...} stateDir', homeDir => ({ GOTCONTEXT_BRIDGE_STATE_DIR: path.join(homeDir, '${SECRET}', 'state') })],
   ]) {
     const { homeDir } = installerFixture(t);
     const dotConfig = path.join(homeDir, '.config');
@@ -692,7 +692,7 @@ test('OpenCode installer refuses symlinks, unmanaged directories, malformed open
     assert.equal(fs.existsSync(path.join(dotConfig, 'opencode')), false, `failed preflight (${label}) must not create ~/.config/opencode`);
   }
 
-  // 6. Never pins MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD or OPENCODE_SERVER_PASSWORD while pinning nonsecret OpenCode vars
+  // 6. Never pins GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD or OPENCODE_SERVER_PASSWORD while pinning nonsecret OpenCode vars
   {
     const { homeDir } = installerFixture(t);
     const secretA = 'SUPER_SECRET_BRIDGE_OC_PASS_12345';
@@ -702,11 +702,11 @@ test('OpenCode installer refuses symlinks, unmanaged directories, malformed open
     const prepared = await main(['--opencode'], {
       homeDir,
       env: {
-        MULTI_AGENT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4096',
-        MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: customServiceFile,
-        MULTI_AGENT_BRIDGE_OPENCODE_USERNAME: 'custom-user',
-        MULTI_AGENT_BRIDGE_OPENCODE_BIN: customBin,
-        MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: secretA,
+        GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4096',
+        GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: customServiceFile,
+        GOTCONTEXT_BRIDGE_OPENCODE_USERNAME: 'custom-user',
+        GOTCONTEXT_BRIDGE_OPENCODE_BIN: customBin,
+        GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: secretA,
         OPENCODE_SERVER_PASSWORD: secretB,
       },
       log() {},
@@ -716,17 +716,17 @@ test('OpenCode installer refuses symlinks, unmanaged directories, malformed open
     const configText = fs.readFileSync(prepared.opencodeConfigPath, 'utf8');
     const mcpSourceText = fs.readFileSync(path.join(prepared.opencodeDestination, 'config', 'mcp-source.json'), 'utf8');
     for (const [label, text] of [['opencode.json', configText], ['config/mcp-source.json', mcpSourceText]]) {
-      assert.equal(text.includes(secretA), false, `${label} must never contain MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD value`);
+      assert.equal(text.includes(secretA), false, `${label} must never contain GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD value`);
       assert.equal(text.includes(secretB), false, `${label} must never contain OPENCODE_SERVER_PASSWORD value`);
       assert.doesNotMatch(text, /PASSWORD/i, `${label} must never contain any PASSWORD key`);
     }
 
     const ocConfig = JSON.parse(configText);
     const ocEnv = ocConfig.mcp.servers[PLUGIN_NAME].environment;
-    assert.equal(ocEnv.MULTI_AGENT_BRIDGE_OPENCODE_URL, 'http://127.0.0.1:4096');
-    assert.equal(ocEnv.MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE, path.resolve(customServiceFile));
-    assert.equal(ocEnv.MULTI_AGENT_BRIDGE_OPENCODE_USERNAME, 'custom-user');
-    assert.equal(ocEnv.MULTI_AGENT_BRIDGE_OPENCODE_BIN, path.resolve(customBin));
+    assert.equal(ocEnv.GOTCONTEXT_BRIDGE_OPENCODE_URL, 'http://127.0.0.1:4096');
+    assert.equal(ocEnv.GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE, path.resolve(customServiceFile));
+    assert.equal(ocEnv.GOTCONTEXT_BRIDGE_OPENCODE_USERNAME, 'custom-user');
+    assert.equal(ocEnv.GOTCONTEXT_BRIDGE_OPENCODE_BIN, path.resolve(customBin));
   }
 });
 
@@ -803,14 +803,14 @@ test('Wave 2 security: OPENCODE_CONFIG_DIR fails closed on relative/UNC paths, c
     assert.deepEqual(fs.readdirSync(outsideTarget), [], 'must never write through symlinked parent outside homeDir');
   }
 
-  // 4. UNC and relative MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE / MULTI_AGENT_BRIDGE_OPENCODE_BIN are rejected fail-closed
+  // 4. UNC and relative GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE / GOTCONTEXT_BRIDGE_OPENCODE_BIN are rejected fail-closed
   for (const [key, value] of [
-    ['MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE', '\\\\attacker\\share\\service.json'],
-    ['MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE', '//attacker/share/service.json'],
-    ['MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE', './relative/service.json'],
-    ['MULTI_AGENT_BRIDGE_OPENCODE_BIN', '\\\\attacker\\share\\opencode.exe'],
-    ['MULTI_AGENT_BRIDGE_OPENCODE_BIN', '//attacker/share/opencode'],
-    ['MULTI_AGENT_BRIDGE_OPENCODE_BIN', 'relative/opencode'],
+    ['GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE', '\\\\attacker\\share\\service.json'],
+    ['GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE', '//attacker/share/service.json'],
+    ['GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE', './relative/service.json'],
+    ['GOTCONTEXT_BRIDGE_OPENCODE_BIN', '\\\\attacker\\share\\opencode.exe'],
+    ['GOTCONTEXT_BRIDGE_OPENCODE_BIN', '//attacker/share/opencode'],
+    ['GOTCONTEXT_BRIDGE_OPENCODE_BIN', 'relative/opencode'],
   ]) {
     const { homeDir } = installerFixture(t);
     await assert.rejects(
@@ -1013,7 +1013,7 @@ test('OpenCode Windows live-upgrade fallback syncs in place under directory EBUS
       }
     };
     walk(dir, '');
-    fs.writeFileSync(path.join(dir, '.bridge-installed'), `multi-agent-bridge installer v2\n${lines.join('\n')}\n`);
+    fs.writeFileSync(path.join(dir, '.bridge-installed'), `gotcontext-bridge installer v2\n${lines.join('\n')}\n`);
   };
 
   const seedPriorOc = (version, priorMcp) => {
@@ -1100,7 +1100,7 @@ test('OpenCode R1 fixes: truncated backup rejection, locked empty subdirs & empt
       }
     };
     walk(dir, '');
-    fs.writeFileSync(path.join(dir, '.bridge-installed'), `multi-agent-bridge installer v2\n${lines.join('\n')}\n`);
+    fs.writeFileSync(path.join(dir, '.bridge-installed'), `gotcontext-bridge installer v2\n${lines.join('\n')}\n`);
   };
 
   const setOcVersion = (dir, version) => {
@@ -1365,7 +1365,7 @@ test('OpenCode R2 fixes: case-renamed dir remapping on case-sensitive FS, retrie
       }
     };
     walk(dir, '');
-    fs.writeFileSync(path.join(dir, '.bridge-installed'), `multi-agent-bridge installer v2\n${lines.join('\n')}\n`);
+    fs.writeFileSync(path.join(dir, '.bridge-installed'), `gotcontext-bridge installer v2\n${lines.join('\n')}\n`);
   };
 
   const setOcVersion = (dir, version) => {
@@ -1792,7 +1792,7 @@ test('R5 P1-1: OpenCode inPlacePublisher before-sync failure and vacant-dir TOCT
       }
     };
     walk(dir, '');
-    fs.writeFileSync(path.join(dir, '.bridge-installed'), `multi-agent-bridge installer v2\n${lines.join('\n')}\n`);
+    fs.writeFileSync(path.join(dir, '.bridge-installed'), `gotcontext-bridge installer v2\n${lines.join('\n')}\n`);
   };
   const setOcVersion = (dir, version) => {
     for (const rel of ['config/plugin-source.json', 'package.json']) {
@@ -1989,7 +1989,7 @@ test('R5 P1-2: OpenCode undoInPlace runs discardRestoredBackup when removeTempor
       }
     };
     walk(dir, '');
-    fs.writeFileSync(path.join(dir, '.bridge-installed'), `multi-agent-bridge installer v2\n${lines.join('\n')}\n`);
+    fs.writeFileSync(path.join(dir, '.bridge-installed'), `gotcontext-bridge installer v2\n${lines.join('\n')}\n`);
   };
   const setOcVersion = (dir, version) => {
     for (const rel of ['config/plugin-source.json', 'package.json']) {
@@ -2118,31 +2118,31 @@ test('R5 P1-2: OpenCode undoInPlace runs discardRestoredBackup when removeTempor
   }
 });
 
-test('R5 P2-1: OpenCode pins valid MULTI_AGENT_BRIDGE_LOG (case-normalized) and fails closed preflight on invalid values', async t => {
+test('R5 P2-1: OpenCode pins valid GOTCONTEXT_BRIDGE_LOG (case-normalized) and fails closed preflight on invalid values', async t => {
   for (const [input, expected] of [['debug', 'debug'], ['  Info,StdErr  ', 'info,stderr']]) {
     const { homeDir } = installerFixture(t);
     const prepared = await main(['--opencode'], {
       homeDir,
-      env: { MULTI_AGENT_BRIDGE_LOG: input },
+      env: { GOTCONTEXT_BRIDGE_LOG: input },
       log() {},
       execute() { assert.fail('must not run CLIs'); },
     });
     const sourceMcp = readJson(path.join(prepared.opencodeDestination, 'config', 'mcp-source.json'));
     const ocConfig = readJson(prepared.opencodeConfigPath);
-    assert.equal(sourceMcp.mcpServers[PLUGIN_NAME].env.MULTI_AGENT_BRIDGE_LOG, expected);
-    assert.equal(ocConfig.mcp.servers[PLUGIN_NAME].environment.MULTI_AGENT_BRIDGE_LOG, expected);
+    assert.equal(sourceMcp.mcpServers[PLUGIN_NAME].env.GOTCONTEXT_BRIDGE_LOG, expected);
+    assert.equal(ocConfig.mcp.servers[PLUGIN_NAME].environment.GOTCONTEXT_BRIDGE_LOG, expected);
   }
 
-  for (const invalid of ['verbose', 'info,stdout', 'debug, stderr', '   ', 'warn\n', '${MULTI_AGENT_BRIDGE_LOG}']) {
+  for (const invalid of ['verbose', 'info,stdout', 'debug, stderr', '   ', 'warn\n', '${GOTCONTEXT_BRIDGE_LOG}']) {
     const { homeDir } = installerFixture(t);
     await assert.rejects(
       main(['--opencode'], {
         homeDir,
-        env: { MULTI_AGENT_BRIDGE_LOG: invalid },
+        env: { GOTCONTEXT_BRIDGE_LOG: invalid },
         log() {},
         execute() { assert.fail('must not run CLIs'); },
       }),
-      /MULTI_AGENT_BRIDGE_LOG/,
+      /GOTCONTEXT_BRIDGE_LOG/,
     );
     assert.equal(fs.existsSync(path.join(homeDir, '.config', 'opencode')), false);
   }
@@ -2338,7 +2338,7 @@ test('R7 Item 1 & Item 6: OpenCode stage omits scripts/install.mjs and scripts/m
   // Legacy 1-line v2 OpenCode stage with retired scripts/install.mjs & scripts/manifests.mjs stays recognized as owned and upgrades cleanly.
   fs.writeFileSync(path.join(ocDestination, 'scripts', 'install.mjs'), '// legacy v2 install.mjs\n');
   fs.writeFileSync(path.join(ocDestination, 'scripts', 'manifests.mjs'), '// legacy v2 manifests.mjs\n');
-  fs.writeFileSync(path.join(ocDestination, '.bridge-installed'), 'multi-agent-bridge installer v2\n');
+  fs.writeFileSync(path.join(ocDestination, '.bridge-installed'), 'gotcontext-bridge installer v2\n');
   assert.equal(opencodeStageKind(ocDestination), 'owned');
 
   const upgraded = await main(['--opencode'], { homeDir, env: {}, log() {}, execute() { assert.fail('must not run CLIs'); } });
@@ -2458,11 +2458,11 @@ test('R8 C10 P1-2 & P1-3: legacy 1-line v2 OpenCode backup holding LEGACY_V2_RET
     };
     copyDir(ocDestination, legacyBackupWithRetired);
     fs.writeFileSync(path.join(legacyBackupWithRetired, 'scripts', 'manifests.mjs'), '// edited legacy retired manifest\n');
-    fs.writeFileSync(path.join(legacyBackupWithRetired, '.bridge-installed'), 'multi-agent-bridge installer v2\n');
+    fs.writeFileSync(path.join(legacyBackupWithRetired, '.bridge-installed'), 'gotcontext-bridge installer v2\n');
     assert.equal(opencodeStageKind(legacyBackupWithRetired, { allowEmptySubdirs: false }), 'owned');
 
     copyDir(ocDestination, legacyBackupClean);
-    fs.writeFileSync(path.join(legacyBackupClean, '.bridge-installed'), 'multi-agent-bridge installer v2\n');
+    fs.writeFileSync(path.join(legacyBackupClean, '.bridge-installed'), 'gotcontext-bridge installer v2\n');
     assert.equal(opencodeStageKind(legacyBackupClean, { allowEmptySubdirs: false }), 'owned');
 
     const second = await main(['--opencode'], { homeDir, env: {}, log() {}, execute() { assert.fail('no cli'); } });
@@ -2497,7 +2497,7 @@ test('R9 C10 P1-2 & P1-3: OpenCode undoSkill/undoConfig retry unlink/rmdir + pre
     });
     const skillPath = prepared.opencodeSkillPath;
     const configPath = prepared.opencodeConfigPath;
-    const configBackupDir = path.join(path.dirname(configPath), '.multi-agent-bridge-backups');
+    const configBackupDir = path.join(path.dirname(configPath), '.gotcontext-bridge-backups');
     const configMarkerPath = path.join(configBackupDir, '.bridge-installed');
     let skillUnlinkAttempts = 0;
     let configUnlinkAttempts = 0;
@@ -2552,7 +2552,7 @@ test('R9 C10 P1-2 & P1-3: OpenCode undoSkill/undoConfig retry unlink/rmdir + pre
       log() {},
       liveUpgrade: { enabled: true, fileTimeoutMs: 60 },
     });
-    const configBackupDir = path.join(path.dirname(prepared.opencodeConfigPath), '.multi-agent-bridge-backups');
+    const configBackupDir = path.join(path.dirname(prepared.opencodeConfigPath), '.gotcontext-bridge-backups');
     const configMarkerPath = path.join(configBackupDir, '.bridge-installed');
     const unhookRmdir = hookFs('rmdirSync', original => target => {
       if (path.resolve(String(target)) === path.resolve(configBackupDir)) {
@@ -2563,7 +2563,7 @@ test('R9 C10 P1-2 & P1-3: OpenCode undoSkill/undoConfig retry unlink/rmdir + pre
     assert.throws(() => prepared.undo(), err => err?.code === 'EBUSY');
     unhookRmdir();
 
-    assert.equal(fs.readFileSync(configMarkerPath, 'utf8'), 'multi-agent-bridge installer v2\n');
+    assert.equal(fs.readFileSync(configMarkerPath, 'utf8'), 'gotcontext-bridge installer v2\n');
     const reinstalled = await main(['--opencode'], { homeDir, env: {}, log() {}, execute() { assert.fail('no cli'); } });
     assert.equal(fs.existsSync(reinstalled.opencodeConfigPath), true);
   }
@@ -3294,7 +3294,7 @@ test('R14 C10 P2-2 & P2-3: OpenCode snapshotDirectory, removeObsoleteDirs catch,
       }
     };
     walk(dir, '');
-    fs.writeFileSync(path.join(dir, '.bridge-installed'), `multi-agent-bridge installer v2\n${lines.join('\n')}\n`);
+    fs.writeFileSync(path.join(dir, '.bridge-installed'), `gotcontext-bridge installer v2\n${lines.join('\n')}\n`);
   };
 
   // 1. snapshotDirectory rechecks ocBackupDirectory before restrictDirectory(backupDir).

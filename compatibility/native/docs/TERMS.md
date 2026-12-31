@@ -6,4 +6,4 @@ This plugin runs locally and connects Claude Code, Codex, Google Antigravity, an
 
 You are responsible for the conversations and messages you choose to send, for keeping the Claude, Codex, Google Antigravity, and OpenCode clients you use up to date, and for complying with the terms and policies that apply to those applications. The plugin is provided under the MIT license without warranties or guarantees of availability, delivery, or compatibility.
 
-For support, report an issue in the [project repository](https://github.com/KeeVeeG/multi-agent-bridge/issues). These terms may be updated with a new date in a later release.
+For support, report an issue in the [project repository](https://github.com/oimiragieo/gotcontext-bridge/issues). These terms may be updated with a new date in a later release.

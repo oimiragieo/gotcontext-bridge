@@ -627,7 +627,7 @@ test('R4-4: scanNative bounds stopAt without a call deadline and on initial brid
             ? `\\\\.\\pipe\\r4-4-panel-${randomUUID()}`
             : path.join(fixture.root, 'r4-4-panel.sock'),
           CLAUDE_CONFIG_DIR: claudeConfigDir,
-          MULTI_AGENT_BRIDGE_DAEMON: 'off',
+          GOTCONTEXT_BRIDGE_DAEMON: 'off',
         },
         antigravity: { async list() { return { conversations: [], warnings: [] }; } },
       };
@@ -694,7 +694,7 @@ test('R4-4: scanNative bounds stopAt without a call deadline and on initial brid
           ? `\\\\.\\pipe\\r4-4-hetero-${randomUUID()}`
           : path.join(fixture.root, 'r4-4-hetero.sock'),
         CLAUDE_CONFIG_DIR: claudeConfigDir,
-        MULTI_AGENT_BRIDGE_DAEMON: 'off',
+        GOTCONTEXT_BRIDGE_DAEMON: 'off',
       },
       antigravity,
     };

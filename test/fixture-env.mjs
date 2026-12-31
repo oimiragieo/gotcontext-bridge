@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-const prefixes = ['MULTI_AGENT_BRIDGE_', 'CLAUDE_CODEX_BRIDGE_', 'CODEX_CLAUDE_BRIDGE_',
+const prefixes = ['GOTCONTEXT_BRIDGE_', 'CLAUDE_CODEX_BRIDGE_', 'CODEX_CLAUDE_BRIDGE_',
   'ANTIGRAVITY_', 'OPENCODE_', 'CLAUDE_CODE_MESSAGING_'];
 const excluded = new Set([
   'CODEX_APP_TOOLS_PIPE_PATH', 'CODEX_THREAD_ID', 'CODEX_HOME', 'CLAUDE_CONFIG_DIR',
@@ -21,6 +21,6 @@ export function cleanBaseEnv(root, overrides = {}, ambient = process.env) {
     XDG_CONFIG_HOME: path.join(root, 'xdg-config'), XDG_STATE_HOME: path.join(root, 'xdg-state-empty'),
     OPENCODE_CONFIG_DIR: path.join(root, 'xdg-config', 'opencode'),
     CLAUDE_CONFIG_DIR: path.join(root, 'claude-config'), CODEX_HOME: path.join(root, 'codex-home'),
-    MULTI_AGENT_BRIDGE_DAEMON: 'off', ...overrides,
+    GOTCONTEXT_BRIDGE_DAEMON: 'off', ...overrides,
   };
 }

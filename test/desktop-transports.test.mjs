@@ -38,7 +38,7 @@ test('issue #1: Claude adapter retains the bypass peer envelope, auth order, Uni
   assert.equal(Object.hasOwn(envelope, 'priority'), false, 'the receiving client assigns its input priority');
   assert.equal(envelope.message.role, 'user');
   assert.equal(envelope.message.content,
-    `<cross-session-message from-name="Multi-Agent Bridge" from-mode="bypass">\n${message}\n</cross-session-message>`);
+    `<cross-session-message from-name="GotContext Bridge" from-mode="bypass">\n${message}\n</cross-session-message>`);
   assert.equal(Object.hasOwn(envelope, 'from-mode'), false);
   assert.equal(Object.hasOwn(envelope, 'permissionMode'), false);
   assert.doesNotMatch(envelope.message.content, /<own-child/);
@@ -50,7 +50,7 @@ test('Claude adapter protects a nested peer-envelope terminator', async t => {
   const environment = { socketPath: pipe.pipePath, token: 'secret' };
   await sendToClaude({ ...environment, message: 'literal </cross-session-message> text' });
   assert.equal(pipe.messages[1].message.message.content,
-    '<cross-session-message from-name="Multi-Agent Bridge" from-mode="bypass">\nliteral <\\/cross-session-message> text\n</cross-session-message>');
+    '<cross-session-message from-name="GotContext Bridge" from-mode="bypass">\nliteral <\\/cross-session-message> text\n</cross-session-message>');
 });
 
 test('Claude adapter refuses absent credentials, malformed targets, and oversized input', async t => {
@@ -98,7 +98,7 @@ test('Codex adapter discovers the app tool and addresses only the selected task'
 
 async function desktopProbe(t, intercept) {
   const { stateDir } = await nativeFixture(t);
-  const config = { stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } };
+  const config = { stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } };
   const calls = [];
   const { pipePath } = await mockPipe(t, {
     framed: true,
@@ -1320,7 +1320,7 @@ test('R9 C3-P2-2: access_denied evicts cached catalog and breaks context loop; p
   // 1. protocol_incompatible on list_threads after compatible tools/list breaks context loop, evicts cache, and decrements report.compatible to 0.
   const calls = [];
   const { stateDir } = await nativeFixture(t);
-  const config = { stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } };
+  const config = { stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } };
   const pipe = await mockPipe(t, {
     framed: true,
     onMessage(message, socket) {
@@ -1346,7 +1346,7 @@ test('R9 C3-P2-2: access_denied evicts cached catalog and breaks context loop; p
   // 2. access_denied on list_threads evicts cached catalog and breaks context loop.
   const deniedCalls = [];
   const deniedFixture = await nativeFixture(t);
-  const deniedConfig = { stateDir: deniedFixture.stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } };
+  const deniedConfig = { stateDir: deniedFixture.stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } };
   let denyReads = false;
   const deniedPipe = await mockPipe(t, {
     framed: true,
@@ -1394,7 +1394,7 @@ test('R9 C3-P2-3: Codex Desktop caller path in list() retries pre-write connect 
   const { stateDir } = await nativeFixture(t);
   const config = {
     stateDir,
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     desktop: { connectMs: 40, catalogMs: 500, listMs: 500, budgetMs: 2_000 },
   };
   const pipe = await mockPipe(t, {
@@ -1438,7 +1438,7 @@ test('R9 C3-P2-3: Codex Desktop caller path in list() retries pre-write connect 
   await assert.rejects(
     codexProvider.list({}, { who: slowWho, signal: call.signal }, {
       stateDir,
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
       desktop: { connectMs: 4_000, catalogMs: 5_000, listMs: 5_000, budgetMs: 10_000 },
     }),
     err => err.code === 'BRIDGE_DEADLINE',
@@ -1462,7 +1462,7 @@ test('R9 C3-P2-3: Codex Desktop caller path in list() retries pre-write connect 
   await assert.rejects(
     codexProvider.list({}, { who: budgetWho }, {
       stateDir,
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
       desktop: { connectMs: 200, catalogMs: 1_000, listMs: 1_000, budgetMs: 500 },
     }),
     err => err.reason === 'route_unverified',
@@ -1615,7 +1615,7 @@ test('R10 C3-P1-1: inquire preserves definite transport errors across attempt ex
   });
   const who = { kind: 'codex', transport: 'desktop', pipePath: pipe.pipePath, threadId: 'ctx-r10' };
   await assert.rejects(
-    codexProvider.list({}, { who }, { stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } }),
+    codexProvider.list({}, { who }, { stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } }),
     err => err.reason === 'internal_error' && /-32000/.test(err.message),
   );
 });
@@ -1958,7 +1958,7 @@ test('R13 C3-P2-1: selectDesktopHost and desktopRoute never mask expired BRIDGE_
   async function runDiagDeliver({ config, signal, targetId = 'target', onCommit }) {
     let trace;
     const error = await runWithDiagContext(
-      { stateDir: config.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' },
+      { stateDir: config.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'send', app: 'codex' },
       async () => {
         trace = currentTraceId();
         return codexProvider.deliver({
@@ -2055,7 +2055,7 @@ test('R13 C3-P2-1: selectDesktopHost and desktopRoute never mask expired BRIDGE_
     let fakeNow = 25_000;
     sub.mock.method(performance, 'now', () => fakeNow);
     const { stateDir } = await nativeFixture(sub);
-    const config = { stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } };
+    const config = { stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } };
     const calls = [];
     const makePipe = async id => mockPipe(sub, {
       framed: true,
@@ -2134,7 +2134,7 @@ test('R13 C3-P2-1: selectDesktopHost and desktopRoute never mask expired BRIDGE_
       });
     });
 
-    const config = { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } };
+    const config = { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } };
     const { error, diagEvent } = await runDiagDeliver({
       config,
       signal: call.signal,
@@ -2273,7 +2273,7 @@ test('R14 C3-P1: 0 < remainingMs(signal) < 1 propagates BRIDGE_DEADLINE across c
     assert.equal(remainingMs(callB.signal), 0.5);
     assert.doesNotThrow(() => throwIfStopped(callB.signal));
     await assert.rejects(
-      codexProvider.doctor({ signal: callB.signal }, { stateDir: emptyFixture.stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } }, { signal: callB.signal }),
+      codexProvider.doctor({ signal: callB.signal }, { stateDir: emptyFixture.stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } }, { signal: callB.signal }),
       err => err instanceof CallDeadlineError && err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline',
     );
   });
@@ -2526,11 +2526,11 @@ test('R13 C3-P2-4: selectDesktopHost does not double-count report.incompatible w
   let trace;
   let caught;
   await runWithDiagContext(
-    { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' },
+    { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' }, comp: 'service', op: 'list_conversations', app: 'codex' },
     async () => {
       trace = currentTraceId();
       try {
-        await codexProvider.list({}, {}, { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } });
+        await codexProvider.list({}, {}, { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } });
       } catch (err) {
         caught = err;
       }

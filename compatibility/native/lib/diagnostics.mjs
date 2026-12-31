@@ -190,12 +190,12 @@ function readEnvValue(env, name, platform = process.platform) {
 }
 
 /**
- * Parse MULTI_AGENT_BRIDGE_LOG matching `^(off|error|warn|info|debug)(,stderr)?$`.
+ * Parse GOTCONTEXT_BRIDGE_LOG matching `^(off|error|warn|info|debug)(,stderr)?$`.
  * Absent or invalid values default to `{ level: 'warn', stderr: false }`.
  */
 export function parseLogConfig(env = process.env, { platform = process.platform } = {}) {
   try {
-    const raw = readEnvValue(env, 'MULTI_AGENT_BRIDGE_LOG', platform);
+    const raw = readEnvValue(env, 'GOTCONTEXT_BRIDGE_LOG', platform);
     if (typeof raw !== 'string') return { level: 'warn', stderr: false };
     const m = LOG_CONFIG_RE.exec(raw.trim());
     if (!m) return { level: 'warn', stderr: false };

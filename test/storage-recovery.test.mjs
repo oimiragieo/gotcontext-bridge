@@ -75,7 +75,7 @@ test('invalid UTF-16 cannot alias an owner or be delivered as replacement text',
   createSession({ ...owner, threadId: '�' });
   assert.throws(() => ledgerAt({ ...owner, threadId: '\ud800' }), { reason: 'caller_invalid' });
   assert.throws(() => recordMessage(session, { ...draft, message: '\udc00' }), { reason: 'invalid_argument' });
-  const context = { env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' }, stateDir: owner.stateDir, metadata: { 'openai/threadId': owner.threadId } };
+  const context = { env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' }, stateDir: owner.stateDir, metadata: { 'openai/threadId': owner.threadId } };
   await assert.rejects(executeBridgeTool('send', { app: 'claude', target_id: 'peer', message: '\ud800' }, context), { reason: 'invalid_argument' });
   assert.deepEqual(getMessages(session), []);
 });
@@ -171,7 +171,7 @@ test('rollback preserves bidirectional page boundaries and catalog recency while
 test('doctor distinguishes unsupported hard links from an unusable state selector without publishing', async t => {
   const { owner } = await setup(t);
   t.mock.method(fs, 'linkSync', () => { throw Object.assign(new Error('fixture volume'), { code: 'ENOTSUP' }); });
-  const result = await executeBridgeTool('bridge_doctor', {}, { env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' }, stateDir: owner.stateDir,
+  const result = await executeBridgeTool('bridge_doctor', {}, { env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' }, stateDir: owner.stateDir,
     registryDir: path.join(owner.root, 'no-registry'), parentPid: 2147483647 });
   assert.match(result.checks.find(c => c.name === 'state_directory').detail, /hard links/);
   assert.deepEqual(result.issues.find(c => c.check === 'state_directory'), { check: 'state_directory', status: 'fail', reason: 'state_unavailable' });
@@ -179,7 +179,7 @@ test('doctor distinguishes unsupported hard links from an unusable state selecto
     next_action: 'Check the configured state directory’s location, write access and hard-link support.' });
   assert.ok(!fs.readdirSync(owner.stateDir).some(n => n.startsWith('.link-check-')));
   const notDirectory = path.join(owner.root, 'file'); fs.writeFileSync(notDirectory, 'fixture');
-  const invalid = await executeBridgeTool('bridge_doctor', {}, { env: { MULTI_AGENT_BRIDGE_STATE_DIR: notDirectory } });
+  const invalid = await executeBridgeTool('bridge_doctor', {}, { env: { GOTCONTEXT_BRIDGE_STATE_DIR: notDirectory } });
   assert.equal(invalid.ready, false); assert.equal(invalid.issues[0].reason, 'state_unavailable');
   assert.deepEqual(invalid.diagnosis, { reason: 'state_unavailable',
     next_action: 'Check that all apps select the same usable shared state directory.' });
@@ -206,7 +206,7 @@ test('doctor reports dead sender and manual recovery owners without changing loc
   const manual = path.join(owner.stateDir, 'manual', session.key); fs.mkdirSync(manual, { recursive: true });
   const contents = JSON.stringify({ pid: 2147483647, token: 'fixture-only' });
   for (const dir of [session.dir, manual]) for (const lock of ['state.lock', 'state.lock.recovery']) fs.writeFileSync(path.join(dir, lock), contents);
-  const report = await executeBridgeTool('bridge_doctor', {}, { stateDir: owner.stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+  const report = await executeBridgeTool('bridge_doctor', {}, { stateDir: owner.stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     metadata: { 'openai/threadId': owner.threadId }, registryDir: path.join(owner.root, 'absent') });
   const sender = report.checks.find(c => c.name === 'sender_lock');
   assert.equal(sender.status, 'fail');
@@ -222,7 +222,7 @@ test('R4O01: a recovery guard with no order lock does not block an acquisition o
   const { owner } = await setup(t), dir = path.join(owner.stateDir, 'order'); fs.mkdirSync(dir, { recursive: true });
   const guard = path.join(dir, 'state.lock.recovery'), bytes = JSON.stringify({ pid: 2147483647, token: 'stopped-reaper' });
   fs.writeFileSync(guard, bytes);
-  const doctor = () => executeBridgeTool('bridge_doctor', {}, { stateDir: owner.stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+  const doctor = () => executeBridgeTool('bridge_doctor', {}, { stateDir: owner.stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     metadata: { 'openai/threadId': owner.threadId }, registryDir: path.join(owner.root, 'absent') });
   const check = report => { const lock = report.checks.find(c => c.name === 'order_lock');
     assert.equal(lock?.status, 'pass'); assert.match(lock.detail, /no owner lock/i); assert.doesNotMatch(lock.detail, /quit both|offline recovery/i);
@@ -240,7 +240,7 @@ test('TL04: a manual-only recovery lock is observed without diagnosing a primary
   const { owner, session } = await setup(t), manual = path.join(owner.stateDir, 'manual', session.key);
   fs.mkdirSync(manual, { recursive: true });
   for (const name of ['state.lock', 'state.lock.recovery']) fs.writeFileSync(path.join(manual, name), '{"pid":2147483647}');
-  const report = await executeBridgeTool('bridge_doctor', {}, { stateDir: owner.stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+  const report = await executeBridgeTool('bridge_doctor', {}, { stateDir: owner.stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     metadata: { 'openai/threadId': owner.threadId }, registryDir: path.join(owner.root, 'absent') });
   assert.equal(report.checks.find(entry => entry.name === 'manual_lock')?.status, 'fail');
   assert.notEqual(report.diagnosis?.reason, 'state_unavailable');
@@ -263,7 +263,7 @@ test('SP08: a replay blocked by a held ledger lock answers its known handoff wit
   try {
     let completed = false;
     const reply = assert.rejects(executeBridgeTool('send', { app: 'claude', target_id: 'peer', message: draft.message, message_id: draft.id },
-      { stateDir: owner.stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' }, metadata: { 'openai/threadId': owner.threadId }, signal: call.signal }),
+      { stateDir: owner.stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' }, metadata: { 'openai/threadId': owner.threadId }, signal: call.signal }),
       error => error.outcome.delivered === true && error.outcome.reason === 'settlement_failed' && error.outcome.retry === 'no')
       .then(() => { completed = true; });
     await new Promise(resolve => setImmediate(resolve));
@@ -631,7 +631,7 @@ test('R7-1: non-existent stateDir canonicalizes existing ancestors before/after 
   const expectedCanonical = path.join(fs.realpathSync.native(realParent), 'new-state');
   assert.equal(resolveStateDirectory(missingViaAlias), expectedCanonical);
   assert.equal(
-    defaultStateDir({ homeDir: path.join(root.root, 'h'), env: { MULTI_AGENT_BRIDGE_STATE_DIR: missingViaAlias } }),
+    defaultStateDir({ homeDir: path.join(root.root, 'h'), env: { GOTCONTEXT_BRIDGE_STATE_DIR: missingViaAlias } }),
     expectedCanonical,
   );
   fs.mkdirSync(expectedCanonical, { recursive: true });
@@ -682,7 +682,7 @@ test('R7-6: ensureStateDirectory verify() tags untagged inspectDirectory errors 
   const legacyV1 = path.join(homeDir, '.local', 'share', 'claude-codex-bridge');
   fs.mkdirSync(legacyV1, { recursive: true });
   assert.equal(
-    defaultStateDir({ homeDir, env: { MULTI_AGENT_BRIDGE_STATE_DIR: legacyV1 } }),
+    defaultStateDir({ homeDir, env: { GOTCONTEXT_BRIDGE_STATE_DIR: legacyV1 } }),
     fs.realpathSync.native(legacyV1),
   );
   // Replace pinned legacy directory with a regular file so inspectDirectory(root) throws untagged Error.

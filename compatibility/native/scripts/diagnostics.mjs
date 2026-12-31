@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Read-only CLI viewer for privacy-preserving multi-agent-bridge diagnostics.
+// Read-only CLI viewer for privacy-preserving gotcontext-bridge diagnostics.
 // Pure Node.js >= 20 ESM, zero external dependencies; never creates stateDir or diagnostics/.
 import path from 'node:path';
 import {
@@ -46,7 +46,7 @@ export function helpText() {
   return [
     'Usage: node scripts/diagnostics.mjs [options]',
     '',
-    'Inspect local privacy-preserving multi-agent-bridge diagnostic logs (read-only).',
+    'Inspect local privacy-preserving gotcontext-bridge diagnostic logs (read-only).',
     '',
     'Options:',
     `  --tail <N>          Number of most recent events to show (default: ${DEFAULT_TAIL}, max: ${MAX_TAIL})`,
@@ -60,9 +60,9 @@ export function helpText() {
     '  --help, -h          Show this help message',
     '',
     'Environment:',
-    '  MULTI_AGENT_BRIDGE_LOG=<level>[,stderr]',
+    '  GOTCONTEXT_BRIDGE_LOG=<level>[,stderr]',
     '    Levels: off | error | warn (default) | info | debug',
-    '    Example: MULTI_AGENT_BRIDGE_LOG=debug (or MULTI_AGENT_BRIDGE_LOG=debug,stderr)',
+    '    Example: GOTCONTEXT_BRIDGE_LOG=debug (or GOTCONTEXT_BRIDGE_LOG=debug,stderr)',
     '',
   ].join('\n');
 }
@@ -246,7 +246,7 @@ export function formatDiagnosticsTable(events, summary) {
 
   lines.push('');
   lines.push(`Segments: ${summary.segmentCount} (${formatBytes(summary.totalBytes)}) | Shown: ${events.length}`);
-  lines.push('Hint: set MULTI_AGENT_BRIDGE_LOG=debug (or info, warn, error; append ,stderr to mirror) for full traces.');
+  lines.push('Hint: set GOTCONTEXT_BRIDGE_LOG=debug (or info, warn, error; append ,stderr to mirror) for full traces.');
   return `${lines.join('\n')}\n`;
 }
 

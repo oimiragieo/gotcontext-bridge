@@ -339,7 +339,7 @@ test('only the Claude host sees the mod tool in MCP discovery; model calls and C
         output.emit('reply');
       }
     });
-    const done = runMcpServer({ input, output, env: { MULTI_AGENT_BRIDGE_LOG: 'off' } });
+    const done = runMcpServer({ input, output, env: { GOTCONTEXT_BRIDGE_LOG: 'off' } });
     const send = (method, params, id) => input.write(JSON.stringify({ jsonrpc: '2.0', method, params, id }) + '\n');
     try {
       send('initialize', { protocolVersion: '2025-11-25', clientInfo: { name, version: 'test' } }, 1);
@@ -351,7 +351,7 @@ test('only the Claude host sees the mod tool in MCP discovery; model calls and C
       assert.equal(replies.get(2).result.tools.some(t => t.name === 'claude_mod_inbox'), name === 'claude-code');
       for (const id of [3, 4]) {
         const reply = replies.get(id);
-        if (name === 'claude-code') assert.equal(reply.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'access_denied');
+        if (name === 'claude-code') assert.equal(reply.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'access_denied');
         else assert.equal(reply.error.code, -32602);
       }
     } finally { input.end(); await done; }
@@ -373,7 +373,7 @@ test('R3-C5#2: hooks/receive.js reconnects before hand_off on !permitsInbox when
       timers,
     };
     const $ = {
-      plugin: { name: 'multi-agent-bridge' },
+      plugin: { name: 'gotcontext-bridge' },
       session: { id: async () => endpoint.sessionId },
       env: { get: async () => 'cli' },
       settings: { read: async ({ source }) => host.settings[source ?? 'merged'] },
@@ -386,7 +386,7 @@ test('R3-C5#2: hooks/receive.js reconnects before hand_off on !permitsInbox when
       },
       mcp: {
         connect: async name => {
-          assert.equal(name, 'multi-agent-bridge');
+          assert.equal(name, 'gotcontext-bridge');
           host.connectCount++;
           if (!host.connectAvailable) return { isConnected: false, server: null };
           return { isConnected: true, server: host.liveServer };

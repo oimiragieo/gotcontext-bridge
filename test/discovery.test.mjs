@@ -119,7 +119,7 @@ test('Codex host publication is atomic, survives publisher exit without an arbit
 
 test('Codex host publication keeps a live pipe whose name Windows folds beyond ASCII', windowsOnly, async t => {
   const setup = await nativeFixture(t);
-  const pipePath = `\\\\.\\pipe\\multi-agent-bridge-test-${randomUUID()}-Ä`;
+  const pipePath = `\\\\.\\pipe\\gotcontext-bridge-test-${randomUUID()}-Ä`;
   const server = net.createServer(socket => socket.destroy());
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(pipePath, resolve); });
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -186,7 +186,7 @@ test('Codex provider keeps filesystem diagnostics out of registry discovery fail
     if (file === stateDir) throw Object.assign(new Error('private-registry-marker'), { code: 'EIO' });
     return lstat(file, ...args);
   });
-  const config = { stateDir, env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' } };
+  const config = { stateDir, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' } };
   const error = await codexProvider.list({}, {}, config).catch(reason => reason);
   assert.equal(error.message?.includes('private-registry-marker'), false);
   assert.equal(error.reason, 'state_unavailable');

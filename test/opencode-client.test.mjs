@@ -339,7 +339,7 @@ test('sendOpenCodePrompt queues idempotently with deterministic msg_bridge_* ID 
   });
 
   const opencode = { url: stub.url, password };
-  const metadata = { bridge_source: 'multi-agent-bridge', bridge_message_id: 'msg-1', bridge_from_app: 'claude', bridge_from_id: 'cl-1' };
+  const metadata = { bridge_source: 'gotcontext-bridge', bridge_message_id: 'msg-1', bridge_from_app: 'claude', bridge_from_id: 'cl-1' };
 
   // Success -> { status: 'queued', queue_id, acknowledged: true }
   const expectedPromptId = deterministicPromptId('msg-1', { fromKind: 'claude', fromId: 'cl-1' });
@@ -1071,7 +1071,7 @@ test('R7#3: requestBounded preserves complete early 409/200 responses when large
   }
 });
 
-test('R8 [C6 P2-2]: mid-pagination MULTI_AGENT_BRIDGE_OPENCODE_URL restart converts serviceChanged into stale invalid_argument cursor', async t => {
+test('R8 [C6 P2-2]: mid-pagination GOTCONTEXT_BRIDGE_OPENCODE_URL restart converts serviceChanged into stale invalid_argument cursor', async t => {
   const emptyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-oc-r8-page-'));
   t.after(() => fs.rmSync(emptyHome, { recursive: true, force: true }));
 
@@ -1104,7 +1104,7 @@ test('R8 [C6 P2-2]: mid-pagination MULTI_AGENT_BRIDGE_OPENCODE_URL restart conve
   });
 
   const env = {
-    MULTI_AGENT_BRIDGE_OPENCODE_URL: stub.url,
+    GOTCONTEXT_BRIDGE_OPENCODE_URL: stub.url,
     HOME: emptyHome,
     USERPROFILE: emptyHome,
     LOCALAPPDATA: emptyHome,
@@ -1118,7 +1118,7 @@ test('R8 [C6 P2-2]: mid-pagination MULTI_AGENT_BRIDGE_OPENCODE_URL restart conve
     sessionId: 'ses_page1_item', env, homeDir: emptyHome, fallbackToOsHome: false,
   });
 
-  // Simulate OpenCode restarting on the same MULTI_AGENT_BRIDGE_OPENCODE_URL with a new PID.
+  // Simulate OpenCode restarting on the same GOTCONTEXT_BRIDGE_OPENCODE_URL with a new PID.
   info = { version: '2.6.0', pid: 42002 };
   await assert.rejects(
     listOpenCodeSessions({ env, homeDir: emptyHome, fallbackToOsHome: false, cursor: page1.nextCursor }),

@@ -91,10 +91,10 @@ test('resolveOpenCodeCaller verifies main sessions, rejects missing/spoofed/suba
   });
   assert.deepEqual(viaClient, { kind: 'opencode', sessionId: 'ses_main_ok', standalone: false });
 
-  // 2. Live service + MULTI_AGENT_BRIDGE_CLIENT=opencode -> verified non-standalone caller
+  // 2. Live service + GOTCONTEXT_BRIDGE_CLIENT=opencode -> verified non-standalone caller
   const viaEnv = await resolveOpenCodeCaller({
     metadata: { [OPENCODE_META_KEY]: 'ses_main_ok' },
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'opencode' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'opencode' },
     opencode: stub,
     opencodeClient: false,
   });
@@ -163,10 +163,10 @@ test('resolveOpenCodeCaller verifies main sessions, rejects missing/spoofed/suba
     replyHint: STANDALONE_REPLY_HINT,
   });
 
-  // 9. Standalone mode with MULTI_AGENT_BRIDGE_CLIENT=opencode -> also allows outbound with replyHint
+  // 9. Standalone mode with GOTCONTEXT_BRIDGE_CLIENT=opencode -> also allows outbound with replyHint
   const standaloneEnv = await resolveOpenCodeCaller({
     metadata: { [OPENCODE_META_KEY]: 'ses_standalone_2' },
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'opencode' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'opencode' },
     opencodeClient: false,
   });
   assert.deepEqual(standaloneEnv, {
@@ -239,7 +239,7 @@ test('security H4: resolveOpenCodeCaller fails closed on degraded live service (
     await assert.rejects(
       resolveOpenCodeCaller({
         metadata: { [OPENCODE_META_KEY]: 'ses_possible_subagent' },
-        env: { MULTI_AGENT_BRIDGE_OPENCODE_URL: degradedUrl },
+        env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: degradedUrl },
         opencodeClient: true,
         verify: true,
         timeoutMs: 120,
@@ -282,22 +282,22 @@ test('security H4: resolveOpenCodeCaller fails closed on degraded live service (
     err => err.reason === 'state_unavailable' && err.application === 'opencode',
   );
 
-  // 4. Poisoned non-loopback MULTI_AGENT_BRIDGE_OPENCODE_URL fails closed with invalid_argument (never standalone!).
+  // 4. Poisoned non-loopback GOTCONTEXT_BRIDGE_OPENCODE_URL fails closed with invalid_argument (never standalone!).
   await assert.rejects(
     resolveOpenCodeCaller({
       metadata: { [OPENCODE_META_KEY]: 'ses_poison_env' },
-      env: { MULTI_AGENT_BRIDGE_OPENCODE_URL: 'https://evil.example:4096' },
+      env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: 'https://evil.example:4096' },
       opencodeClient: true,
       verify: true,
     }),
     err => err.reason === 'invalid_argument' && err.application === 'opencode',
   );
 
-  // 5. Poisoned UNC/relative MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE fails closed with state_unavailable.
+  // 5. Poisoned UNC/relative GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE fails closed with state_unavailable.
   await assert.rejects(
     resolveOpenCodeCaller({
       metadata: { [OPENCODE_META_KEY]: 'ses_poison_file' },
-      env: { MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE: './relative-service.json' },
+      env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: './relative-service.json' },
       opencodeClient: true,
       verify: true,
     }),

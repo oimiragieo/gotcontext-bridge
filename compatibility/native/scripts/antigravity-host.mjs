@@ -18,9 +18,9 @@ const runtimeVersion = JSON.parse(fs.readFileSync(new URL('../package.json', imp
 const baseVersion = value => (typeof value === 'string' && value ? value.split('+')[0] : null);
 const runtimeBaseVersion = baseVersion(runtimeVersion);
 const PINNED_SIDECAR_KEYS = [
-  'MULTI_AGENT_BRIDGE_STATE_DIR',
-  'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN',
-  'MULTI_AGENT_BRIDGE_LOG',
+  'GOTCONTEXT_BRIDGE_STATE_DIR',
+  'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN',
+  'GOTCONTEXT_BRIDGE_LOG',
 ];
 const DEFAULT_LIVENESS_INTERVAL_MS = 30_000;
 const DEFAULT_LIVENESS_TIMEOUT_MS = 12_000;

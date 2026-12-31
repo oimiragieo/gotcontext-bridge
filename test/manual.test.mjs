@@ -50,7 +50,7 @@ async function setup(t, { noticeFailure, onNotice } = {}) {
   fs.writeFileSync(keyPath, JSON.stringify({ peerToken: token, procStartFt: processStart, pidDomain }));
   const owner = 'manual-owner-task';
   const env = { CODEX_APP_TOOLS_PIPE_PATH: codex.pipePath, CODEX_THREAD_ID: 'untrusted-startup-thread',
-    MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir, MULTI_AGENT_BRIDGE_REGISTRY_DIR: registryDir };
+    GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir, GOTCONTEXT_BRIDGE_REGISTRY_DIR: registryDir };
   const starts = new Map([[process.pid, processStart]]);
   const processProbe = async pid => starts.has(pid) ? { start: starts.get(pid) } : { missing: true };
   const context = { env, processProbe, metadata: { 'x-codex-turn-metadata': { thread_id: owner } } };
@@ -572,12 +572,12 @@ const exec = promisify(execFile);
 async function legacyManual(fixture, method = 'manualSend') {
   const legacyEnv = {
     ...fixture.context.env,
-    CLAUDE_CODEX_BRIDGE_STATE_DIR: fixture.context.env.MULTI_AGENT_BRIDGE_STATE_DIR,
-    CLAUDE_CODEX_BRIDGE_REGISTRY_DIR: fixture.context.env.MULTI_AGENT_BRIDGE_REGISTRY_DIR,
+    CLAUDE_CODEX_BRIDGE_STATE_DIR: fixture.context.env.GOTCONTEXT_BRIDGE_STATE_DIR,
+    CLAUDE_CODEX_BRIDGE_REGISTRY_DIR: fixture.context.env.GOTCONTEXT_BRIDGE_REGISTRY_DIR,
     CLAUDE_CODEX_BRIDGE_DAEMON: 'off',
   };
-  delete legacyEnv.MULTI_AGENT_BRIDGE_STATE_DIR;
-  delete legacyEnv.MULTI_AGENT_BRIDGE_REGISTRY_DIR;
+  delete legacyEnv.GOTCONTEXT_BRIDGE_STATE_DIR;
+  delete legacyEnv.GOTCONTEXT_BRIDGE_REGISTRY_DIR;
   const input = { module: pathToFileURL(path.join(legacyRoot, 'lib', 'manual-service.mjs')).href, method,
     args: fixture.args, env: legacyEnv, metadata: fixture.context.metadata, processStart };
   const program = `const data = JSON.parse(process.argv[1]);

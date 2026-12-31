@@ -563,11 +563,11 @@ test('Antigravity sidecar refuses invalid staged pins before publishing a host',
   const { root, stateDir } = await nativeFixture(t);
   const configUrl = path.join(root, 'staged.json');
   const env = {
-    MULTI_AGENT_BRIDGE_STATE_DIR: stateDir,
+    GOTCONTEXT_BRIDGE_STATE_DIR: stateDir,
     ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:1',
     ANTIGRAVITY_CSRF_TOKEN: 'test',
   };
-  const invalidState = JSON.stringify({ mcpServers: { 'multi-agent-bridge': { env: { MULTI_AGENT_BRIDGE_STATE_DIR: 'relative' } } } });
+  const invalidState = JSON.stringify({ mcpServers: { 'gotcontext-bridge': { env: { GOTCONTEXT_BRIDGE_STATE_DIR: 'relative' } } } });
   for (const input of ['{', '{}', invalidState, ' '.repeat(65_537), null]) {
     if (input === null) {
       fs.unlinkSync(configUrl);
@@ -809,7 +809,7 @@ test('runAntigravityHostSidecar deduplicates live same-lsKey hosts and shuts dow
   stderr1.setEncoding('utf8').on('data', chunk => { err1 += chunk; });
   const host1Done = runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
       ANTIGRAVITY_LS_ADDRESS: ls1.lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     },
@@ -844,7 +844,7 @@ test('runAntigravityHostSidecar deduplicates live same-lsKey hosts and shuts dow
   dupStderr.setEncoding('utf8').on('data', chunk => { dupOut += chunk; });
   const dupCode = await runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
       ANTIGRAVITY_LS_ADDRESS: ls1.lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     },
@@ -889,7 +889,7 @@ test('runAntigravityHostSidecar deduplicates live same-lsKey hosts and shuts dow
   let host2Finished = false;
   const host2Done = runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
       ANTIGRAVITY_LS_ADDRESS: flakyAddr,
       ANTIGRAVITY_CSRF_TOKEN: 'csrf-flaky-2',
     },
@@ -924,7 +924,7 @@ test('runAntigravityHostSidecar deduplicates live same-lsKey hosts and shuts dow
   stderr3.setEncoding('utf8').on('data', chunk => { err3 += chunk; });
   const host3Done = runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
       ANTIGRAVITY_LS_ADDRESS: ephemeralLs.lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: 'csrf-close-3',
     },
@@ -965,7 +965,7 @@ test('runAntigravityHostSidecar exits 0 and removes antigravity-host.json cleanl
     {
       env: {
         ...process.env,
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
         ANTIGRAVITY_LS_ADDRESS: ls.lsAddress,
         ANTIGRAVITY_CSRF_TOKEN: csrfToken,
       },
@@ -1469,7 +1469,7 @@ test('Wave 1B: host /health, probeAntigravityHost direct, warmList abort on /sen
   let finished = false;
   const sidecarDone = runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     },
@@ -1680,7 +1680,7 @@ test('Wave 2B: hung agy send and opaque CLI failure correlate caller (host_reque
   }
 });
 
-test('Wave 2B: slow/timed-out ListConversations correlates caller and ag_host spans, and sidecar pins MULTI_AGENT_BRIDGE_LOG with silent healthy liveness ticks', async t => {
+test('Wave 2B: slow/timed-out ListConversations correlates caller and ag_host spans, and sidecar pins GOTCONTEXT_BRIDGE_LOG with silent healthy liveness ticks', async t => {
   const fixture = await nativeFixture(t);
   const csrfToken = `csrf-list-timeout-${crypto.randomUUID()}`;
   const lsHeadersSeen = [];
@@ -1776,7 +1776,7 @@ test('Wave 2B: slow/timed-out ListConversations correlates caller and ag_host sp
   }
   await host.close();
 
-  // 2. Sidecar pins valid MULTI_AGENT_BRIDGE_LOG from staged config, writes 0 events on healthy liveness ticks,
+  // 2. Sidecar pins valid GOTCONTEXT_BRIDGE_LOG from staged config, writes 0 events on healthy liveness ticks,
   //    and emits host_start / host_liveness (on failure only) / host_stop cleanly.
   const sidecarFixture = await nativeFixture(t);
   const configDir = path.join(sidecarFixture.root, 'staged');
@@ -1784,10 +1784,10 @@ test('Wave 2B: slow/timed-out ListConversations correlates caller and ag_host sp
   const configPath = path.join(configDir, 'mcp-source.json');
   fs.writeFileSync(configPath, JSON.stringify({
     mcpServers: {
-      'multi-agent-bridge': {
+      'gotcontext-bridge': {
         env: {
-          MULTI_AGENT_BRIDGE_STATE_DIR: sidecarFixture.stateDir,
-          MULTI_AGENT_BRIDGE_LOG: 'info',
+          GOTCONTEXT_BRIDGE_STATE_DIR: sidecarFixture.stateDir,
+          GOTCONTEXT_BRIDGE_LOG: 'info',
         },
       },
     },
@@ -1827,7 +1827,7 @@ test('Wave 2B: slow/timed-out ListConversations correlates caller and ag_host sp
   while ((!fs.existsSync(hostFile) || healthChecks < 3) && Date.now() < startWait) await delay(20);
   assert.ok(healthChecks >= 3, 'healthy liveness ticks should have run');
 
-  // Verify pinned MULTI_AGENT_BRIDGE_LOG='info' recorded host_start (started) and ZERO host_liveness events while healthy!
+  // Verify pinned GOTCONTEXT_BRIDGE_LOG='info' recorded host_start (started) and ZERO host_liveness events while healthy!
   const whileHealthy = readDiagnosticEvents({ stateDir: sidecarFixture.stateDir, limit: 100 });
   assert.ok(whileHealthy.some(e => e.comp === 'ag_host' && e.op === 'host_start' && e.ok === true && e.detail === 'started'));
   assert.equal(whileHealthy.some(e => e.op === 'host_liveness'), false, 'healthy liveness ticks must emit 0 events');
@@ -2214,8 +2214,8 @@ test('v2.1.1: /health version mismatch detection, backgroundIndex backfill on ho
   dedupStderr.setEncoding('utf8').on('data', chunk => { dedupText += chunk; });
   const dedupCode = await runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: legacyStateDir,
-      MULTI_AGENT_BRIDGE_LOG: 'warn',
+      GOTCONTEXT_BRIDGE_STATE_DIR: legacyStateDir,
+      GOTCONTEXT_BRIDGE_LOG: 'warn',
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     },
@@ -2275,8 +2275,8 @@ test('v2.1.1: /health version mismatch detection, backgroundIndex backfill on ho
   const stderr = new PassThrough();
   const sidecarDone = runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: livenessStateDir,
-      MULTI_AGENT_BRIDGE_LOG: 'warn',
+      GOTCONTEXT_BRIDGE_STATE_DIR: livenessStateDir,
+      GOTCONTEXT_BRIDGE_LOG: 'warn',
       ANTIGRAVITY_LS_ADDRESS: `127.0.0.1:${flakyLs.address().port}`,
       ANTIGRAVITY_CSRF_TOKEN: 'csrf-flaky-liveness',
     },
@@ -2627,7 +2627,7 @@ test('host_liveness: probeViaGetConversation probes NIL_UUID despite knownRootId
   const stderr = new PassThrough();
   const sidecarDone = runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: busyStateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: busyStateDir,
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     },
@@ -2692,14 +2692,14 @@ test('host_liveness: probeViaGetConversation probes NIL_UUID despite knownRootId
   const retryStderr = new PassThrough();
   const retryDone = runWithDiagContext({
     stateDir: retryStateDir,
-    env: { MULTI_AGENT_BRIDGE_LOG: 'info' },
+    env: { GOTCONTEXT_BRIDGE_LOG: 'info' },
     comp: 'ag_host',
     op: 'host_start',
     app: 'antigravity',
   }, () => runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: retryStateDir,
-      MULTI_AGENT_BRIDGE_LOG: 'info',
+      GOTCONTEXT_BRIDGE_STATE_DIR: retryStateDir,
+      GOTCONTEXT_BRIDGE_LOG: 'info',
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     },
@@ -2859,8 +2859,8 @@ test('R1-5/R1-7/R1-9/R1-10: busy-LS /health lsReason=route_unverified, startup r
   t.after(() => { try { fs.unlinkSync(lockFile); } catch {} });
 
   const healthyLs = await mockLsServer(t, { csrfToken, conversations: new Map() });
-  const prevStateEnv = process.env.MULTI_AGENT_BRIDGE_STATE_DIR;
-  delete process.env.MULTI_AGENT_BRIDGE_STATE_DIR;
+  const prevStateEnv = process.env.GOTCONTEXT_BRIDGE_STATE_DIR;
+  delete process.env.GOTCONTEXT_BRIDGE_STATE_DIR;
   try {
     await assert.rejects(
       startAntigravityHostServer({
@@ -2872,7 +2872,7 @@ test('R1-5/R1-7/R1-9/R1-10: busy-LS /health lsReason=route_unverified, startup r
       err => err.reason === 'state_busy',
     );
   } finally {
-    if (prevStateEnv !== undefined) process.env.MULTI_AGENT_BRIDGE_STATE_DIR = prevStateEnv;
+    if (prevStateEnv !== undefined) process.env.GOTCONTEXT_BRIDGE_STATE_DIR = prevStateEnv;
   }
   const lockDiagEvents = readDiagnosticEvents({ stateDir: lockDiagDir, limit: 50 });
   assert.ok(
@@ -2888,7 +2888,7 @@ test('R1-5/R1-7/R1-9/R1-10: busy-LS /health lsReason=route_unverified, startup r
   const startedAt = Date.now();
   const abortPromise = runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: lockDiagDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: lockDiagDir,
       ANTIGRAVITY_LS_ADDRESS: healthyLs.lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     },
@@ -2912,7 +2912,7 @@ test('R1-5/R1-7/R1-9/R1-10: busy-LS /health lsReason=route_unverified, startup r
     const sigStderr = new PassThrough();
     const sigPromise = runAntigravityHostSidecar({
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: lockDiagDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: lockDiagDir,
         ANTIGRAVITY_LS_ADDRESS: healthyLs.lsAddress,
         ANTIGRAVITY_CSRF_TOKEN: csrfToken,
       },
@@ -2995,7 +2995,7 @@ test('R2-1/R2-2/R2-3/R2-8/R2-9: sidecar --exit-on-stdin-close open-pipe exit, ho
 
   // 1a. dedup_existing with open piped stdin exits 0 promptly.
   const dedupChild = await spawnWithOpenStdin({
-    MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+    GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
     ANTIGRAVITY_LS_ADDRESS: lsR2.lsAddress,
     ANTIGRAVITY_CSRF_TOKEN: csrfR2,
   });
@@ -3004,7 +3004,7 @@ test('R2-1/R2-2/R2-3/R2-8/R2-9: sidecar --exit-on-stdin-close open-pipe exit, ho
 
   // 1b. Startup error (non-loopback address) with open piped stdin exits 1 promptly.
   const badStartChild = await spawnWithOpenStdin({
-    MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+    GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
     ANTIGRAVITY_LS_ADDRESS: 'evil.example.com:8080',
     ANTIGRAVITY_CSRF_TOKEN: csrfR2,
   });
@@ -3024,7 +3024,7 @@ test('R2-1/R2-2/R2-3/R2-8/R2-9: sidecar --exit-on-stdin-close open-pipe exit, ho
   assert.equal(
     await runAntigravityHostSidecar({
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
         ANTIGRAVITY_LS_ADDRESS: lsR2.lsAddress,
         ANTIGRAVITY_CSRF_TOKEN: csrfR2,
       },
@@ -3051,7 +3051,7 @@ test('R2-1/R2-2/R2-3/R2-8/R2-9: sidecar --exit-on-stdin-close open-pipe exit, ho
   assert.equal(
     await runAntigravityHostSidecar({
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: unreachDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: unreachDir,
         ANTIGRAVITY_LS_ADDRESS: deadLsAddr,
         ANTIGRAVITY_CSRF_TOKEN: 'tok-unreach-r2',
       },
@@ -3071,7 +3071,7 @@ test('R2-1/R2-2/R2-3/R2-8/R2-9: sidecar --exit-on-stdin-close open-pipe exit, ho
   const sigtermSpy = makeSpyStdin();
   const sigtermDone = runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: sigtermDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: sigtermDir,
       ANTIGRAVITY_LS_ADDRESS: lsR2.lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfR2,
     },
@@ -3100,7 +3100,7 @@ test('R2-1/R2-2/R2-3/R2-8/R2-9: sidecar --exit-on-stdin-close open-pipe exit, ho
   await delay(15);
   await runWithDiagContext({
     stateDir: fixture.stateDir,
-    env: { MULTI_AGENT_BRIDGE_LOG: 'debug' },
+    env: { GOTCONTEXT_BRIDGE_LOG: 'debug' },
     comp: 'antigravity',
     op: 'list_conversations',
     app: 'antigravity',
@@ -3307,8 +3307,8 @@ test('Antigravity sidecar startup keeps raw filesystem errors out of stderr', as
   const stderr = new PassThrough();
   const code = await runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: stateDir,
-      MULTI_AGENT_BRIDGE_LOG: 'off',
+      GOTCONTEXT_BRIDGE_STATE_DIR: stateDir,
+      GOTCONTEXT_BRIDGE_LOG: 'off',
       ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:23456',
       ANTIGRAVITY_CSRF_TOKEN: 'test',
     },
@@ -3479,10 +3479,10 @@ test('R3-2/R3-4: probeAntigravityHost propagates /health lsReason access_denied 
   const stagedConfigPath = path.join(fixture.root, 'mcp-source-r3-4.json');
   fs.writeFileSync(stagedConfigPath, JSON.stringify({
     mcpServers: {
-      'multi-agent-bridge': {
+      'gotcontext-bridge': {
         env: {
-          MULTI_AGENT_BRIDGE_STATE_DIR: pinnedStateDir,
-          MULTI_AGENT_BRIDGE_LOG: 'error',
+          GOTCONTEXT_BRIDGE_STATE_DIR: pinnedStateDir,
+          GOTCONTEXT_BRIDGE_LOG: 'error',
         },
       },
     },
@@ -3503,9 +3503,9 @@ test('R3-2/R3-4: probeAntigravityHost propagates /health lsReason access_denied 
       antigravity_ls_address: winLs.lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: 'wrong-earlier-token',
       AntiGravity_Csrf_Token: winLsToken,
-      // Lowercase user override MUST beat pinned MULTI_AGENT_BRIDGE_STATE_DIR and MULTI_AGENT_BRIDGE_LOG!
-      multi_agent_bridge_state_dir: userStateDir,
-      multi_agent_bridge_log: 'info',
+      // Lowercase user override MUST beat pinned GOTCONTEXT_BRIDGE_STATE_DIR and GOTCONTEXT_BRIDGE_LOG!
+      gotcontext_bridge_state_dir: userStateDir,
+      gotcontext_bridge_log: 'info',
     },
   });
 
@@ -3516,7 +3516,7 @@ test('R3-2/R3-4: probeAntigravityHost propagates /health lsReason access_denied 
     if (registered.length > 0) break;
     await delay(25);
   }
-  assert.equal(registered.length, 1, 'sidecar must register in lowercase multi_agent_bridge_state_dir override');
+  assert.equal(registered.length, 1, 'sidecar must register in lowercase gotcontext_bridge_state_dir override');
   assert.equal((await getAntigravityHosts({ stateDir: pinnedStateDir })).length, 0, 'pinned stateDir must not override lowercase env');
   const userProbe = await probeAntigravityHost({ stateDir: userStateDir, env: {} });
   assert.equal(userProbe.reachable, true, 'sidecar must authenticate using last-key case-variant LS address & CSRF token');
@@ -3526,7 +3526,7 @@ test('R3-2/R3-4: probeAntigravityHost propagates /health lsReason access_denied 
   const sidecarEvents = readDiagnosticEvents({ stateDir: userStateDir, limit: 20 });
   assert.ok(
     sidecarEvents.some(ev => ev.comp === 'ag_host' && ev.op === 'host_start' && ev.detail === 'started'),
-    'lowercase multi_agent_bridge_log=info override must beat pinned error level and write host_start event',
+    'lowercase gotcontext_bridge_log=info override must beat pinned error level and write host_start event',
   );
 
   // When a case-variant key is explicitly empty (''), pinned fallback still applies under the canonical key.
@@ -3542,7 +3542,7 @@ test('R3-2/R3-4: probeAntigravityHost propagates /health lsReason access_denied 
     env: {
       antigravity_ls_address: winLs.lsAddress,
       antigravity_csrf_token: winLsToken,
-      multi_agent_bridge_state_dir: '',
+      gotcontext_bridge_state_dir: '',
     },
   });
   const waitPinnedUntil = Date.now() + 5_000;
@@ -3552,7 +3552,7 @@ test('R3-2/R3-4: probeAntigravityHost propagates /health lsReason access_denied 
     if (pinnedHosts.length > 0) break;
     await delay(25);
   }
-  assert.equal(pinnedHosts.length, 1, 'empty lowercase stateDir falls back to pinned MULTI_AGENT_BRIDGE_STATE_DIR');
+  assert.equal(pinnedHosts.length, 1, 'empty lowercase stateDir falls back to pinned GOTCONTEXT_BRIDGE_STATE_DIR');
   emptyVarStdin.end();
   assert.equal(await emptyVarDone, 0);
 });
@@ -3600,7 +3600,7 @@ syncBuiltinESMExports();
     {
       env: {
         ...process.env,
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
         ANTIGRAVITY_LS_ADDRESS: ls.lsAddress,
         ANTIGRAVITY_CSRF_TOKEN: csrfToken,
         R4_HELPER_LOG: helperLogPath,
@@ -3956,7 +3956,7 @@ test('R5 P1-3: concurrent antigravity-host.mjs startup deduplicates same lsKey u
     const child = spawn(process.execPath, [sidecarScriptPath, '--exit-on-stdin-close'], {
       env: {
         ...process.env,
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
         ANTIGRAVITY_LS_ADDRESS: ls.lsAddress,
         ANTIGRAVITY_CSRF_TOKEN: csrfToken,
       },
@@ -4031,7 +4031,7 @@ test('R5 P1-3: concurrent antigravity-host.mjs startup deduplicates same lsKey u
   const staleStdin = new PassThrough();
   const staleSidecarDone = runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: staleDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: staleDir,
       ANTIGRAVITY_LS_ADDRESS: ls.lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     },
@@ -4357,7 +4357,7 @@ test('R6 P2-2: runAntigravityHostSidecar retries all three findLiveAntigravityHo
     const stdin = new PassThrough();
     const stderr = new PassThrough();
     const done = runAntigravityHostSidecar({
-      env: { MULTI_AGENT_BRIDGE_STATE_DIR: dir, ANTIGRAVITY_LS_ADDRESS: ls.lsAddress, ANTIGRAVITY_CSRF_TOKEN: csrfToken },
+      env: { GOTCONTEXT_BRIDGE_STATE_DIR: dir, ANTIGRAVITY_LS_ADDRESS: ls.lsAddress, ANTIGRAVITY_CSRF_TOKEN: csrfToken },
       argv: ['--exit-on-stdin-close'],
       stdin,
       stderr,
@@ -4399,7 +4399,7 @@ test('R6 P2-2: runAntigravityHostSidecar retries all three findLiveAntigravityHo
     const stdin = new PassThrough();
     const stderr = new PassThrough();
     const done = runAntigravityHostSidecar({
-      env: { MULTI_AGENT_BRIDGE_STATE_DIR: dir, ANTIGRAVITY_LS_ADDRESS: ls.lsAddress, ANTIGRAVITY_CSRF_TOKEN: csrfToken },
+      env: { GOTCONTEXT_BRIDGE_STATE_DIR: dir, ANTIGRAVITY_LS_ADDRESS: ls.lsAddress, ANTIGRAVITY_CSRF_TOKEN: csrfToken },
       argv: ['--exit-on-stdin-close'],
       stdin,
       stderr,
@@ -4437,7 +4437,7 @@ test('R6 P2-2: runAntigravityHostSidecar retries all three findLiveAntigravityHo
     const stdin = new PassThrough();
     const stderr = new PassThrough();
     const done = runAntigravityHostSidecar({
-      env: { MULTI_AGENT_BRIDGE_STATE_DIR: dir, ANTIGRAVITY_LS_ADDRESS: ls.lsAddress, ANTIGRAVITY_CSRF_TOKEN: csrfToken },
+      env: { GOTCONTEXT_BRIDGE_STATE_DIR: dir, ANTIGRAVITY_LS_ADDRESS: ls.lsAddress, ANTIGRAVITY_CSRF_TOKEN: csrfToken },
       argv: ['--exit-on-stdin-close'],
       stdin,
       stderr,
@@ -4519,7 +4519,7 @@ test('R7-3 & R7-9: forCaller:true caps /get timeout at 6s across host/direct pat
     csrfToken,
     binary: { command: process.execPath, prefixArgs: [fakeCliPath, 'agentapi'] },
     execFileImpl: spyExecFile,
-    env: { MULTI_AGENT_BRIDGE_LOG: 'debug' },
+    env: { GOTCONTEXT_BRIDGE_LOG: 'debug' },
   });
   t.after(() => host.close());
 
@@ -4531,7 +4531,7 @@ test('R7-3 & R7-9: forCaller:true caps /get timeout at 6s across host/direct pat
   fs.mkdirSync(hostDiagDir, { recursive: true, mode: 0o700 });
   await runWithDiagContext({
     stateDir: hostDiagDir,
-    env: { MULTI_AGENT_BRIDGE_LOG: 'debug' },
+    env: { GOTCONTEXT_BRIDGE_LOG: 'debug' },
     comp: 'antigravity',
     op: 'r7_for_caller_host',
     app: 'antigravity',
@@ -4557,7 +4557,7 @@ test('R7-3 & R7-9: forCaller:true caps /get timeout at 6s across host/direct pat
   fs.mkdirSync(directDiagDir, { recursive: true, mode: 0o700 });
   await runWithDiagContext({
     stateDir: directDiagDir,
-    env: { MULTI_AGENT_BRIDGE_LOG: 'debug' },
+    env: { GOTCONTEXT_BRIDGE_LOG: 'debug' },
     comp: 'antigravity',
     op: 'r7_for_caller_direct',
     app: 'antigravity',
@@ -4577,7 +4577,7 @@ test('R7-3 & R7-9: forCaller:true caps /get timeout at 6s across host/direct pat
   fs.mkdirSync(nonCallerDiagDir, { recursive: true, mode: 0o700 });
   await runWithDiagContext({
     stateDir: nonCallerDiagDir,
-    env: { MULTI_AGENT_BRIDGE_LOG: 'debug' },
+    env: { GOTCONTEXT_BRIDGE_LOG: 'debug' },
     comp: 'antigravity',
     op: 'r7_non_caller_host',
     app: 'antigravity',
@@ -4792,7 +4792,7 @@ test('R9 C1 P1-1 / P2-1 / P2-2 / P2-3: sidecar stdin error guard, unlink sharing
     stdin.unref = () => { unrefCalls++; return stdin; };
 
     const sidecarDone = runAntigravityHostSidecar({
-      env: { MULTI_AGENT_BRIDGE_STATE_DIR: dir, ANTIGRAVITY_LS_ADDRESS: ls.lsAddress, ANTIGRAVITY_CSRF_TOKEN: csrfToken },
+      env: { GOTCONTEXT_BRIDGE_STATE_DIR: dir, ANTIGRAVITY_LS_ADDRESS: ls.lsAddress, ANTIGRAVITY_CSRF_TOKEN: csrfToken },
       argv: ['--exit-on-stdin-close'],
       stdin,
       stderr,
@@ -5158,7 +5158,7 @@ test('R10 C1 P1-1 / P1-2 / P2-1 / P2-2 / P2-4 / P2-5 / P2-6: corrupt host JSON h
     const stderr = new PassThrough();
     const sidecarPromise = runAntigravityHostSidecar({
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: dirTrunc,
+        GOTCONTEXT_BRIDGE_STATE_DIR: dirTrunc,
         ANTIGRAVITY_LS_ADDRESS: lsAddress,
         ANTIGRAVITY_CSRF_TOKEN: csrfToken,
       },
@@ -5296,8 +5296,8 @@ test('R10 C1 P1-1 / P1-2 / P2-1 / P2-2 / P2-4 / P2-5 / P2-6: corrupt host JSON h
     const pinnedState = path.join(fixture.root, 'r10-pinned-state');
     fs.writeFileSync(pinsFile, JSON.stringify({
       mcpServers: {
-        'multi-agent-bridge': {
-          env: { MULTI_AGENT_BRIDGE_STATE_DIR: pinnedState },
+        'gotcontext-bridge': {
+          env: { GOTCONTEXT_BRIDGE_STATE_DIR: pinnedState },
         },
       },
     }));
@@ -5317,7 +5317,7 @@ test('R10 C1 P1-1 / P1-2 / P2-1 / P2-2 / P2-4 / P2-5 / P2-6: corrupt host JSON h
     });
     try {
       const pins = readAntigravityHostPins(pinsFile);
-      assert.equal(pins.MULTI_AGENT_BRIDGE_STATE_DIR, pinnedState);
+      assert.equal(pins.GOTCONTEXT_BRIDGE_STATE_DIR, pinnedState);
       assert.equal(fileLstatCalls, 6, 'readAntigravityHostPins must retry transient read-phase changes');
     } finally {
       t.mock.restoreAll();
@@ -5342,7 +5342,7 @@ test('R10 C1 P1-1 / P1-2 / P2-1 / P2-2 / P2-4 / P2-5 / P2-6: corrupt host JSON h
       });
       try {
         const pins = readAntigravityHostPins(pinsFile);
-        assert.equal(pins.MULTI_AGENT_BRIDGE_STATE_DIR, pinnedState);
+        assert.equal(pins.GOTCONTEXT_BRIDGE_STATE_DIR, pinnedState);
         assert.equal(openBusy, 2, 'readAntigravityHostPins must retry Windows sharing errors at least twice');
       } finally {
         t.mock.restoreAll();
@@ -5400,7 +5400,7 @@ test('R10 C1 P1-1 / P1-2 / P2-1 / P2-2 / P2-4 / P2-5 / P2-6: corrupt host JSON h
     const sidecarCaseDone = runAntigravityHostSidecar({
       env: {
         node_debug: 'http', // ignored on linux!
-        MULTI_AGENT_BRIDGE_STATE_DIR: sidecarCaseDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: sidecarCaseDir,
         ANTIGRAVITY_LS_ADDRESS: lsAddress,
         ANTIGRAVITY_CSRF_TOKEN: csrfToken,
       },
@@ -5884,14 +5884,14 @@ test('R11 C1 P1-1 / P2-1 / P2-2 & C2 P2-2: concurrent /health probing, min-2 ret
       const fakeBin = path.join(fixture.root, 'r11-fake-agy.exe');
       fs.writeFileSync(fakeBin, '');
       const envLowerBin = {
-        multi_agent_bridge_antigravity_bin: fakeBin,
+        gotcontext_bridge_antigravity_bin: fakeBin,
         PATH: '',
         LOCALAPPDATA: '',
         USERPROFILE: '',
         HOME: '',
       };
       const winProbe = await probeAntigravityHost({ stateDir: dirPlat, env: envLowerBin, platform: 'win32' });
-      assert.equal(winProbe.binaryAvailable, true, 'probeAntigravityHost(platform:win32) must resolve lowercase multi_agent_bridge_antigravity_bin');
+      assert.equal(winProbe.binaryAvailable, true, 'probeAntigravityHost(platform:win32) must resolve lowercase gotcontext_bridge_antigravity_bin');
       const linuxProbe = await probeAntigravityHost({ stateDir: dirPlat, env: envLowerBin, platform: 'linux' });
       assert.equal(linuxProbe.binaryAvailable, false, 'probeAntigravityHost(platform:linux) must ignore lowercase win32 bin env');
 
@@ -6484,16 +6484,16 @@ test('R12 C1 P1-1 / P2-1 / P2-2 / P2-3 / P2-4: per-group list headroom, binding 
     fs.writeFileSync(fakeBin, '');
 
     if (process.platform === 'win32') {
-      // 4a. Sidecar with platform: 'linux' ignores lowercase multi_agent_bridge_antigravity_bin in startAntigravityHostServer.
+      // 4a. Sidecar with platform: 'linux' ignores lowercase gotcontext_bridge_antigravity_bin in startAntigravityHostServer.
       const dirSidecarLinux = path.join(fixture.root, 'r12-sidecar-linux');
       const stdinLinux = new PassThrough();
       const stderrLinux = new PassThrough();
       const sidecarLinux = runAntigravityHostSidecar({
         env: {
-          MULTI_AGENT_BRIDGE_STATE_DIR: dirSidecarLinux,
+          GOTCONTEXT_BRIDGE_STATE_DIR: dirSidecarLinux,
           ANTIGRAVITY_LS_ADDRESS: lsPlat.lsAddress,
           ANTIGRAVITY_CSRF_TOKEN: 'csrf-r12-sidecar-plat',
-          multi_agent_bridge_antigravity_bin: fakeBin,
+          gotcontext_bridge_antigravity_bin: fakeBin,
           PATH: '',
           LOCALAPPDATA: '',
           USERPROFILE: '',
@@ -6519,16 +6519,16 @@ test('R12 C1 P1-1 / P2-1 / P2-2 / P2-3 / P2-4: per-group list headroom, binding 
       stdinLinux.end();
       assert.equal(await sidecarLinux, 0);
 
-      // Sidecar with platform: 'win32' resolves lowercase multi_agent_bridge_antigravity_bin.
+      // Sidecar with platform: 'win32' resolves lowercase gotcontext_bridge_antigravity_bin.
       const dirSidecarWin = path.join(fixture.root, 'r12-sidecar-win');
       const stdinWin = new PassThrough();
       const stderrWin = new PassThrough();
       const sidecarWin = runAntigravityHostSidecar({
         env: {
-          MULTI_AGENT_BRIDGE_STATE_DIR: dirSidecarWin,
+          GOTCONTEXT_BRIDGE_STATE_DIR: dirSidecarWin,
           antigravity_ls_address: lsPlat.lsAddress,
           antigravity_csrf_token: 'csrf-r12-sidecar-plat',
-          multi_agent_bridge_antigravity_bin: fakeBin,
+          gotcontext_bridge_antigravity_bin: fakeBin,
           PATH: '',
           LOCALAPPDATA: '',
           USERPROFILE: '',
@@ -6550,7 +6550,7 @@ test('R12 C1 P1-1 / P2-1 / P2-2 / P2-3 / P2-4: per-group list headroom, binding 
       assert.equal(fs.existsSync(hostFileWin), true);
       const probeSidecarWin = await probeAntigravityHost({ stateDir: dirSidecarWin, env: {} });
       assert.equal(probeSidecarWin.reachable, true);
-      assert.equal(probeSidecarWin.binaryAvailable, true, 'sidecar(platform:win32) must resolve lowercase multi_agent_bridge_antigravity_bin');
+      assert.equal(probeSidecarWin.binaryAvailable, true, 'sidecar(platform:win32) must resolve lowercase gotcontext_bridge_antigravity_bin');
       stdinWin.end();
       assert.equal(await sidecarWin, 0);
 

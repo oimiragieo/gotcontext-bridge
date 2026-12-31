@@ -35,15 +35,15 @@ const metadata = threadId => ({ 'x-codex-turn-metadata': { thread_id: threadId }
 
 function startMcp(t, env = {}, { parentProxy = false, server = serverPath } = {}) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-mcp-child-'));
-  const childEnv = { ...process.env, MULTI_AGENT_BRIDGE_DAEMON: 'off',
-    MULTI_AGENT_BRIDGE_STATE_DIR: path.join(temp, 'state'), MULTI_AGENT_BRIDGE_REGISTRY_DIR: path.join(temp, 'registry'),
+  const childEnv = { ...process.env, GOTCONTEXT_BRIDGE_DAEMON: 'off',
+    GOTCONTEXT_BRIDGE_STATE_DIR: path.join(temp, 'state'), GOTCONTEXT_BRIDGE_REGISTRY_DIR: path.join(temp, 'registry'),
     CLAUDE_CONFIG_DIR: path.join(temp, 'claude'), CODEX_HOME: path.join(temp, 'codex'),
     XDG_STATE_HOME: path.join(temp, 'xdg-state'), OPENCODE_CONFIG_DIR: path.join(temp, 'opencode') };
   for (const name of ['CODEX_THREAD_ID', 'CODEX_SESSION_ID', 'CODEX_APP_TOOLS_PIPE_PATH', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN',
-    'MULTI_AGENT_BRIDGE_SSH_HOST', 'MULTI_AGENT_BRIDGE_CODEX_BIN',
-    'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN', 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST', 'MULTI_AGENT_BRIDGE_CLIENT', 'MULTI_AGENT_BRIDGE_INSTALL_ROOT', 'MULTI_AGENT_BRIDGE_LOG',
-    'MULTI_AGENT_BRIDGE_OPENCODE_URL', 'MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD', 'MULTI_AGENT_BRIDGE_OPENCODE_USERNAME',
-    'MULTI_AGENT_BRIDGE_OPENCODE_SERVICE_FILE', 'MULTI_AGENT_BRIDGE_OPENCODE_BIN',
+    'GOTCONTEXT_BRIDGE_SSH_HOST', 'GOTCONTEXT_BRIDGE_CODEX_BIN',
+    'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN', 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST', 'GOTCONTEXT_BRIDGE_CLIENT', 'GOTCONTEXT_BRIDGE_INSTALL_ROOT', 'GOTCONTEXT_BRIDGE_LOG',
+    'GOTCONTEXT_BRIDGE_OPENCODE_URL', 'GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD', 'GOTCONTEXT_BRIDGE_OPENCODE_USERNAME',
+    'GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE', 'GOTCONTEXT_BRIDGE_OPENCODE_BIN',
     'OPENCODE_SERVER_PASSWORD',
     'ANTIGRAVITY_LS_ADDRESS', 'ANTIGRAVITY_CSRF_TOKEN', 'ANTIGRAVITY_CONVERSATION_ID', 'ANTIGRAVITY_PROJECT_ID',
     'CLAUDE_CODEX_BRIDGE_STATE_DIR', 'CLAUDE_CODEX_BRIDGE_REGISTRY_DIR', 'CLAUDE_CODEX_BRIDGE_DAEMON', 'CLAUDE_CODEX_BRIDGE_SSH_HOST', 'CLAUDE_CODEX_BRIDGE_CODEX_BIN',
@@ -164,7 +164,7 @@ function toolValue(response) {
 // A real-process listing must report the terminal daemon as disabled, proving the child never reached a real daemon.
 function toolValueWithoutDaemon(response) {
   const value = toolValue(response);
-  assert.ok(response.result.structuredContent.warnings.some(warning => /disabled by MULTI_AGENT_BRIDGE_DAEMON=off/.test(warning)),
+  assert.ok(response.result.structuredContent.warnings.some(warning => /disabled by GOTCONTEXT_BRIDGE_DAEMON=off/.test(warning)),
     JSON.stringify(response.result.structuredContent));
   return value.conversations;
 }
@@ -191,7 +191,7 @@ function memoryMcp(t, executor) {
       waiting.get(response.id)?.(response);
     }
   });
-  const done = runMcpServer({ input, output, executor, env: { MULTI_AGENT_BRIDGE_LOG: 'off', CLAUDE_CONFIG_DIR: path.join(os.tmpdir(), randomUUID()) } });
+  const done = runMcpServer({ input, output, executor, env: { GOTCONTEXT_BRIDGE_LOG: 'off', CLAUDE_CONFIG_DIR: path.join(os.tmpdir(), randomUUID()) } });
   t.after(async () => {
     input.end();
     const timer = setTimeout(() => input.emit('error', new Error('Test teardown')), 2000);
@@ -316,7 +316,7 @@ test('list_conversations warnings reach text-only and structured clients in the 
   assert.equal(failure.content[0].text, 'Codex Desktop unavailable: x');
   const machine = JSON.parse(failure.content[1].text);
   assert.deepEqual(machine, { outcome: { delivered: false, retry: 'after_fix', reason: 'internal_error' } });
-  assert.deepEqual(failure._meta['multi-agent-bridge/outcome'], machine);
+  assert.deepEqual(failure._meta['gotcontext-bridge/outcome'], machine);
 });
 
 test('list_conversations output schema accepts terminal Claude Code sessions and rejects unknown entrypoints', () => {
@@ -354,7 +354,7 @@ test('MCP compact receipts are opt-in and leave returned addresses, outcomes and
   const route = { from: { kind: 'codex', id: task }, to: { kind: 'claude', id: target } };
   recordMessage(session, { id: 'receipt', direction: 'to_claude', route, message: text });
   finishMessage(session, 'receipt', { status: 'submitted', route });
-  const peer = startMcp(t, { MULTI_AGENT_BRIDGE_STATE_DIR: f.stateDir }); await initialize(peer);
+  const peer = startMcp(t, { GOTCONTEXT_BRIDGE_STATE_DIR: f.stateDir }); await initialize(peer);
   const args = { app: 'claude', target_id: target, message_id: 'receipt', message: text };
   const send = more => callTool(peer, 'send', { ...args, ...more }, metadata(task));
   const old = toolValue(await send({})); assert.equal(old.delivery.message, text);
@@ -543,8 +543,8 @@ async function setupMcp(t, { envThreadId, entrypoint = 'claude-desktop', holdFir
   const { publishCodexHost } = await import('../lib/providers/codex/host.mjs');
   publishCodexHost({ stateDir: fixture.stateDir, pipePath: codex.pipePath, threadId: 'known-host-context', pid: process.pid });
   const env = {
-    MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-    MULTI_AGENT_BRIDGE_REGISTRY_DIR: registryDir,
+    GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+    GOTCONTEXT_BRIDGE_REGISTRY_DIR: registryDir,
     CODEX_APP_TOOLS_PIPE_PATH: codex.pipePath,
     CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude-config'),
     ...(envThreadId ? { CODEX_THREAD_ID: envThreadId } : {}),
@@ -558,7 +558,7 @@ async function setupMcp(t, { envThreadId, entrypoint = 'claude-desktop', holdFir
 }
 
 function claudeEnv(setup) {
-  return { MULTI_AGENT_BRIDGE_STATE_DIR: setup.stateDir, MULTI_AGENT_BRIDGE_REGISTRY_DIR: setup.registryDir };
+  return { GOTCONTEXT_BRIDGE_STATE_DIR: setup.stateDir, GOTCONTEXT_BRIDGE_REGISTRY_DIR: setup.registryDir };
 }
 
 function registerClaudeParent(setup, parentPid, socketPath, entrypoint = 'claude-desktop', procStart = nativeProcessStart(parentPid)) {
@@ -573,10 +573,10 @@ function registerClaudeParent(setup, parentPid, socketPath, entrypoint = 'claude
 
 test('MCP advertises direct, addressed messages without pair-management tools or routing tokens', async t => {
   const fixture = await nativeFixture(t);
-  const client = startMcp(t, { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir });
+  const client = startMcp(t, { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir });
   const initialized = await initialize(client);
-  assert.equal(initialized.result.serverInfo.name, 'multi-agent-bridge');
-  assert.equal(initialized.result.serverInfo.title, 'Multi-Agent Bridge');
+  assert.equal(initialized.result.serverInfo.name, 'gotcontext-bridge');
+  assert.equal(initialized.result.serverInfo.title, 'GotContext Bridge');
   assert.equal(initialized.result.serverInfo.icons[0].mimeType, 'image/svg+xml');
   const listed = await client.rpc('tools/list');
   assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), [
@@ -593,7 +593,7 @@ test('MCP advertises direct, addressed messages without pair-management tools or
     assert.equal(tool.annotations.idempotentHint, !sending);
   }
   const panelTool = listed.result.tools.find(tool => tool.name === 'bridge_panel');
-  assert.equal(panelTool.title, 'Multi-Agent Bridge');
+  assert.equal(panelTool.title, 'GotContext Bridge');
   assert.deepEqual(panelTool._meta['openai/ui'].entrypoints, [{ type: 'thread' }]);
   assert.equal(panelTool._meta['openai/iconStyle'], undefined);
   assert.equal(panelTool.icons[0].mimeType, 'image/svg+xml');
@@ -658,7 +658,7 @@ test('a server started through a folder link keeps the code it started with when
     copyTree(fileURLToPath(new URL(`../${entry}`, import.meta.url)), path.join(root, entry));
   // A link in the launch path (macOS /tmp, a Windows junction) must not stop the server from starting.
   fs.symlinkSync(root, path.join(temp, 'link'), 'junction');
-  const client = startMcp(t, { MULTI_AGENT_BRIDGE_STATE_DIR: path.join(temp, 'state') }, { server: path.join(temp, 'link', 'scripts', 'mcp.mjs') });
+  const client = startMcp(t, { GOTCONTEXT_BRIDGE_STATE_DIR: path.join(temp, 'state') }, { server: path.join(temp, 'link', 'scripts', 'mcp.mjs') });
   await initialize(client);
   const manifest = path.join(root, 'plugin.json');
   const running = JSON.parse(fs.readFileSync(manifest, 'utf8')).version;
@@ -686,7 +686,7 @@ test('a server started through a folder link keeps the code it started with when
 test('a cached server checks its pinned installer stage and names the verified Codex CLI update action', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-stage-check-')); t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'config')); fs.writeFileSync(path.join(dir, 'config/plugin-source.json'), JSON.stringify({ version: '99.0.1' }));
-  const client = startMcp(t, { MULTI_AGENT_BRIDGE_INSTALL_ROOT: dir }); await initialize(client);
+  const client = startMcp(t, { GOTCONTEXT_BRIDGE_INSTALL_ROOT: dir }); await initialize(client);
   const doctor = toolValue(await callTool(client, 'bridge_doctor', {}, metadata('synthetic-terminal')));
   assert.equal(doctor.client, 'codex-terminal'); assert.match(doctor.checks.find(check => check.name === 'plugin_version').detail, /Restart this Codex CLI session/);
 });
@@ -707,7 +707,7 @@ test('Codex MCP startup refreshes a previous host after restart without a startu
   const { publishCodexHost, getCodexHost } = await import('../lib/providers/codex/host.mjs');
   publishCodexHost({ stateDir: fixture.stateDir, pipePath: process.platform === 'win32' ? '\\\\.\\pipe\\previous-codex-app' : '/tmp/previous-codex-app.sock',
     threadId: 'previous-real-task', pid: 2_147_483_647 });
-  const client = startMcp(t, { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+  const client = startMcp(t, { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
     CODEX_APP_TOOLS_PIPE_PATH: livePipe.pipePath });
   await initialize(client);
   const host = getCodexHost({ stateDir: fixture.stateDir });
@@ -731,7 +731,7 @@ for (const defect of ['unwritable state', 'malformed host registry']) {
       fs.mkdirSync(stateDir, { mode: 0o700 });
       fs.writeFileSync(path.join(stateDir, 'codex-host.json'), '{bad json');
     }
-    const client = startMcp(t, { MULTI_AGENT_BRIDGE_STATE_DIR: stateDir, CODEX_APP_TOOLS_PIPE_PATH: pipe.pipePath,
+    const client = startMcp(t, { GOTCONTEXT_BRIDGE_STATE_DIR: stateDir, CODEX_APP_TOOLS_PIPE_PATH: pipe.pipePath,
       // No startup task in the malformed-registry case: even looking up an old context must not break init.
       ...(defect === 'unwritable state' ? { CODEX_THREAD_ID: 'fixture-task' } : {}) });
     await initialize(client);
@@ -822,7 +822,7 @@ test('R3C01/R4C09: unchanged launcher exposes the fixed fallback-title warning b
   fs.mkdirSync(path.join(project, id), { recursive: true });
   fs.writeFileSync(path.join(project, `${id}.jsonl`), JSON.stringify({ sessionId: id, type: 'custom-title', customTitle: 'Archived fixture', cwd: 'private-folder' }) + '\n');
   fs.writeFileSync(path.join(project, id, 'custom-title.json'), '{PRIVATE_DIAGNOSTIC');
-  const response = await callTool(s.client, 'bridge_panel', {}, metadata('fixture-owner')), full = response.result._meta['multi-agent-bridge/catalog'];
+  const response = await callTool(s.client, 'bridge_panel', {}, metadata('fixture-owner')), full = response.result._meta['gotcontext-bridge/catalog'];
   const expected = 'Some Claude custom title metadata was unreadable or unsafe; a fallback title is shown.';
   assert.ok(full.sessions.some(row => row.session_id === id)); assert.ok(full.warnings.includes(expected));
   for (const publicData of [toolValue(response), response.result.structuredContent]) {
@@ -832,8 +832,8 @@ test('R3C01/R4C09: unchanged launcher exposes the fixed fallback-title warning b
   for (let i = 0; i < 256; ++i) fs.mkdirSync(path.join(project, '..', `fixture-${i}`));
   const limited = await callTool(s.client, 'bridge_panel', {}, metadata('fixture-owner'));
   const scan = 'The catalog scan is incomplete. Continue discovery to search more archived Claude conversations.';
-  assert.ok(limited.result._meta['multi-agent-bridge/catalog'].next_cursor);
-  assert.ok(limited.result._meta['multi-agent-bridge/catalog'].warnings.includes(scan), 'the private continuation warning exists');
+  assert.ok(limited.result._meta['gotcontext-bridge/catalog'].next_cursor);
+  assert.ok(limited.result._meta['gotcontext-bridge/catalog'].warnings.includes(scan), 'the private continuation warning exists');
   for (const visible of [toolValue(limited), limited.result.structuredContent]) {
     assert.ok(visible.warnings.includes('Some Claude metadata was omitted because the scan limit was reached.'));
     assert.ok(!visible.warnings.includes(scan), 'the allowlist withholds a private warning from both public channels');
@@ -983,7 +983,7 @@ test('a recorded failure cannot look successful when retried with the same messa
   const expected = { delivered: 'unknown', retry: 'inspect', reason: 'prior_failed',
     record: { message_id: args.message_id, status: 'failed' } };
   assert.deepEqual(JSON.parse(repeated.result.content[1].text).outcome, expected);
-  assert.deepEqual(repeated.result._meta['multi-agent-bridge/outcome'].outcome, expected);
+  assert.deepEqual(repeated.result._meta['gotcontext-bridge/outcome'].outcome, expected);
   assert.equal(setup.notifications.length, 0);
   const status = toolValue(await callTool(peer, 'list_deliveries'));
   assert.equal(status.deliveries.length, 1);
@@ -1317,9 +1317,9 @@ test('queued Antigravity send preserves receivedAt across MCP send queue delay p
   const observedReceivedAt = [];
 
   const env = {
-    MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-    MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
-    MULTI_AGENT_BRIDGE_DAEMON: 'off',
+    GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+    GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
+    GOTCONTEXT_BRIDGE_DAEMON: 'off',
     CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
   };
 
@@ -1453,7 +1453,7 @@ test('bridge_doctor outputSchema exposes optional strict recent_diagnostics and 
     assert.equal(Object.hasOwn(recentSchema.items.properties, stripped), false, `schema must not expose stripped field ${stripped}`);
   }
 
-  const client = startMcp(t, { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir, MULTI_AGENT_BRIDGE_LOG: 'info' });
+  const client = startMcp(t, { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir, GOTCONTEXT_BRIDGE_LOG: 'info' });
   await initialize(client);
 
   // initialize event recorded at info level
@@ -1483,7 +1483,7 @@ test('bridge_doctor outputSchema exposes optional strict recent_diagnostics and 
     msg_ref: 'fedcba987654',
     host_pid: 4321,
     counts: { returned: 0, issues: 1, partial: false },
-  }, { stateDir: fixture.stateDir, env: { MULTI_AGENT_BRIDGE_LOG: 'warn' } });
+  }, { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'warn' } });
 
   const afterFailure = toolValue(await callTool(client, 'bridge_doctor'));
   assert.equal(Array.isArray(afterFailure.recent_diagnostics), true);
@@ -1521,8 +1521,8 @@ test('C4-P2#8: abortQueued classifies notifications/cancelled as cancelled and s
     }
   });
   const env = {
-    MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-    MULTI_AGENT_BRIDGE_LOG: 'warn',
+    GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+    GOTCONTEXT_BRIDGE_LOG: 'warn',
     CLAUDE_CONFIG_DIR: path.join(fixture.root, 'claude'),
   };
   const done = runMcpServer({
@@ -1571,7 +1571,7 @@ test('C4-P2#8: abortQueued classifies notifications/cancelled as cancelled and s
   assert.equal(afterShutdown.length, 1, 'clean shutdown must not emit queued_send_aborted error logs');
 });
 
-test('R7-12: MULTI_AGENT_BRIDGE_CLIENT=antigravity auto-starts Antigravity host even with inherited CODEX_APP_TOOLS_PIPE_PATH', async t => {
+test('R7-12: GOTCONTEXT_BRIDGE_CLIENT=antigravity auto-starts Antigravity host even with inherited CODEX_APP_TOOLS_PIPE_PATH', async t => {
   const fixture = await nativeFixture(t);
   fs.mkdirSync(fixture.stateDir, { recursive: true, mode: 0o700 });
   const inheritedPipe = process.platform === 'win32'
@@ -1579,18 +1579,18 @@ test('R7-12: MULTI_AGENT_BRIDGE_CLIENT=antigravity auto-starts Antigravity host 
     : `/tmp/inherited-codex-${randomUUID().slice(0, 8)}.sock`;
   const hostFile = path.join(fixture.stateDir, 'antigravity-host.json');
 
-  // 1. Explicit MULTI_AGENT_BRIDGE_CLIENT=antigravity (even with generic clientInfo & inherited CODEX_APP_TOOLS_PIPE_PATH) auto-starts host.
+  // 1. Explicit GOTCONTEXT_BRIDGE_CLIENT=antigravity (even with generic clientInfo & inherited CODEX_APP_TOOLS_PIPE_PATH) auto-starts host.
   {
     const client = startMcp(t, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-      MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
-      MULTI_AGENT_BRIDGE_LOG: 'off',
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
+      GOTCONTEXT_BRIDGE_LOG: 'off',
       CODEX_APP_TOOLS_PIPE_PATH: inheritedPipe,
       ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:42123',
       ANTIGRAVITY_CSRF_TOKEN: 'r7-12-csrf-token',
     });
     await initialize(client);
-    assert.equal(fs.existsSync(hostFile), true, 'explicit MULTI_AGENT_BRIDGE_CLIENT=antigravity must auto-start Antigravity host despite inherited CODEX_APP_TOOLS_PIPE_PATH');
+    assert.equal(fs.existsSync(hostFile), true, 'explicit GOTCONTEXT_BRIDGE_CLIENT=antigravity must auto-start Antigravity host despite inherited CODEX_APP_TOOLS_PIPE_PATH');
     const registered = JSON.parse(fs.readFileSync(hostFile, 'utf8'));
     assert.equal(registered.pid, client.child.pid);
     await client.close();
@@ -1600,8 +1600,8 @@ test('R7-12: MULTI_AGENT_BRIDGE_CLIENT=antigravity auto-starts Antigravity host 
   // 2. Control: non-Antigravity client with CODEX_APP_TOOLS_PIPE_PATH and inherited Antigravity vars must NOT auto-start Antigravity host.
   {
     const client = startMcp(t, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-      MULTI_AGENT_BRIDGE_LOG: 'off',
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_LOG: 'off',
       CODEX_APP_TOOLS_PIPE_PATH: inheritedPipe,
       ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:42123',
       ANTIGRAVITY_CSRF_TOKEN: 'r7-12-csrf-token',

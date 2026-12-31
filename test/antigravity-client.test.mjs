@@ -732,7 +732,7 @@ test('Live Antigravity 2.0 ListConversations/GetConversation metadata.projectId 
   );
 });
 
-test('security M5: sendAntigravityMessageDirect scrubs OPENCODE_SERVER_PASSWORD and MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD from child env', async t => {
+test('security M5: sendAntigravityMessageDirect scrubs OPENCODE_SERVER_PASSWORD and GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD from child env', async t => {
   const fallbackServer = await mockUnimplementedSendServer(t);
   let capturedEnv = null;
   const mockExecFile = (_command, _args, options, callback) => {
@@ -750,7 +750,7 @@ test('security M5: sendAntigravityMessageDirect scrubs OPENCODE_SERVER_PASSWORD 
     env: {
       PATH: 'C:\\Windows\\System32',
       OPENCODE_SERVER_PASSWORD: 'LEAK_OC_PASSWORD_1',
-      MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: 'LEAK_OC_PASSWORD_2',
+      GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: 'LEAK_OC_PASSWORD_2',
       opencode_server_password: 'LEAK_OC_PASSWORD_LOWER',
       ANTIGRAVITY_CONVERSATION_ID: 'strip-conv-id',
       ANTIGRAVITY_PROJECT_ID: 'strip-proj-id',
@@ -762,7 +762,7 @@ test('security M5: sendAntigravityMessageDirect scrubs OPENCODE_SERVER_PASSWORD 
   assert.equal(result.status, 'submitted');
   assert.ok(capturedEnv);
   assert.equal(capturedEnv.OPENCODE_SERVER_PASSWORD, undefined);
-  assert.equal(capturedEnv.MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD, undefined);
+  assert.equal(capturedEnv.GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD, undefined);
   assert.equal(capturedEnv.opencode_server_password, undefined);
   assert.equal(capturedEnv.ANTIGRAVITY_CONVERSATION_ID, undefined);
   assert.equal(capturedEnv.ANTIGRAVITY_PROJECT_ID, undefined);
@@ -1701,7 +1701,7 @@ test('R1-2/R1-3/R1-8: Connect 404 body dispatch, ECONNREFUSED direct route_unava
     await assert.rejects(
       runWithDiagContext({
         stateDir: fixture.stateDir,
-        env: { MULTI_AGENT_BRIDGE_LOG: 'warn' },
+        env: { GOTCONTEXT_BRIDGE_LOG: 'warn' },
         comp: 'antigravity',
         op: 'send',
         app: 'antigravity',
@@ -1978,7 +1978,7 @@ test('R2-6/R2-7/R2-9: win32 readEnvValue last-key override, scanDiskBackedConver
   await new Promise(resolve => setTimeout(resolve, 15));
   await runWithDiagContext({
     stateDir: fixture.stateDir,
-    env: { MULTI_AGENT_BRIDGE_LOG: 'debug' },
+    env: { GOTCONTEXT_BRIDGE_LOG: 'debug' },
     comp: 'antigravity',
     op: 'list_conversations',
     app: 'antigravity',
@@ -1995,7 +1995,7 @@ test('R2-6/R2-7/R2-9: win32 readEnvValue last-key override, scanDiskBackedConver
   await new Promise(resolve => setTimeout(resolve, 15));
   await runWithDiagContext({
     stateDir: fixture.stateDir,
-    env: { MULTI_AGENT_BRIDGE_LOG: 'debug' },
+    env: { GOTCONTEXT_BRIDGE_LOG: 'debug' },
     comp: 'antigravity',
     op: 'send',
     app: 'antigravity',
@@ -2616,7 +2616,7 @@ test('R7-6: Windows .bat/.cmd shims allow metachar parent dirs, unquoted %~dp0, 
   ]) {
     const resolved = resolveAntigravityExecutable({
       platform: 'win32',
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
       exists: filesOnly([shim, exe, relExe]),
       read: () => content,
     });
@@ -2633,7 +2633,7 @@ test('R7-6: Windows .bat/.cmd shims allow metachar parent dirs, unquoted %~dp0, 
   ]) {
     const resolved = resolveAntigravityExecutable({
       platform: 'win32',
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
       exists: () => true,
       read: () => badContent,
     });
@@ -2810,7 +2810,7 @@ test('R8-4/5/6/8/9: sync socket guard & strict loopback check, unquoted %~dp0<ex
     ]) {
       const resolved = resolveAntigravityExecutable({
         platform: 'win32',
-        env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+        env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
         exists: filesOnly([shim, agyExe, apiExe, relExe, metaAbsExe]),
         read: () => content,
       });
@@ -2835,7 +2835,7 @@ test('R8-4/5/6/8/9: sync socket guard & strict loopback check, unquoted %~dp0<ex
     ]) {
       const resolved = resolveAntigravityExecutable({
         platform: 'win32',
-        env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: shim },
+        env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: shim },
         exists: () => true,
         read: () => badContent,
       });
@@ -2908,7 +2908,7 @@ test('R8-4/5/6/8/9: sync socket guard & strict loopback check, unquoted %~dp0<ex
     await assert.rejects(
       runWithDiagContext({
         stateDir: diagDir,
-        env: { MULTI_AGENT_BRIDGE_LOG: 'debug' },
+        env: { GOTCONTEXT_BRIDGE_LOG: 'debug' },
         comp: 'antigravity',
         op: 'r8_rule_b_budget',
         app: 'antigravity',
@@ -3092,7 +3092,7 @@ test('R9 C2 P1-1 & P1-2: executeCli treats MAXBUFFER as delivery_unconfirmed, cl
     await assert.rejects(
       runWithDiagContext({
         stateDir: diagDir,
-        env: { MULTI_AGENT_BRIDGE_LOG: 'debug' },
+        env: { GOTCONTEXT_BRIDGE_LOG: 'debug' },
         comp: 'antigravity',
         op: 'r9_maxbuf',
         app: 'antigravity',

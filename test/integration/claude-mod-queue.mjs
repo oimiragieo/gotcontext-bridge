@@ -64,7 +64,7 @@ async function claudeWindow(t) {
   const socketId = createHash('sha256').update(canonicalClaudeSocket(socket)).digest('hex');
   writeFileSync(path.join(registryDir, process.pid + '.' + socketId + '.key'), JSON.stringify({
     peerToken: randomBytes(16).toString('hex'), pidDomain, [windows ? 'procStartFt' : 'procStart']: start }));
-  const env = { ...process.env, MULTI_AGENT_BRIDGE_STATE_DIR: stateDir, MULTI_AGENT_BRIDGE_REGISTRY_DIR: registryDir };
+  const env = { ...process.env, GOTCONTEXT_BRIDGE_STATE_DIR: stateDir, GOTCONTEXT_BRIDGE_REGISTRY_DIR: registryDir };
   const receiver = await bridgeProcess({ ...env, CLAUDE_CODE_MESSAGING_SOCKET: socket }, 'claude-code');
   async function fromCodex(threadId, name, args) {
     const sender = await bridgeProcess(env, 'codex');

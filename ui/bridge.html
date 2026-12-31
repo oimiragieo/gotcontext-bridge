@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Multi-Agent Bridge — conversations</title>
+  <title>GotContext Bridge — conversations</title>
   <style>
     :root {
       color-scheme: dark;
@@ -152,7 +152,7 @@
 <body>
   <div class="shell" id="shell">
     <header class="topbar">
-      <div class="brand-name">Multi-Agent Bridge</div>
+      <div class="brand-name">GotContext Bridge</div>
       <div class="toolbar"><span class="sr-only" id="connection-label" role="status">Connecting…</span><button class="icon-button" id="focus-search" type="button" aria-label="Search conversations" title="Search conversations"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button><button class="icon-button" id="refresh" type="button" aria-label="Refresh conversations and history" title="Refresh"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 8a8 8 0 1 0 .4 7M20 3v5h-5"/></svg></button></div>
     </header>
     <div class="demo-banner" id="demo-banner" hidden><strong>Demo</strong>Demo interface. No real messages are sent.</div>
@@ -178,8 +178,8 @@
   <script type="module">
   const $ = id => document.getElementById(id);
   const demo = location.hash === '#demo';
-  const CATALOG = 'multi-agent-bridge/catalog';
-  const OUTCOME = 'multi-agent-bridge/outcome';
+  const CATALOG = 'gotcontext-bridge/catalog';
+  const OUTCOME = 'gotcontext-bridge/outcome';
   const LIMIT = 65536;
   const CATALOG_PAGES = 5;
   const KEEP_HISTORIES = 6;
@@ -967,10 +967,10 @@
       let emptyTitle, emptyDetail;
       if (state.stopped) {
         emptyTitle = 'Panel disconnected';
-        emptyDetail = 'Reopen Multi-Agent Bridge from Codex Desktop to view conversations.';
+        emptyDetail = 'Reopen GotContext Bridge from Codex Desktop to view conversations.';
       } else if (state.ownerChanged) {
         emptyTitle = 'Codex chat changed';
-        emptyDetail = 'Reopen Multi-Agent Bridge in the original Codex chat.';
+        emptyDetail = 'Reopen GotContext Bridge in the original Codex chat.';
       } else if (state.connectionError && (!state.ready || !all.length)) {
         emptyTitle = 'Conversations unavailable';
         emptyDetail = (!demo && !hostOrigin)
@@ -1636,10 +1636,10 @@
       let emptyTitle, emptyDetail;
       if (!cache.loaded && state.stopped) {
         emptyTitle = 'Panel disconnected';
-        emptyDetail = 'Reopen Multi-Agent Bridge from Codex Desktop to view history.';
+        emptyDetail = 'Reopen GotContext Bridge from Codex Desktop to view history.';
       } else if (!cache.loaded && state.ownerChanged) {
         emptyTitle = 'Codex chat changed';
-        emptyDetail = 'Reopen Multi-Agent Bridge in the original Codex chat to view history.';
+        emptyDetail = 'Reopen GotContext Bridge in the original Codex chat to view history.';
       } else if (cache.loading && !cache.loaded) {
         emptyTitle = 'Loading history…';
         emptyDetail = 'Messages will appear here.';
@@ -1776,10 +1776,10 @@
       handoff_tooltip: 'The bridge queued this message in the OpenCode session inbox. OpenCode will process it on its schedule; this is not a read receipt.' },
   ];
   const demoChats = [
-    { app: 'claude', session_id: 'demo-interface', title: 'Multi-Agent Bridge UI', cwd: 'C:/Projects/multi-agent-bridge', live: true, last_contact_at: demoNow - 300000, last_activity_at: demoNow - 180000 },
-    { app: 'antigravity', session_id: 'demo-ag-chat', title: 'Antigravity integration', cwd: '', project_id: 'multi-agent-bridge', status: 'idle', live: true, last_contact_at: demoNow - 450000, last_activity_at: demoNow - 240000 },
-    { app: 'opencode', session_id: 'demo-oc-chat', title: 'OpenCode bridge session', cwd: 'C:/Projects/multi-agent-bridge', status: 'idle', live: true, last_contact_at: demoNow - 600000, last_activity_at: demoNow - 360000 },
-    { app: 'claude', session_id: 'demo-review', title: 'Change review', cwd: 'C:/Projects/multi-agent-bridge', live: true, last_contact_at: demoNow - 3600000, last_activity_at: demoNow - 3200000 },
+    { app: 'claude', session_id: 'demo-interface', title: 'GotContext Bridge UI', cwd: 'C:/Projects/gotcontext-bridge', live: true, last_contact_at: demoNow - 300000, last_activity_at: demoNow - 180000 },
+    { app: 'antigravity', session_id: 'demo-ag-chat', title: 'Antigravity integration', cwd: '', project_id: 'gotcontext-bridge', status: 'idle', live: true, last_contact_at: demoNow - 450000, last_activity_at: demoNow - 240000 },
+    { app: 'opencode', session_id: 'demo-oc-chat', title: 'OpenCode bridge session', cwd: 'C:/Projects/gotcontext-bridge', status: 'idle', live: true, last_contact_at: demoNow - 600000, last_activity_at: demoNow - 360000 },
+    { app: 'claude', session_id: 'demo-review', title: 'Change review', cwd: 'C:/Projects/gotcontext-bridge', live: true, last_contact_at: demoNow - 3600000, last_activity_at: demoNow - 3200000 },
     { app: 'claude', session_id: 'demo-archive', title: 'Plugin research', cwd: 'C:/Projects/research', live: false, last_contact_at: demoNow - 86400000, last_activity_at: demoNow - 86400000 },
     { app: 'claude', session_id: 'demo-new', title: 'New Code session', cwd: 'C:/Projects/prototype', live: true, last_contact_at: null, last_activity_at: demoNow - 60000 },
   ];
@@ -1808,7 +1808,7 @@
       const app = args.app || 'claude';
       const p = providerFor(app);
       const key = chatKey(app, args.session_id);
-      return { app, session_id: args.session_id, messages: args.cursor ? [{ id: 'demo-older', direction: p.direction, message: 'Starting the Multi-Agent Bridge discussion.', created_at: demoNow - 86400000, status: 'submitted' }] : demoMessages.get(key) || [], has_more: app === 'claude' && args.session_id === 'demo-interface' && !args.cursor, next_cursor: app === 'claude' && args.session_id === 'demo-interface' && !args.cursor ? 'demo-older' : null, warnings: [] };
+      return { app, session_id: args.session_id, messages: args.cursor ? [{ id: 'demo-older', direction: p.direction, message: 'Starting the GotContext Bridge discussion.', created_at: demoNow - 86400000, status: 'submitted' }] : demoMessages.get(key) || [], has_more: app === 'claude' && args.session_id === 'demo-interface' && !args.cursor, next_cursor: app === 'claude' && args.session_id === 'demo-interface' && !args.cursor ? 'demo-older' : null, warnings: [] };
     }
     if (name === 'panel_send') {
       const app = args.app || 'claude';
@@ -1827,7 +1827,7 @@
     await refresh(); initialLoad = true;
   } else {
     try {
-      const result = await rpc('ui/initialize', { appInfo: { name: 'multi-agent-bridge-panel', version: '2.1.2' }, appCapabilities: {}, protocolVersion: '2026-01-26' });
+      const result = await rpc('ui/initialize', { appInfo: { name: 'gotcontext-bridge-panel', version: '2.1.2' }, appCapabilities: {}, protocolVersion: '2026-01-26' });
       theme(result.hostContext); hostComposer(result.hostContext); notify('ui/notifications/initialized', {});
       renderChats();
       await refresh(false, await waitForInitialPanel());

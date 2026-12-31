@@ -1,14 +1,14 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "multi-agent-bridge",
+  "name": "gotcontext-bridge",
   "version": "2.1.2",
   "description": "Asynchronous two-way MCP bridge between Claude Code, Codex, Google Antigravity, and OpenCode conversations.",
   "author": {
-    "name": "KeeVeeG",
-    "url": "https://github.com/KeeVeeG"
+    "name": "oimiragieo",
+    "url": "https://github.com/oimiragieo"
   },
-  "homepage": "https://github.com/KeeVeeG/multi-agent-bridge",
-  "repository": "https://github.com/KeeVeeG/multi-agent-bridge",
+  "homepage": "https://github.com/oimiragieo/gotcontext-bridge",
+  "repository": "https://github.com/oimiragieo/gotcontext-bridge",
   "license": "MIT",
   "keywords": [
     "claude-code",
@@ -35,19 +35,19 @@
         "hooks": {}
       },
       "interface": {
-        "displayName": "Multi-Agent Bridge",
+        "displayName": "GotContext Bridge",
         "shortDescription": "Send messages between Claude Code, Codex, Google Antigravity, and OpenCode.",
         "longDescription": "Find conversations and send text between Claude Code, Codex, Google Antigravity (App, IDE, and CLI), and OpenCode (v2+). Works across desktop apps, IDEs, and terminals in any combination. Any peer can start a conversation or reply. Windows uses native local transports; macOS reaches local Claude, Antigravity, and OpenCode directly and Codex through a configured SSH host.",
-        "developerName": "KeeVeeG",
+        "developerName": "oimiragieo",
         "category": "Productivity",
         "capabilities": [
           "Read",
           "Write"
         ],
-        "websiteURL": "https://github.com/KeeVeeG/multi-agent-bridge",
-        "supportURL": "https://github.com/KeeVeeG/multi-agent-bridge/issues",
-        "privacyPolicyURL": "https://github.com/KeeVeeG/multi-agent-bridge/blob/main/docs/PRIVACY.md",
-        "termsOfServiceURL": "https://github.com/KeeVeeG/multi-agent-bridge/blob/main/docs/TERMS.md",
+        "websiteURL": "https://github.com/oimiragieo/gotcontext-bridge",
+        "supportURL": "https://github.com/oimiragieo/gotcontext-bridge/issues",
+        "privacyPolicyURL": "https://github.com/oimiragieo/gotcontext-bridge/blob/main/docs/PRIVACY.md",
+        "termsOfServiceURL": "https://github.com/oimiragieo/gotcontext-bridge/blob/main/docs/TERMS.md",
         "composerIcon": "./assets/bridge.svg",
         "composerIconDark": "./assets/bridge-dark.svg",
         "logo": "./assets/bridge.svg",

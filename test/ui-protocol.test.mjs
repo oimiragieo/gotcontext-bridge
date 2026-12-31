@@ -19,7 +19,7 @@ function peer(t, executor) {
       if (entry) { clearTimeout(entry.timer); pending.delete(response.id); entry.resolve(response); }
     }
   });
-  const done = runMcpServer({ input, output, executor, env: { MULTI_AGENT_BRIDGE_LOG: 'off' } });
+  const done = runMcpServer({ input, output, executor, env: { GOTCONTEXT_BRIDGE_LOG: 'off' } });
   t.after(async () => { input.end(); await done; });
   const rpc = (method, params) => new Promise((resolve, reject) => {
     const id = nextId++;
@@ -119,7 +119,7 @@ test('PR02: the launcher gives the model only live sessions; archived titles and
   // Previously issued launch results still resolve to the thread-bound panel.
   for (const uri of ['ui://bridge/panel-v8.html', 'ui://bridge/panel-v7.html', 'ui://bridge/panel-v6.html']) {
     const read = await client.rpc('resources/read', { uri });
-    assert.equal(read.result.contents[0].uri, uri); assert.match(read.result.contents[0].text, /multi-agent-bridge\/catalog/);
+    assert.equal(read.result.contents[0].uri, uri); assert.match(read.result.contents[0].text, /gotcontext-bridge\/catalog/);
     assert.match(read.result.contents[0].text, /expected_owner_thread_id/);
   }
 });
@@ -128,6 +128,6 @@ test('R7-13: runMcpServer test harnesses disable live diagnostics logging by def
   const fs = await import('node:fs');
   for (const rel of ['./ui-protocol.test.mjs', './mcp.test.mjs', './mcp-lifecycle.test.mjs']) {
     const src = fs.readFileSync(new URL(rel, import.meta.url), 'utf8');
-    assert.match(src, /MULTI_AGENT_BRIDGE_LOG:\s*'off'/, `${rel} must isolate runMcpServer diagnostics with MULTI_AGENT_BRIDGE_LOG: 'off'`);
+    assert.match(src, /GOTCONTEXT_BRIDGE_LOG:\s*'off'/, `${rel} must isolate runMcpServer diagnostics with GOTCONTEXT_BRIDGE_LOG: 'off'`);
   }
 });

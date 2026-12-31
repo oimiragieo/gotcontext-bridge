@@ -85,7 +85,7 @@ test('a child process cannot inherit the Claude messaging token under any key ca
 
 test('Codex thread metadata cannot mask explicit Claude or Antigravity subagent markers', async t => {
   const { stateDir } = await nativeFixture(t);
-  const env = { MULTI_AGENT_BRIDGE_LOG: 'off' };
+  const env = { GOTCONTEXT_BRIDGE_LOG: 'off' };
   for (const marker of [{ 'claudecode/agentId': 'child' }, { 'claudecode/parentToolUseId': 'parent' },
     { 'antigravity.google/parent_conversation_id': 'parent' },
     { 'x-antigravity-turn-metadata': { conversation_id: 'child', root_conversation_id: 'parent' } }]) {
@@ -97,7 +97,7 @@ test('Codex thread metadata cannot mask explicit Claude or Antigravity subagent 
 
 test('initialized clients verify live callers despite an inherited Claude socket', async t => {
   const { stateDir } = await nativeFixture(t);
-  const env = { CLAUDE_CODE_MESSAGING_SOCKET: 'stale', MULTI_AGENT_BRIDGE_LOG: 'off' };
+  const env = { CLAUDE_CODE_MESSAGING_SOCKET: 'stale', GOTCONTEXT_BRIDGE_LOG: 'off' };
   let lists = 0;
   const list = async () => { lists++; return { conversations: [] }; };
   for (const props of [
@@ -109,7 +109,7 @@ test('initialized clients verify live callers despite an inherited Claude socket
     const app = props.opencodeClient ? 'opencode' : 'antigravity';
     for (const context of [
       { stateDir, env, ...props },
-      { stateDir, env: { ...env, MULTI_AGENT_BRIDGE_CLIENT: app }, metadata: props.metadata, [app]: props[app] },
+      { stateDir, env: { ...env, GOTCONTEXT_BRIDGE_CLIENT: app }, metadata: props.metadata, [app]: props[app] },
     ]) {
       await assert.rejects(executeBridgeTool('list_deliveries', {}, context), { reason: 'access_denied' });
       await assert.rejects(executeBridgeTool('list_conversations', { app }, context), { reason: 'access_denied' });
@@ -147,22 +147,22 @@ test('panel scans with different credentials never share the first caller’s ca
   };
   const scan = overrides => executeBridgeTool('bridge_panel', {}, {
     stateDir, registryDir, antigravity, metadata: { thread_id: 'synthetic' },
-    env: { MULTI_AGENT_BRIDGE_LOG: 'off', CODEX_APP_TOOLS_PIPE_PATH: '\\\\.\\pipe\\synthetic', HOME: root, ...overrides },
+    env: { GOTCONTEXT_BRIDGE_LOG: 'off', CODEX_APP_TOOLS_PIPE_PATH: '\\\\.\\pipe\\synthetic', HOME: root, ...overrides },
   });
   const catalogs = await Promise.all([
     scan({}), scan({ ANTIGRAVITY_CSRF_TOKEN: 'synthetic' }),
-    scan({ MULTI_AGENT_BRIDGE_OPENCODE_PASSWORD: 'synthetic' }),
+    scan({ GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: 'synthetic' }),
     scan({ OPENCODE_SERVER_PASSWORD: 'synthetic' }),
-    scan({ MULTI_AGENT_BRIDGE_OPENCODE_USERNAME: 'synthetic' }),
+    scan({ GOTCONTEXT_BRIDGE_OPENCODE_USERNAME: 'synthetic' }),
   ]);
   assert.equal(new Set(catalogs.map(result => result.sessions[0].session_id)).size, catalogs.length);
 });
 
 test('an unknown legacy setting has no invented successor (E13)', () => {
-  assert.doesNotMatch(legacyEnvironmentWarnings({ CODEX_CLAUDE_BRIDGE_UNUSED: 'x' })[0], /MULTI_AGENT_BRIDGE_UNUSED/);
-  assert.doesNotMatch(legacyEnvironmentWarnings({ CLAUDE_CODEX_BRIDGE_UNUSED: 'x' })[0], /MULTI_AGENT_BRIDGE_UNUSED/);
-  assert.match(legacyEnvironmentWarnings({ CODEX_CLAUDE_BRIDGE_STATE_DIR: 'x' })[0], /use MULTI_AGENT_BRIDGE_STATE_DIR instead/);
-  assert.match(legacyEnvironmentWarnings({ CLAUDE_CODEX_BRIDGE_STATE_DIR: 'x' })[0], /use MULTI_AGENT_BRIDGE_STATE_DIR instead/);
+  assert.doesNotMatch(legacyEnvironmentWarnings({ CODEX_CLAUDE_BRIDGE_UNUSED: 'x' })[0], /GOTCONTEXT_BRIDGE_UNUSED/);
+  assert.doesNotMatch(legacyEnvironmentWarnings({ CLAUDE_CODEX_BRIDGE_UNUSED: 'x' })[0], /GOTCONTEXT_BRIDGE_UNUSED/);
+  assert.match(legacyEnvironmentWarnings({ CODEX_CLAUDE_BRIDGE_STATE_DIR: 'x' })[0], /use GOTCONTEXT_BRIDGE_STATE_DIR instead/);
+  assert.match(legacyEnvironmentWarnings({ CLAUDE_CODEX_BRIDGE_STATE_DIR: 'x' })[0], /use GOTCONTEXT_BRIDGE_STATE_DIR instead/);
 });
 
 const daemonFailure = async (t, unreachableStderr) => {
@@ -183,9 +183,9 @@ test('daemon connection failures name the observed cause; only a missing listene
 });
 
 test('a broken executable override names the setting instead of advising an install (E11)', async () => {
-  const env = { MULTI_AGENT_BRIDGE_CODEX_BIN: path.join(os.tmpdir(), `absent-${randomUUID()}`, 'codex.exe'), MULTI_AGENT_BRIDGE_DAEMON: '' };
+  const env = { GOTCONTEXT_BRIDGE_CODEX_BIN: path.join(os.tmpdir(), `absent-${randomUUID()}`, 'codex.exe'), GOTCONTEXT_BRIDGE_DAEMON: '' };
   await assert.rejects(openDaemon({ env }), error =>
-    /configured Codex executable was not found\. Correct or unset MULTI_AGENT_BRIDGE_CODEX_BIN/.test(error.message) && !/Install/.test(error.message));
+    /configured Codex executable was not found\. Correct or unset GOTCONTEXT_BRIDGE_CODEX_BIN/.test(error.message) && !/Install/.test(error.message));
 });
 
 test('a long Windows executable path is launched through its namespaced form (W04)', windowsOnly, async t => {
@@ -196,7 +196,7 @@ test('a long Windows executable path is launched through its namespaced form (W0
   const executable = path.join(directory, 'codex.exe');
   fs.copyFileSync(path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'whoami.exe'), executable);
   // The stand-in starts and exits without a WebSocket upgrade; a failed launch would read "could not be started".
-  await assert.rejects(openDaemon({ env: { MULTI_AGENT_BRIDGE_CODEX_BIN: executable, MULTI_AGENT_BRIDGE_DAEMON: '' }, timeoutMs: 10000 }),
+  await assert.rejects(openDaemon({ env: { GOTCONTEXT_BRIDGE_CODEX_BIN: executable, GOTCONTEXT_BRIDGE_DAEMON: '' }, timeoutMs: 10000 }),
     error => /not reachable/.test(error.message) && !/could not be started/.test(error.message));
 });
 
@@ -253,9 +253,9 @@ test('IDs are shown with formatting controls neutralised and a quoted header can
 
 function startServer(t, env) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-route-'));
-  const childEnv = { ...process.env, MULTI_AGENT_BRIDGE_DAEMON: 'off', MULTI_AGENT_BRIDGE_STATE_DIR: path.join(temp, 'state'),
-    MULTI_AGENT_BRIDGE_REGISTRY_DIR: path.join(temp, 'registry'), CLAUDE_CONFIG_DIR: path.join(temp, 'claude'), CODEX_HOME: path.join(temp, 'codex'), ...env };
-  for (const name of ['CODEX_THREAD_ID', 'CODEX_APP_TOOLS_PIPE_PATH', 'CLAUDE_CODE_MESSAGING_SOCKET', 'MULTI_AGENT_BRIDGE_SSH_HOST', 'CLAUDE_CODEX_BRIDGE_SSH_HOST']) delete childEnv[name];
+  const childEnv = { ...process.env, GOTCONTEXT_BRIDGE_DAEMON: 'off', GOTCONTEXT_BRIDGE_STATE_DIR: path.join(temp, 'state'),
+    GOTCONTEXT_BRIDGE_REGISTRY_DIR: path.join(temp, 'registry'), CLAUDE_CONFIG_DIR: path.join(temp, 'claude'), CODEX_HOME: path.join(temp, 'codex'), ...env };
+  for (const name of ['CODEX_THREAD_ID', 'CODEX_APP_TOOLS_PIPE_PATH', 'CLAUDE_CODE_MESSAGING_SOCKET', 'GOTCONTEXT_BRIDGE_SSH_HOST', 'CLAUDE_CODEX_BRIDGE_SSH_HOST']) delete childEnv[name];
   const child = spawn(process.execPath, [fileURLToPath(new URL('../scripts/mcp.mjs', import.meta.url))],
     { env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   let stdout = '', stderr = '';
@@ -337,7 +337,7 @@ test('doctor does not promise that a missing state directory can be created (E12
   const stateDir = path.join(setup.root, 'missing', 'deeper', 'state');
   const registryDir = path.join(setup.root, 'registry');
   const report = await executeBridgeTool('bridge_doctor', {}, { stateDir, registryDir, daemon: setup.daemon,
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: stateDir, MULTI_AGENT_BRIDGE_REGISTRY_DIR: registryDir } });
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: stateDir, GOTCONTEXT_BRIDGE_REGISTRY_DIR: registryDir } });
   const state = report.checks.find(check => check.name === 'state_directory');
   assert.equal(state.status, 'warning');
   assert.match(state.detail, /An ancestor is accessible; directory creation and writer locks have not been tested\./);

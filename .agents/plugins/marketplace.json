@@ -1,12 +1,12 @@
 {
-  "name": "keeveeg",
-  "interface": { "displayName": "Multi-Agent Bridge" },
+  "name": "gotcontext-bridge",
+  "interface": { "displayName": "GotContext Bridge" },
   "plugins": [
     {
-      "name": "multi-agent-bridge",
+      "name": "gotcontext-bridge",
       "source": {
         "source": "git-subdir",
-        "url": "https://github.com/KeeVeeG/multi-agent-bridge.git",
+        "url": "https://github.com/oimiragieo/gotcontext-bridge.git",
         "path": "./compatibility/native",
         "ref": "main"
       },

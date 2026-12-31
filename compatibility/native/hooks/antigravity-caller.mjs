@@ -43,19 +43,19 @@ const AUTOSTART_MARKER_RE = /^autostart-[0-9a-f]{16}\.lock$/;
 const AUTOSTART_COOLDOWN_MS = 30_000;
 const AUTOSTART_FUTURE_SKEW_MS = 60_000;
 const AUTOSTART_GUARD_STALE_MS = 5_000;
-const DEAD_HOST_NOTICE = 'Multi-Agent Bridge notice: the previously running Antigravity bridge host exited (for example after a Language Server restart), so peer apps cannot reach this session. If peer communication is needed, restart it in the background with: node ~/.gemini/config/plugins/multi-agent-bridge/scripts/antigravity-host.mjs';
+const DEAD_HOST_NOTICE = 'GotContext Bridge notice: the previously running Antigravity bridge host exited (for example after a Language Server restart), so peer apps cannot reach this session. If peer communication is needed, restart it in the background with: node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs';
 
 function resolveHookStateDir(env, getPinned, platform = process.platform) {
-  const stateDir = readEnvLast(env, 'MULTI_AGENT_BRIDGE_STATE_DIR', platform) || getPinned().MULTI_AGENT_BRIDGE_STATE_DIR;
+  const stateDir = readEnvLast(env, 'GOTCONTEXT_BRIDGE_STATE_DIR', platform) || getPinned().GOTCONTEXT_BRIDGE_STATE_DIR;
   const effectiveEnv = { ...env };
   if (platform === 'win32') {
     for (const envKey of Object.keys(effectiveEnv)) {
-      if (envKey.toUpperCase() === 'MULTI_AGENT_BRIDGE_STATE_DIR') delete effectiveEnv[envKey];
+      if (envKey.toUpperCase() === 'GOTCONTEXT_BRIDGE_STATE_DIR') delete effectiveEnv[envKey];
     }
   } else {
-    delete effectiveEnv.MULTI_AGENT_BRIDGE_STATE_DIR;
+    delete effectiveEnv.GOTCONTEXT_BRIDGE_STATE_DIR;
   }
-  if (stateDir) effectiveEnv.MULTI_AGENT_BRIDGE_STATE_DIR = stateDir;
+  if (stateDir) effectiveEnv.GOTCONTEXT_BRIDGE_STATE_DIR = stateDir;
   return defaultStateDir({ env: effectiveEnv, platform });
 }
 
@@ -339,18 +339,18 @@ function buildAutoStartEnv({ env, stateDir, lsAddress, csrfToken, platform = pro
   for (const key of Object.keys(childEnv)) {
     const upper = key.toUpperCase();
     if (
-      upper === 'MULTI_AGENT_BRIDGE_STATE_DIR' ||
-      upper === 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN' ||
-      upper === 'MULTI_AGENT_BRIDGE_LOG'
+      upper === 'GOTCONTEXT_BRIDGE_STATE_DIR' ||
+      upper === 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN' ||
+      upper === 'GOTCONTEXT_BRIDGE_LOG'
     ) {
       delete childEnv[key];
     }
   }
-  childEnv.MULTI_AGENT_BRIDGE_STATE_DIR = stateDir;
+  childEnv.GOTCONTEXT_BRIDGE_STATE_DIR = stateDir;
   childEnv.ANTIGRAVITY_LS_ADDRESS = lsAddress;
   childEnv.ANTIGRAVITY_CSRF_TOKEN = csrfToken;
 
-  for (const pathKey of ['ANTIGRAVITY_APP_DATA_DIR', 'ANTIGRAVITY_AGENTAPI_EXE', 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN']) {
+  for (const pathKey of ['ANTIGRAVITY_APP_DATA_DIR', 'ANTIGRAVITY_AGENTAPI_EXE', 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN']) {
     const raw = readEnvLast(env, pathKey, platform);
     if (typeof raw === 'string' && !/[\r\n\0]/.test(raw)) {
       const trimmed = raw.trim();
@@ -359,10 +359,10 @@ function buildAutoStartEnv({ env, stateDir, lsAddress, csrfToken, platform = pro
       }
     }
   }
-  const rawLog = readEnvLast(env, 'MULTI_AGENT_BRIDGE_LOG', platform);
+  const rawLog = readEnvLast(env, 'GOTCONTEXT_BRIDGE_LOG', platform);
   if (typeof rawLog === 'string' && !/[\r\n\0]/.test(rawLog)) {
     const trimmed = rawLog.trim();
-    if (trimmed) childEnv.MULTI_AGENT_BRIDGE_LOG = trimmed;
+    if (trimmed) childEnv.GOTCONTEXT_BRIDGE_LOG = trimmed;
   }
   return childEnv;
 }
@@ -590,8 +590,8 @@ export async function runAntigravityCallerHook({
           typeof rawLsAddress === 'string' && rawLsAddress.trim() &&
           typeof rawCsrfToken === 'string' && rawCsrfToken.trim(),
         );
-        if (hasLsEnv && !isSubagentPayload && readEnvLast(env, 'MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST', platform) !== 'off' &&
-            getPinned().MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST !== 'off') {
+        if (hasLsEnv && !isSubagentPayload && readEnvLast(env, 'GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST', platform) !== 'off' &&
+            getPinned().GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST !== 'off') {
           const hostStateDir = hookStateDir ?? resolveHookStateDir(env, getPinned, platform);
           maybeAutoStartHost({ stateDir: hostStateDir, env, spawnImpl, now, platform });
         } else if (!hasLsEnv && !isSubagentPayload && !isPreToolUse && (observedEvent === 'SessionStart' || observedEvent === 'PreInvocation')) {

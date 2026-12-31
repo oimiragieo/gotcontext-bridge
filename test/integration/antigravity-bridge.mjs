@@ -314,10 +314,10 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
   // 2. Real scripts/antigravity-host.mjs sidecar child process (--exit-on-stdin-close)
   const hostFile = path.join(fixture.stateDir, 'antigravity-host.json');
   const sidecarEnv = cleanBaseEnv(fixture.root, {
-    MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+    GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
     ANTIGRAVITY_LS_ADDRESS: ls.lsAddress,
     ANTIGRAVITY_CSRF_TOKEN: csrfToken,
-    MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: fakeBin.binPath,
+    GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: fakeBin.binPath,
     FAKE_ANTIGRAVITY_LOG_FILE: cliLogFile,
     FAKE_ANTIGRAVITY_MODE: 'ok',
   });
@@ -354,13 +354,13 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
   // 3. Real scripts/mcp.mjs child process for Claude Code (ZERO ANTIGRAVITY_* env!)
   const claudeMcp = await spawnMcpClient(t, {
     env: cleanBaseEnv(fixture.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: registryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: registryDir,
       CLAUDE_CODE_MESSAGING_SOCKET: claudePipe.pipePath,
     }),
     clientInfo: { name: 'claude-code', version: '2.1.335' },
   });
-  assert.equal(claudeMcp.initReply.result.serverInfo.name, 'multi-agent-bridge');
+  assert.equal(claudeMcp.initReply.result.serverInfo.name, 'gotcontext-bridge');
   const expectedVersion = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
   assert.equal(claudeMcp.initReply.result.serverInfo.version, expectedVersion);
 
@@ -431,7 +431,7 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
     },
   });
   assert.equal(claudeSend404.result.isError, true);
-  assert.equal(claudeSend404.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'target_unavailable');
+  assert.equal(claudeSend404.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'target_unavailable');
   assert.equal(readJsonl(cliLogFile).length, 2);
   assert.equal(await claudeMcp.close(), 0);
 
@@ -440,8 +440,8 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
   fs.mkdirSync(emptyRegistryDir, { recursive: true });
   const codexMcp = await spawnMcpClient(t, {
     env: cleanBaseEnv(fixture.root, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: emptyRegistryDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: emptyRegistryDir,
       CODEX_APP_TOOLS_PIPE_PATH: codexPipe.pipePath,
       CODEX_THREAD_ID: codexThreadId,
     }),
@@ -484,12 +484,12 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
   const agMcp = await spawnMcpClient(t, {
     cwd: fakeBin.cwd,
     env: cleanBaseEnv(fixture.root, {
-      MULTI_AGENT_BRIDGE_CLIENT: 'antigravity',
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: registryDir,
+      GOTCONTEXT_BRIDGE_CLIENT: 'antigravity',
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: registryDir,
       ANTIGRAVITY_LS_ADDRESS: ls.lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
-      MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: fakeBin.binPath,
+      GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: fakeBin.binPath,
       FAKE_ANTIGRAVITY_LOG_FILE: cliLogFile,
       FAKE_ANTIGRAVITY_MODE: 'ok',
     }),
@@ -508,7 +508,7 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
   assert.equal(externalProbe.binaryAvailable, true);
 
   // Run real hooks/antigravity-caller.mjs child process to record active conversation
-  const hookEnv = cleanBaseEnv(fixture.root, { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir });
+  const hookEnv = cleanBaseEnv(fixture.root, { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir });
   const hookRes = await runHookSubprocess(
     { hookEventName: 'PreInvocation', conversationId: 'ag-caller-9', cwd: fixture.cwd },
     { env: hookEnv },
@@ -536,7 +536,7 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
     arguments: agSendClaudeArgs,
   });
   assert.equal(agSendWithoutPtu.result.isError, true);
-  assert.equal(agSendWithoutPtu.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'caller_unverified');
+  assert.equal(agSendWithoutPtu.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'caller_unverified');
 
   const ptuClaude = await runHookSubprocess(
     {
@@ -545,7 +545,7 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
       toolCall: {
         id: 'call_int_ag_claude',
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: agSendClaudeArgs },
+        args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: agSendClaudeArgs },
       },
     },
     { env: hookEnv, args: ['--event=PreToolUse'] },
@@ -599,7 +599,7 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
         toolCall: {
           id: 'call_int_ag_codex',
           name: 'call_mcp_tool',
-          args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: agSendCodexArgs },
+          args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: agSendCodexArgs },
         },
       },
       { env: hookEnv, args: ['--event=PreToolUse'] },
@@ -621,7 +621,7 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
       arguments: { app: 'codex' },
     });
     assert.equal(macCodexList.result.isError, true);
-    assert.equal(macCodexList.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'setup_incomplete');
+    assert.equal(macCodexList.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'setup_incomplete');
   }
 
   // list_deliveries for Antigravity caller (requires PreToolUse hook -> ag-caller-9, isolated from ag-idle-1)
@@ -632,7 +632,7 @@ test('multi-process Antigravity bridge integration across sidecar, Claude Code, 
       toolCall: {
         id: 'call_int_ag_deliv',
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge', ToolName: 'list_deliveries', Arguments: {} },
+        args: { ServerName: 'gotcontext-bridge', ToolName: 'list_deliveries', Arguments: {} },
       },
     },
     { env: hookEnv, args: ['--event=PreToolUse'] },

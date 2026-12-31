@@ -185,9 +185,9 @@ async function invokeCallerHook(payload, env, argv = []) {
 async function createInMemoryMcpClient(t, { env = {}, clientInfo = { name: 'test-client', version: '1.0.0' }, executor } = {}) {
   const input = new PassThrough();
   const output = new PassThrough();
-  const effectiveEnv = env.MULTI_AGENT_BRIDGE_STATE_DIR || env.MULTI_AGENT_BRIDGE_LOG !== undefined
+  const effectiveEnv = env.GOTCONTEXT_BRIDGE_STATE_DIR || env.GOTCONTEXT_BRIDGE_LOG !== undefined
     ? env
-    : { MULTI_AGENT_BRIDGE_LOG: 'off', ...env };
+    : { GOTCONTEXT_BRIDGE_LOG: 'off', ...env };
   const serverDone = runMcpServer({ input, output, env: effectiveEnv, ...(executor ? { executor } : {}) });
   const pending = new Map();
   let buffer = '';
@@ -312,7 +312,7 @@ test('Codex -> Antigravity send covers idle/running, framing, idempotency, confl
     stateDir: fixture.stateDir,
     platform: 'win32',
     metadata: { 'openai/threadId': codex.threadId },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   // Rejects transport on Antigravity sends
@@ -477,7 +477,7 @@ test('Claude -> Antigravity delivers through TLS-PSK host proxy with zero ANTIGR
     registryDir: claude.registryDir,
     parentPid: process.pid,
     processProbe: claude.processProbe,
-    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   const listed = await executeBridgeTool('list_conversations', { app: 'antigravity' }, claudeContext);
@@ -510,7 +510,7 @@ test('Antigravity -> Claude and Antigravity -> Codex cover _meta, PreInvocation/
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
     platform: 'win32',
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   // List Claude conversations from Antigravity
@@ -536,7 +536,7 @@ test('Antigravity -> Claude and Antigravity -> Codex cover _meta, PreInvocation/
   // (b) PreInvocation alone fails closed for send (HIGH-1); PreToolUse verifies and consumes atomically
   await invokeCallerHook(
     { hookEventName: 'PreInvocation', conversationId: 'ag-conv-hook-1', cwd: fixture.cwd },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   );
   const hookSendArgs = {
     app: 'claude',
@@ -555,7 +555,7 @@ test('Antigravity -> Claude and Antigravity -> Codex cover _meta, PreInvocation/
       toolName: 'send',
       toolInput: hookSendArgs,
     },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   );
   const sentViaHook = await executeBridgeTool('send', hookSendArgs, baseAgContext);
   assert.deepEqual(sentViaHook.delivery.from, { app: 'antigravity', id: 'ag-conv-hook-1' });
@@ -568,7 +568,7 @@ test('Antigravity -> Claude and Antigravity -> Codex cover _meta, PreInvocation/
   // Fail-closed caller_unverified when 2 distinct Antigravity conversations are simultaneously active via PreInvocation
   await invokeCallerHook(
     { hookEventName: 'PreInvocation', conversationId: 'ag-conv-hook-2', cwd: fixture.cwd },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   );
   await assert.rejects(
     executeBridgeTool('send', {
@@ -591,10 +591,10 @@ test('Antigravity -> Claude and Antigravity -> Codex cover _meta, PreInvocation/
     {
       hookEventName: 'PreToolUse',
       conversationId: 'ag-conv-hook-2',
-      toolName: 'mcp__multi-agent-bridge__send',
+      toolName: 'mcp__gotcontext-bridge__send',
       toolInput: disambigArgs,
     },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   );
   const sentByArgs = await executeBridgeTool('send', disambigArgs, baseAgContext);
   assert.deepEqual(sentByArgs.delivery.from, { app: 'antigravity', id: 'ag-conv-hook-2' });
@@ -608,7 +608,7 @@ test('Antigravity -> Claude and Antigravity -> Codex cover _meta, PreInvocation/
       toolName: 'send',
       toolInput: { app: 'claude', target_id: claude.sessionId, message: 'other' },
     },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   );
   const sentByCallId = await executeBridgeTool('send', {
     app: 'claude',
@@ -632,7 +632,7 @@ test('Antigravity -> Claude and Antigravity -> Codex cover _meta, PreInvocation/
     stateDir: envFixture.stateDir,
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
-    env: { ANTIGRAVITY_CONVERSATION_ID: 'ag-conv-env', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { ANTIGRAVITY_CONVERSATION_ID: 'ag-conv-env', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   assert.deepEqual(sentViaEnv.delivery.from, { app: 'antigravity', id: 'ag-conv-env' });
 
@@ -694,7 +694,7 @@ test('Antigravity -> Claude and Antigravity -> Codex cover _meta, PreInvocation/
   const deliveriesSameRawCodex = await executeBridgeTool('list_deliveries', {}, {
     stateDir: fixture.stateDir,
     metadata: { 'openai/threadId': 'ag-conv-meta' },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   assert.equal(deliveriesSameRawCodex.application, 'codex');
   assert.equal(deliveriesSameRawCodex.deliveries.length, 0);
@@ -728,7 +728,7 @@ test('bridge-history.mjs panel_history emits zero RECORD_INVALID warnings with v
     processProbe: claude.processProbe,
     platform: 'win32',
     metadata: { 'openai/threadId': codex.threadId },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
   const claudeContext = {
     stateDir: fixture.stateDir,
@@ -736,7 +736,7 @@ test('bridge-history.mjs panel_history emits zero RECORD_INVALID warnings with v
     parentPid: process.pid,
     processProbe: claude.processProbe,
     platform: 'win32',
-    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   // Codex sends to Claude AND to Antigravity (both land in Codex owner ledger)
@@ -773,7 +773,7 @@ test('bridge_doctor covers all 4 Antigravity readiness matrices', async t => {
       parentPid: process.pid,
       processProbe: claude.processProbe,
       platform: 'win32',
-      env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     });
     assert.equal(claudeDoctor.application, 'claude');
     assert.equal(claudeDoctor.ready, true);
@@ -785,7 +785,7 @@ test('bridge_doctor covers all 4 Antigravity readiness matrices', async t => {
       processProbe: claude.processProbe,
       platform: 'win32',
       metadata: { 'openai/threadId': codex.threadId },
-      env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     });
     assert.equal(codexDoctor.application, 'codex');
     assert.equal(codexDoctor.ready, true);
@@ -807,8 +807,8 @@ test('bridge_doctor covers all 4 Antigravity readiness matrices', async t => {
       env: {
         ANTIGRAVITY_LS_ADDRESS: ls.lsAddress,
         ANTIGRAVITY_CSRF_TOKEN: csrfToken,
-        MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath,
-        MULTI_AGENT_BRIDGE_DAEMON: 'off',
+        GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath,
+        GOTCONTEXT_BRIDGE_DAEMON: 'off',
       },
     });
     assert.equal(doc.application, 'antigravity');
@@ -827,7 +827,7 @@ test('bridge_doctor covers all 4 Antigravity readiness matrices', async t => {
       stateDir: fixture.stateDir,
       lsAddress: ls.lsAddress,
       csrfToken,
-      env: { MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
+      env: { GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath },
     });
     t.after(() => host.close());
     const emptyRegistry = path.join(fixture.root, 'empty-claude-reg');
@@ -841,7 +841,7 @@ test('bridge_doctor covers all 4 Antigravity readiness matrices', async t => {
       platform: 'win32',
       metadata: { 'com.google.antigravity/conversationId': 'ag-doc-3' },
       env: {
-        MULTI_AGENT_BRIDGE_DAEMON: 'off',
+        GOTCONTEXT_BRIDGE_DAEMON: 'off',
       },
     });
     assert.equal(doc.application, 'antigravity');
@@ -867,8 +867,8 @@ test('bridge_doctor covers all 4 Antigravity readiness matrices', async t => {
       env: {
         ANTIGRAVITY_LS_ADDRESS: deadAddress,
         ANTIGRAVITY_CSRF_TOKEN: 'tok',
-        MULTI_AGENT_BRIDGE_ANTIGRAVITY_BIN: process.execPath,
-        MULTI_AGENT_BRIDGE_DAEMON: 'off',
+        GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: process.execPath,
+        GOTCONTEXT_BRIDGE_DAEMON: 'off',
       },
     });
     assert.equal(doc.application, 'antigravity');
@@ -883,12 +883,12 @@ test('bridge_doctor covers all 4 Antigravity readiness matrices', async t => {
 test('runMcpServer enforces v2.0.0 identity, unified tool list, and claude_mod_inbox rejects Antigravity caller metadata', async t => {
   const fixture = await nativeFixture(t);
   const client = await createInMemoryMcpClient(t, {
-    env: { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     clientInfo: { name: 'claude-code', version: '2.1.335' },
   });
 
   const expectedVersion = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-  assert.equal(client.initReply.result.serverInfo.name, 'multi-agent-bridge');
+  assert.equal(client.initReply.result.serverInfo.name, 'gotcontext-bridge');
   assert.equal(client.initReply.result.serverInfo.version, expectedVersion);
 
   const listed = await client.request('tools/list');
@@ -906,7 +906,7 @@ test('runMcpServer enforces v2.0.0 identity, unified tool list, and claude_mod_i
     _meta: { 'com.google.antigravity/conversationId': 'ag-spoof-1' },
   });
   assert.equal(denied.result.isError, true);
-  assert.equal(denied.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'access_denied');
+  assert.equal(denied.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'access_denied');
   assert.match(denied.result.content[0].text, /Antigravity callers cannot claim a Claude receiver/i);
 
   // Schema rejects limit: 0 / limit: 101 at MCP validation boundary too
@@ -915,7 +915,7 @@ test('runMcpServer enforces v2.0.0 identity, unified tool list, and claude_mod_i
     arguments: { app: 'antigravity', limit: 101 },
   });
   assert.equal(badLimit.result.isError, true);
-  assert.equal(badLimit.result._meta['multi-agent-bridge/outcome'].outcome.reason, 'invalid_argument');
+  assert.equal(badLimit.result._meta['gotcontext-bridge/outcome'].outcome.reason, 'invalid_argument');
 });
 
 test('H1: Claude Code with inherited ANTIGRAVITY_LS_ADDRESS & ANTIGRAVITY_CSRF_TOKEN stays Claude, sends to Antigravity, allows claude_mod_inbox, and publishes no duplicate host', async t => {
@@ -959,15 +959,15 @@ test('H1: Claude Code with inherited ANTIGRAVITY_LS_ADDRESS & ANTIGRAVITY_CSRF_T
   const spawnMcp = async clientInfo => {
     const childEnv = { ...process.env };
     for (const key of Object.keys(childEnv)) {
-      if (key.startsWith('ANTIGRAVITY_') || key.startsWith('MULTI_AGENT_BRIDGE_') || key.startsWith('CLAUDE_CODE_MESSAGING_') ||
+      if (key.startsWith('ANTIGRAVITY_') || key.startsWith('GOTCONTEXT_BRIDGE_') || key.startsWith('CLAUDE_CODE_MESSAGING_') ||
           key === 'CODEX_APP_TOOLS_PIPE_PATH' || key === 'CODEX_THREAD_ID') {
         delete childEnv[key];
       }
     }
     Object.assign(childEnv, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: realRegistry,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: realRegistry,
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
       ANTIGRAVITY_LS_ADDRESS: ls.lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     });
@@ -1048,7 +1048,7 @@ test('H1: Claude Code with inherited ANTIGRAVITY_LS_ADDRESS & ANTIGRAVITY_CSRF_T
   const inheritedEnv = {
     ANTIGRAVITY_LS_ADDRESS: inheritedLs.lsAddress,
     ANTIGRAVITY_CSRF_TOKEN: 'csrf-inherited-surface',
-    MULTI_AGENT_BRIDGE_DAEMON: 'off',
+    GOTCONTEXT_BRIDGE_DAEMON: 'off',
   };
 
   for (const [label, extraContext] of [
@@ -1085,22 +1085,22 @@ test('H2: cross-conversation PreToolUse + PreInvocation fails closed with caller
     stateDir: fixture.stateDir,
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   // Record PreInvocation for conv-A and an unrelated PreToolUse for conv-B.
   await invokeCallerHook(
     { hookEventName: 'PreInvocation', conversationId: 'conv-A', cwd: fixture.cwd },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   );
   await invokeCallerHook(
     {
       hookEventName: 'PreToolUse',
       conversationId: 'conv-B',
-      toolName: 'mcp__multi-agent-bridge__send',
+      toolName: 'mcp__gotcontext-bridge__send',
       toolInput: { app: 'claude', target_id: claude.sessionId, message: 'other message' },
     },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   );
 
   // An unmatched send MUST fail closed with caller_unverified rather than picking conv-A from PreInvocation alone.
@@ -1119,9 +1119,9 @@ test('H2: cross-conversation PreToolUse + PreInvocation fails closed with caller
     {
       hookEventName: 'PreToolUse',
       conversationId: 'conv-B',
-      toolName: 'mcp__multi-agent-bridge__list_deliveries',
+      toolName: 'mcp__gotcontext-bridge__list_deliveries',
     },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   );
   const deliveries = await executeBridgeTool('list_deliveries', {}, baseAgContext);
   assert.equal(deliveries.application, 'antigravity');
@@ -1131,10 +1131,10 @@ test('H2: cross-conversation PreToolUse + PreInvocation fails closed with caller
     {
       hookEventName: 'PreToolUse',
       conversationId: 'conv-A',
-      toolName: 'mcp__multi-agent-bridge__bridge_doctor',
+      toolName: 'mcp__gotcontext-bridge__bridge_doctor',
       toolInput: '',
     },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   );
   const doc = await executeBridgeTool('bridge_doctor', {}, {
     ...baseAgContext,
@@ -1164,7 +1164,7 @@ test('H4: 190-char Antigravity conversation ID sends cleanly to Claude with send
       registryDir: claude.registryDir,
       processProbe: claude.processProbe,
       metadata: { 'com.google.antigravity/conversationId': convId },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     });
     assert.equal(sent.delivery.status, 'submitted');
     assert.deepEqual(sent.delivery.from, { app: 'antigravity', id: convId });
@@ -1214,7 +1214,7 @@ test('M3 + L6a: leading hyphen and >500-byte Antigravity caller IDs are rejected
       registryDir: claude.registryDir,
       parentPid: process.pid,
       processProbe: claude.processProbe,
-      env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     }),
     err => err.reason === 'invalid_argument',
   );
@@ -1224,7 +1224,7 @@ test('M3 + L6a: leading hyphen and >500-byte Antigravity caller IDs are rejected
   const resolved = await resolveAntigravityCaller({
     stateDir: fixture.stateDir,
     metadata: { 'com.google.antigravity/conversationId': exact500 },
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
   });
   assert.equal(resolved.conversationId, exact500);
 });
@@ -1272,7 +1272,7 @@ test('3-surface lsKey merge via executeBridgeTool merges listings and routes sen
     stateDir: fixture.stateDir,
     platform: 'win32',
     metadata: { 'openai/threadId': codex.threadId },
-    env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CODEX_APP_TOOLS_PIPE_PATH: codex.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   // list_conversations merges both App LS and IDE LS conversations.
@@ -1308,13 +1308,13 @@ test('2A-H2 / 2A-M4 / 2A-H3: hook conflict with env across all modes, duplicate 
     const fixture = await nativeFixture(t);
     await invokeCallerHook(
       { hookEventName: 'PreInvocation', conversationId: 'conv-surface-hook', cwd: fixture.cwd },
-      { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+      { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
     );
 
     await assert.rejects(
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-surface-env' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-surface-env' },
         toolName: 'send',
         args: { app: 'claude', target_id: 'c1', message: 'hi' },
       }),
@@ -1324,7 +1324,7 @@ test('2A-H2 / 2A-M4 / 2A-H3: hook conflict with env across all modes, duplicate 
     // Matching session hook and env succeeds cleanly.
     const same = await resolveAntigravityCaller({
       stateDir: fixture.stateDir,
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-surface-hook' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-surface-hook' },
       toolName: 'send',
       args: { app: 'claude', target_id: 'c1', message: 'hi' },
     });
@@ -1338,16 +1338,16 @@ test('2A-H2 / 2A-M4 / 2A-H3: hook conflict with env across all modes, duplicate 
         hookEventName: 'PreToolUse',
         conversationId: 'conv-surface-hook',
         toolCallId: 'tc-exact-1',
-        toolName: 'multi-agent-bridge__send',
+        toolName: 'gotcontext-bridge__send',
         toolInput: exactArgs,
       },
-      { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+      { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
     );
     await assert.rejects(
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
         metadata: { 'antigravity/toolCallId': 'tc-exact-1' },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-surface-env' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-surface-env' },
         toolName: 'send',
         args: { app: 'claude', target_id: 'c1', message: 'other' },
       }),
@@ -1359,15 +1359,15 @@ test('2A-H2 / 2A-M4 / 2A-H3: hook conflict with env across all modes, duplicate 
         hookEventName: 'PreToolUse',
         conversationId: 'conv-surface-hook',
         toolCallId: 'tc-exact-2',
-        toolName: 'multi-agent-bridge__send',
+        toolName: 'gotcontext-bridge__send',
         toolInput: exactArgs,
       },
-      { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+      { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
     );
     await assert.rejects(
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-surface-env' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-surface-env' },
         toolName: 'send',
         args: exactArgs,
       }),
@@ -1380,15 +1380,15 @@ test('2A-H2 / 2A-M4 / 2A-H3: hook conflict with env across all modes, duplicate 
         hookEventName: 'PreToolUse',
         conversationId: 'conv-surface-hook',
         toolCallId: 'tc-exact-3',
-        toolName: 'multi-agent-bridge__send',
+        toolName: 'gotcontext-bridge__send',
         toolInput: exactArgs,
       },
-      { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+      { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
     );
     const matched = await resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: { 'antigravity/toolCallId': 'tc-exact-3' },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-surface-hook' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-surface-hook' },
       toolName: 'send',
       args: exactArgs,
     });
@@ -1494,11 +1494,11 @@ test('2A-M5: Antigravity caller_unverified in bridge_doctor does not corrupt cla
   // Seed two active Antigravity conversations so caller identification returns caller_unverified.
   await invokeCallerHook(
     { hookEventName: 'PreInvocation', conversationId: 'ag-m5-a', cwd: fixture.cwd },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   );
   await invokeCallerHook(
     { hookEventName: 'PreInvocation', conversationId: 'ag-m5-b', cwd: fixture.cwd },
-    { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir },
+    { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir },
   );
 
   // 1. With a live Claude session registered (even matching parentPid), claude_inbox stays 'pass' (not skipped/corrupted).
@@ -1508,7 +1508,7 @@ test('2A-M5: Antigravity caller_unverified in bridge_doctor does not corrupt cla
     parentPid: process.pid,
     processProbe: claude.processProbe,
     platform: 'win32',
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity: { probe: async () => ({ configured: true, reachable: true, mode: 'direct', binaryAvailable: true, detail: 'ok' }) },
   });
   assert.equal(docLiveClaude.application, 'antigravity');
@@ -1521,7 +1521,7 @@ test('2A-M5: Antigravity caller_unverified in bridge_doctor does not corrupt cla
     stateDir: fixture.stateDir,
     registryDir: emptyRegistry,
     platform: 'win32',
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity: { probe: async () => ({ configured: true, reachable: true, mode: 'direct', binaryAvailable: true, detail: 'ok' }) },
   });
   assert.equal(docNoClaude.application, 'antigravity');
@@ -1537,7 +1537,7 @@ test('2A-M5: Antigravity caller_unverified in bridge_doctor does not corrupt cla
     stateDir: badStateFixture.stateDir,
     registryDir: emptyRegistry,
     platform: 'win32',
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     antigravity: { probe: async () => ({ configured: true, reachable: true, mode: 'direct', binaryAvailable: true, detail: 'ok' }) },
   });
   assert.equal(docBadStore.application, 'antigravity');
@@ -1548,10 +1548,10 @@ test('2A-M5: Antigravity caller_unverified in bridge_doctor does not corrupt cla
 
 test('Live Antigravity PreToolUse call_mcp_tool unwrapping ignores unrelated servers and matches bridge tool args', async t => {
   const fixture = await nativeFixture(t);
-  const hookEnv = { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir };
+  const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir };
   const callersDir = path.join(fixture.stateDir, 'antigravity-callers');
 
-  // Unrelated MCP servers, spoofed *_multi-agent-bridge suffixes, missing ServerName, and non-bridge tools emit empty stdout "" and write NOTHING.
+  // Unrelated MCP servers, spoofed *_gotcontext-bridge suffixes, missing ServerName, and non-bridge tools emit empty stdout "" and write NOTHING.
   for (const payload of [
     {
       hookEventName: 'PreToolUse',
@@ -1568,7 +1568,7 @@ test('Live Antigravity PreToolUse call_mcp_tool unwrapping ignores unrelated ser
       toolCall: {
         id: 'call_unrelated_2',
         name: 'call_mcp_tool',
-        args: { serverName: 'other-multi-agent-bridge', toolName: 'send', arguments: { app: 'claude' } },
+        args: { serverName: 'other-gotcontext-bridge', toolName: 'send', arguments: { app: 'claude' } },
       },
     },
     {
@@ -1577,7 +1577,7 @@ test('Live Antigravity PreToolUse call_mcp_tool unwrapping ignores unrelated ser
       toolCall: {
         id: 'call_evil_suffix',
         name: 'call_mcp_tool',
-        args: { ServerName: 'evil_multi-agent-bridge', ToolName: 'send', Arguments: { app: 'claude' } },
+        args: { ServerName: 'evil_gotcontext-bridge', ToolName: 'send', Arguments: { app: 'claude' } },
       },
     },
     {
@@ -1595,7 +1595,7 @@ test('Live Antigravity PreToolUse call_mcp_tool unwrapping ignores unrelated ser
       toolCall: {
         id: 'call_nonbridge_tool',
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge', ToolName: 'delete_everything', Arguments: {} },
+        args: { ServerName: 'gotcontext-bridge', ToolName: 'delete_everything', Arguments: {} },
       },
     },
     {
@@ -1613,7 +1613,7 @@ test('Live Antigravity PreToolUse call_mcp_tool unwrapping ignores unrelated ser
       toolCall: {
         id: 'call_missing_tool',
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge_multi-agent-bridge', Arguments: {} },
+        args: { ServerName: 'gotcontext-bridge_gotcontext-bridge', Arguments: {} },
       },
     },
   ]) {
@@ -1634,7 +1634,7 @@ test('Live Antigravity PreToolUse call_mcp_tool unwrapping ignores unrelated ser
       id: 'call_5267353022856026277',
       name: 'call_mcp_tool',
       args: {
-        ServerName: 'multi-agent-bridge_multi-agent-bridge',
+        ServerName: 'gotcontext-bridge_gotcontext-bridge',
         ToolName: 'send',
         Arguments: sendArgs,
       },
@@ -1658,7 +1658,7 @@ test('Live Antigravity PreToolUse call_mcp_tool unwrapping ignores unrelated ser
   assert.equal(resolvedSend.conversationId, 'ag-conv-2');
   assert.equal(resolvedSend.source, 'hook');
 
-  // Without antigravityClient / MULTI_AGENT_BRIDGE_CLIENT / ANTIGRAVITY_LS_ADDRESS, hook store is NOT consulted.
+  // Without antigravityClient / GOTCONTEXT_BRIDGE_CLIENT / ANTIGRAVITY_LS_ADDRESS, hook store is NOT consulted.
   await assert.rejects(
     resolveAntigravityCaller({
       stateDir: fixture.stateDir,
@@ -1669,14 +1669,14 @@ test('Live Antigravity PreToolUse call_mcp_tool unwrapping ignores unrelated ser
     err => err.reason === 'caller_invalid',
   );
 
-  // Exact ServerName "multi-agent-bridge" + omitted/null/whitespace Arguments hashes `{}` to match list_deliveries({}).
+  // Exact ServerName "gotcontext-bridge" + omitted/null/whitespace Arguments hashes `{}` to match list_deliveries({}).
   await invokeCallerHook({
     hookEventName: 'PreToolUse',
     conversationId: 'ag-conv-1',
     toolCall: {
       id: 'call_empty_args',
       name: 'call_mcp_tool',
-      args: { serverName: 'multi-agent-bridge', toolName: 'list_deliveries', arguments: '   ' },
+      args: { serverName: 'gotcontext-bridge', toolName: 'list_deliveries', arguments: '   ' },
     },
   }, hookEnv);
   const resolvedEmpty = await resolveAntigravityCaller({
@@ -1705,7 +1705,7 @@ test('Live Antigravity PreToolUse call_mcp_tool unwrapping ignores unrelated ser
   assert.equal(resolvedDirect.conversationId, 'ag-conv-1');
 });
 
-test('runMcpServer handles pre-init server/discover -> -32601 and detects antigravity-client clientInfo without MULTI_AGENT_BRIDGE_CLIENT', async t => {
+test('runMcpServer handles pre-init server/discover -> -32601 and detects antigravity-client clientInfo without GOTCONTEXT_BRIDGE_CLIENT', async t => {
   const fixture = await nativeFixture(t);
   const claude = await claudeSessionFixture(t, fixture.root, fixture.cwd);
 
@@ -1715,9 +1715,9 @@ test('runMcpServer handles pre-init server/discover -> -32601 and detects antigr
     input,
     output,
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
-      MULTI_AGENT_BRIDGE_REGISTRY_DIR: claude.registryDir,
-      MULTI_AGENT_BRIDGE_DAEMON: 'off',
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_REGISTRY_DIR: claude.registryDir,
+      GOTCONTEXT_BRIDGE_DAEMON: 'off',
     },
   });
   t.after(async () => {
@@ -1764,7 +1764,7 @@ test('runMcpServer handles pre-init server/discover -> -32601 and detects antigr
   const preInitList = await request('tools/list', {});
   assert.equal(preInitList.error?.code, -32000);
 
-  // 3. Initialize with live Antigravity clientInfo (NO MULTI_AGENT_BRIDGE_CLIENT, NO ANTIGRAVITY_* env!)
+  // 3. Initialize with live Antigravity clientInfo (NO GOTCONTEXT_BRIDGE_CLIENT, NO ANTIGRAVITY_* env!)
   const initReply = await request('initialize', {
     protocolVersion: '2025-11-25',
     capabilities: {},
@@ -1784,9 +1784,9 @@ test('runMcpServer handles pre-init server/discover -> -32601 and detects antigr
     toolCall: {
       id: 'call_doc_1',
       name: 'call_mcp_tool',
-      args: { ServerName: 'multi-agent-bridge_multi-agent-bridge', ToolName: 'list_deliveries' },
+      args: { ServerName: 'gotcontext-bridge_gotcontext-bridge', ToolName: 'list_deliveries' },
     },
-  }, { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir });
+  }, { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir });
 
   const deliveries = await request('tools/call', { name: 'list_deliveries', arguments: {} });
   assert.equal(deliveries.result.isError, undefined, JSON.stringify(deliveries.result));
@@ -1799,23 +1799,23 @@ test('runMcpServer handles pre-init server/discover -> -32601 and detects antigr
     toolCall: {
       id: 'call_doc_2',
       name: 'call_mcp_tool',
-      args: { ServerName: 'multi-agent-bridge_multi-agent-bridge', ToolName: 'bridge_doctor' },
+      args: { ServerName: 'gotcontext-bridge_gotcontext-bridge', ToolName: 'bridge_doctor' },
     },
-  }, { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir });
+  }, { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir });
 
   const doctor = await request('tools/call', { name: 'bridge_doctor', arguments: {} });
   assert.equal(doctor.result.isError, undefined, JSON.stringify(doctor.result));
   assert.equal(doctor.result.structuredContent.application, 'antigravity');
   assert.equal(doctor.result.structuredContent.ready, false);
   assert.equal(doctor.result.structuredContent.diagnosis?.reason, 'route_unavailable');
-  assert.match(doctor.result.structuredContent.diagnosis?.next_action ?? '', /multi-agent-bridge-host.*config\.json/i);
+  assert.match(doctor.result.structuredContent.diagnosis?.next_action ?? '', /gotcontext-bridge-host.*config\.json/i);
   assert.match(doctor.result.structuredContent.diagnosis?.next_action ?? '', /antigravity-host\.mjs/i);
   assert.doesNotMatch(doctor.result.structuredContent.diagnosis?.next_action ?? '', /Automations/i);
 });
 
 test('PreToolUse hook emits empty stdout "" across normal, ignored, malformed, oversized, and unsafe NODE_DEBUG paths while SessionStart/PreInvocation emit "{}\\n"', async t => {
   const fixture = await nativeFixture(t);
-  const hookEnv = { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir };
+  const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir };
 
   // SessionStart and PreInvocation still emit "{}\n"
   assert.equal(await invokeCallerHook({ hookEventName: 'SessionStart', conversationId: 'ag-evt-1' }, hookEnv), '{}\n');
@@ -1826,7 +1826,7 @@ test('PreToolUse hook emits empty stdout "" across normal, ignored, malformed, o
     await invokeCallerHook({
       hookEventName: 'PreToolUse',
       conversationId: 'ag-evt-1',
-      toolCall: { id: 'tc-empty-out', name: 'call_mcp_tool', args: { ServerName: 'multi-agent-bridge', ToolName: 'bridge_doctor', Arguments: {} } },
+      toolCall: { id: 'tc-empty-out', name: 'call_mcp_tool', args: { ServerName: 'gotcontext-bridge', ToolName: 'bridge_doctor', Arguments: {} } },
     }, hookEnv, ['--event=PreToolUse']),
     '',
   );
@@ -1836,7 +1836,7 @@ test('PreToolUse hook emits empty stdout "" across normal, ignored, malformed, o
     await invokeCallerHook({
       hookEventName: 'PreToolUse',
       conversationId: 'ag-evt-debug',
-      toolCall: { id: 'tc-debug', name: 'call_mcp_tool', args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: {} } },
+      toolCall: { id: 'tc-debug', name: 'call_mcp_tool', args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: {} } },
     }, { ...hookEnv, NODE_DEBUG: 'http' }, ['--event=PreToolUse']),
     '',
   );
@@ -1925,7 +1925,7 @@ test('Wave 1B: deliver() avoids redundant GetConversation hops via resolveAntigr
     registryDir: claude.registryDir,
     parentPid: process.pid,
     processProbe: claude.processProbe,
-    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   assert.equal(sent.delivery.status, 'submitted');
   assert.equal(sent.delivery.accepted_into_queue, true);
@@ -1972,7 +1972,7 @@ test('Wave 1B: caller receivedAt preserves queued toolArgs match without extendi
   });
   const queuedMatch = await resolveAntigravityCaller({
     stateDir: fixture.stateDir,
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
     toolName: 'send',
     args: sendArgs,
     now: baseNow + 45_000,
@@ -2128,7 +2128,7 @@ test('P0 regression: preferredHost CallDeadlineError after write records uncerta
     registryDir: claude.registryDir,
     parentPid: process.pid,
     processProbe: claude.processProbe,
-    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { CLAUDE_CODE_MESSAGING_SOCKET: claude.pipe.pipePath, GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   const ac = new AbortController();
@@ -2195,7 +2195,7 @@ test('Native antigravity.google/* MCP _meta resolves caller without hooks and re
     stateDir: fixture.stateDir,
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
   const sent = await executeBridgeTool('send', {
     app: 'claude',
@@ -2226,10 +2226,10 @@ test('Native antigravity.google/* MCP _meta resolves caller without hooks and re
     toolCallId: 'native-tc-42',
     toolName: 'list_deliveries',
     toolInput: {},
-  }, { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir });
+  }, { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir });
   const byToolCallId = await resolveAntigravityCaller({
     stateDir: fixture.stateDir,
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
     metadata: { 'antigravity.google/tool_call_id': 'native-tc-42' },
     toolName: 'list_deliveries',
     args: {},
@@ -2290,7 +2290,7 @@ test('Native antigravity.google/* MCP _meta resolves caller without hooks and re
 
 test('Antigravity caller hook dead-host self-healing emits one-shot injectSteps on SessionStart/PreInvocation, never on PreToolUse, and stays silent when absent or live', async t => {
   const fixture = await nativeFixture(t);
-  const hookEnv = { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir };
+  const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir };
   const hostFile = path.join(fixture.stateDir, 'antigravity-host.json');
   const callersDir = path.join(fixture.stateDir, 'antigravity-callers');
 
@@ -2336,7 +2336,7 @@ test('Antigravity caller hook dead-host self-healing emits one-shot injectSteps 
     await runHookRaw({
       hookEventName: 'PreToolUse',
       conversationId: 'ag-heal-1',
-      toolCall: { id: 'tc-dead-1', name: 'call_mcp_tool', args: { ServerName: 'multi-agent-bridge', ToolName: 'bridge_doctor', Arguments: {} } },
+      toolCall: { id: 'tc-dead-1', name: 'call_mcp_tool', args: { ServerName: 'gotcontext-bridge', ToolName: 'bridge_doctor', Arguments: {} } },
     }, hookEnv, ['--event=PreToolUse']),
     '',
   );
@@ -2344,7 +2344,7 @@ test('Antigravity caller hook dead-host self-healing emits one-shot injectSteps 
     await runHookRaw({
       hookEventName: 'PreToolUse',
       conversationId: 'ag-heal-1',
-      toolCall: { id: 'tc-dead-2', name: 'call_mcp_tool', args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: {} } },
+      toolCall: { id: 'tc-dead-2', name: 'call_mcp_tool', args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: {} } },
     }, hookEnv),
     '',
   );
@@ -2468,7 +2468,7 @@ test('Actionable Antigravity diagnostics distinguish exited vs absent host and d
       processProbe: claude.processProbe,
       platform: 'win32',
       metadata: { 'antigravity.google/conversation_id': 'ag-diag-absent' },
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     });
     assert.equal(doc.diagnosis?.reason, 'route_unavailable');
     assert.match(doc.diagnosis?.next_action ?? '', /^Start the Antigravity bridge host/);
@@ -2508,7 +2508,7 @@ test('Actionable Antigravity diagnostics distinguish exited vs absent host and d
       processProbe: claude.processProbe,
       platform: 'win32',
       metadata: { 'antigravity.google/conversation_id': 'ag-diag-exited' },
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     });
     assert.equal(doc.diagnosis?.reason, 'route_unavailable');
     assert.match(doc.diagnosis?.next_action ?? '', /previously registered Antigravity bridge host exited/i);
@@ -2544,7 +2544,7 @@ test('Actionable Antigravity diagnostics distinguish exited vs absent host and d
       processProbe: claude.processProbe,
       platform: 'win32',
       metadata: { 'antigravity.google/conversation_id': 'ag-diag-ls-dead' },
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
     });
     assert.equal(doc.diagnosis?.reason, 'route_unavailable');
     assert.match(doc.diagnosis?.next_action ?? '', /still alive.*Language Server connection or CSRF token is stale/i);
@@ -2562,7 +2562,7 @@ test('Actionable Antigravity diagnostics distinguish exited vs absent host and d
       processProbe: claude.processProbe,
       platform: 'win32',
       metadata: { 'antigravity.google/conversation_id': 'ag-diag-timeout' },
-      env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+      env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
       antigravity: {
         probe: async () => ({
           configured: true,
@@ -2591,7 +2591,7 @@ test('R1-1: subagent guard checks all namespace/casing/turn-metadata variants an
     stateDir: fixture.stateDir,
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   // 1. All supported parent_conversation_id / parentConversationId variants (including nested x-antigravity-turn-metadata) are rejected!
@@ -2691,7 +2691,7 @@ test('R1-4: maybeAutoStartHost validates lsAddress/csrfToken, scrubs env, enforc
   await runHookRaw(
     { hookEventName: 'SessionStart' },
     {
-      MULTI_AGENT_BRIDGE_STATE_DIR: missingStateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: missingStateDir,
       ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:49991',
       ANTIGRAVITY_CSRF_TOKEN: 'csrf-missing-dir',
     },
@@ -2714,7 +2714,7 @@ test('R1-4: maybeAutoStartHost validates lsAddress/csrfToken, scrubs env, enforc
     await runHookRaw(
       { hookEventName: 'SessionStart', conversationId: 'ag-r1-4' },
       {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
         ANTIGRAVITY_LS_ADDRESS: badAddr,
         ANTIGRAVITY_CSRF_TOKEN: badTok,
       },
@@ -2724,7 +2724,7 @@ test('R1-4: maybeAutoStartHost validates lsAddress/csrfToken, scrubs env, enforc
   }
   assert.equal(spawned.length, 0, 'invalid lsAddress or CRLF/NUL csrfToken must never spawn host');
 
-  // 3. Valid spawn scrubs secrets, strips case-variant MULTI_AGENT_BRIDGE_STATE_DIR, trims vars, and creates autostart-<lsKey>.lock!
+  // 3. Valid spawn scrubs secrets, strips case-variant GOTCONTEXT_BRIDGE_STATE_DIR, trims vars, and creates autostart-<lsKey>.lock!
   const staleOtherKey = '0123456789abcdef';
   const staleMarker = path.join(callersDir, `autostart-${staleOtherKey}.lock`);
   fs.mkdirSync(callersDir, { recursive: true, mode: 0o700 });
@@ -2732,8 +2732,8 @@ test('R1-4: maybeAutoStartHost validates lsAddress/csrfToken, scrubs env, enforc
 
   const validAppData = path.join(fixture.root, 'app-data');
   const validEnv = {
-    multi_agent_bridge_state_dir: path.join(fixture.root, 'wrong-lower-state'),
-    MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+    gotcontext_bridge_state_dir: path.join(fixture.root, 'wrong-lower-state'),
+    GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
     ANTIGRAVITY_LS_ADDRESS: '  127.0.0.1:49992  ',
     ANTIGRAVITY_CSRF_TOKEN: '  csrf-valid-r1-4  ',
     ANTIGRAVITY_APP_DATA_DIR: `  ${validAppData}  `,
@@ -2755,8 +2755,8 @@ test('R1-4: maybeAutoStartHost validates lsAddress/csrfToken, scrubs env, enforc
   assert.equal(childEnv.ANTIGRAVITY_LS_ADDRESS, '127.0.0.1:49992');
   assert.equal(childEnv.ANTIGRAVITY_CSRF_TOKEN, 'csrf-valid-r1-4');
   assert.equal(childEnv.ANTIGRAVITY_APP_DATA_DIR, validAppData);
-  assert.equal(childEnv.MULTI_AGENT_BRIDGE_STATE_DIR, fixture.stateDir);
-  assert.equal(childEnv.multi_agent_bridge_state_dir, undefined, 'case-variant state dir key must be removed');
+  assert.equal(childEnv.GOTCONTEXT_BRIDGE_STATE_DIR, fixture.stateDir);
+  assert.equal(childEnv.gotcontext_bridge_state_dir, undefined, 'case-variant state dir key must be removed');
   assert.equal(childEnv.ANTIGRAVITY_CONVERSATION_ID, undefined);
   assert.equal(childEnv.ANTIGRAVITY_PROJECT_ID, undefined);
   assert.equal(childEnv.OPENCODE_SERVER_PASSWORD, undefined);
@@ -2813,7 +2813,7 @@ test('R1-6: _meta Priority 1 rejects conflicting exact toolCallId hook records a
         'antigravity.google/conversation_id': 'conv-A',
         'antigravity.google/tool_call_id': 'tc-conflict',
       },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'send',
       args: sharedArgs,
       now: now + 10,
@@ -2830,7 +2830,7 @@ test('R1-6: _meta Priority 1 rejects conflicting exact toolCallId hook records a
       'antigravity.google/conversation_id': 'conv-B',
       'antigravity.google/tool_call_id': 'tc-conflict',
     },
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
     toolName: 'send',
     args: sharedArgs,
     now: now + 20,
@@ -2865,7 +2865,7 @@ test('R1-6: _meta Priority 1 rejects conflicting exact toolCallId hook records a
   const resolvedA = await resolveAntigravityCaller({
     stateDir: fixture.stateDir,
     metadata: { 'antigravity.google/conversation_id': 'conv-A' },
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
     toolName: 'send',
     args: sharedArgs,
     now: now + 35,
@@ -2875,7 +2875,7 @@ test('R1-6: _meta Priority 1 rejects conflicting exact toolCallId hook records a
 
   const resolvedB = await resolveAntigravityCaller({
     stateDir: fixture.stateDir,
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
     toolName: 'send',
     args: sharedArgs,
     now: now + 40,
@@ -2889,7 +2889,7 @@ test('R1-6: _meta Priority 1 rejects conflicting exact toolCallId hook records a
   const resilientMeta = await resolveAntigravityCaller({
     stateDir: fixture.stateDir,
     metadata: { 'antigravity.google/conversation_id': 'conv-resilient' },
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
     toolName: 'send',
     args: sharedArgs,
     now: now + 50,
@@ -2923,7 +2923,7 @@ test('R2-2/R2-4/R2-5: live verify:true subagent refusal, hook subagent skip, roo
     stateDir: fixture.stateDir,
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
 
   // 1. R2-2: Live verify: true refuses subagent callers (with NO subagent fields in _meta!) via BOTH direct LS and host proxy!
@@ -2941,7 +2941,7 @@ test('R2-2/R2-4/R2-5: live verify:true subagent refusal, hook subagent skip, roo
     resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: { 'antigravity.google/conversation_id': subId },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       verify: true,
     }),
     err => err.reason === 'access_denied',
@@ -2967,7 +2967,7 @@ test('R2-2/R2-4/R2-5: live verify:true subagent refusal, hook subagent skip, roo
   const verifiedMain = await resolveAntigravityCaller({
     stateDir: fixture.stateDir,
     metadata: { 'antigravity.google/conversation_id': mainId },
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
     verify: true,
   });
   assert.equal(verifiedMain.conversationId, mainId);
@@ -2989,7 +2989,7 @@ test('R2-2/R2-4/R2-5: live verify:true subagent refusal, hook subagent skip, roo
   //    writes ONLY denied-*.json (zero ptu-*/ses-* positive caller files) for subagent PreToolUse,
   //    and preserves the exact stdout contract for every event!
   const hookFixture = await nativeFixture(t);
-  const hookEnv = { MULTI_AGENT_BRIDGE_STATE_DIR: hookFixture.stateDir };
+  const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: hookFixture.stateDir };
   const callersDir = path.join(hookFixture.stateDir, 'antigravity-callers');
 
   const subSessionPayloads = [
@@ -3112,7 +3112,7 @@ test('R3-1: live-LS Antigravity subagent enforcement rejects subagents across se
     {
       label: 'direct-ls',
       env: {
-        MULTI_AGENT_BRIDGE_DAEMON: 'off',
+        GOTCONTEXT_BRIDGE_DAEMON: 'off',
         ANTIGRAVITY_LS_ADDRESS: ls.lsAddress,
         ANTIGRAVITY_CSRF_TOKEN: csrfToken,
       },
@@ -3120,7 +3120,7 @@ test('R3-1: live-LS Antigravity subagent enforcement rejects subagents across se
     {
       label: 'host-proxy',
       env: {
-        MULTI_AGENT_BRIDGE_DAEMON: 'off',
+        GOTCONTEXT_BRIDGE_DAEMON: 'off',
       },
     },
   ];
@@ -3215,7 +3215,7 @@ test('R3-1: live-LS Antigravity subagent enforcement rejects subagents across se
     processProbe: claude.processProbe,
     platform: 'win32',
     metadata: { 'antigravity.google/conversation_id': mainId },
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   assert.equal(authDoc.checks.find(c => c.name === 'caller')?.status, 'pass', 'non-subagent LS 401 must not fail caller check in bridge_doctor');
   assert.equal(authDoc.checks.find(c => c.name === 'antigravity_host')?.status, 'fail');
@@ -3271,7 +3271,7 @@ test('Antigravity caller correlation cannot consume a later conversation’s hoo
   const { stateDir } = await nativeFixture(t);
   const now = Date.now();
   const args = {};
-  const options = { stateDir, env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' }, toolName: 'list_deliveries', args, now };
+  const options = { stateDir, env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' }, toolName: 'list_deliveries', args, now };
   recordAntigravityCaller({
     stateDir, event: 'PreToolUse', conversationId: 'later', toolName: options.toolName,
     argsHash: hashAntigravityArgs(args), now: now - 1000,
@@ -3295,7 +3295,7 @@ test('Antigravity caller correlation binds exact call IDs to the recorded tool',
 
 test('Antigravity child PreToolUse denies only its exact call before main caller fallback', async t => {
   const { stateDir } = await nativeFixture(t);
-  const env = { MULTI_AGENT_BRIDGE_STATE_DIR: stateDir, ANTIGRAVITY_CONVERSATION_ID: 'main' };
+  const env = { GOTCONTEXT_BRIDGE_STATE_DIR: stateDir, ANTIGRAVITY_CONVERSATION_ID: 'main' };
   const now = Date.now();
   for (const toolName of ['send', 'list_deliveries']) {
     const id = 'child-' + toolName;
@@ -3322,7 +3322,7 @@ test('Antigravity child PreToolUse denies only its exact call before main caller
 test('Antigravity stale cooldown takeover preserves a concurrent fresh claim', async t => {
   const { stateDir } = await nativeFixture(t);
   const env = {
-    MULTI_AGENT_BRIDGE_STATE_DIR: stateDir,
+    GOTCONTEXT_BRIDGE_STATE_DIR: stateDir,
     ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:12345',
     ANTIGRAVITY_CSRF_TOKEN: 'test',
   };
@@ -3357,7 +3357,7 @@ test('Antigravity caller hook rejects nested turn subagents', async t => {
   await runHookRaw({
     hookEventName: 'SessionStart', conversationId: 'nested',
     metadata: { 'x-antigravity-turn-metadata': '{"rootConversationId":"main"}' },
-  }, { MULTI_AGENT_BRIDGE_STATE_DIR: stateDir });
+  }, { GOTCONTEXT_BRIDGE_STATE_DIR: stateDir });
   assert.equal(lookupAntigravityCaller({ stateDir }), null);
 });
 
@@ -3367,11 +3367,11 @@ test('Antigravity caller hook honors ambient or staged host opt-out', async t =>
   const run = async env => {
     let spawned = false;
     await runHookRaw({ hookEventName: 'SessionStart', conversationId: 'main' },
-      { MULTI_AGENT_BRIDGE_STATE_DIR: stateDir, ...env }, [], { configUrl, spawnImpl() { spawned = true; } });
+      { GOTCONTEXT_BRIDGE_STATE_DIR: stateDir, ...env }, [], { configUrl, spawnImpl() { spawned = true; } });
     return spawned;
   };
   const lsEnv = { ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:23456', ANTIGRAVITY_CSRF_TOKEN: 'test' };
-  const off = { MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST: 'off' };
+  const off = { GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST: 'off' };
   assert.equal(await run({ ...lsEnv, ...off }), false);
   for (const invalid of ['{', '{}', ' '.repeat(65_537)]) {
     fs.writeFileSync(configUrl, invalid);
@@ -3381,7 +3381,7 @@ test('Antigravity caller hook honors ambient or staged host opt-out', async t =>
   fs.mkdirSync(configUrl);
   assert.equal(await run(lsEnv), false, 'a blocked config must prevent auto-start');
   fs.rmdirSync(configUrl);
-  fs.writeFileSync(configUrl, JSON.stringify({ mcpServers: { 'multi-agent-bridge': { env: off } } }));
+  fs.writeFileSync(configUrl, JSON.stringify({ mcpServers: { 'gotcontext-bridge': { env: off } } }));
   assert.equal(await run(lsEnv), false);
   assert.equal(lookupAntigravityCaller({ stateDir }).conversationId, 'main');
   fs.unlinkSync(configUrl);
@@ -3390,7 +3390,7 @@ test('Antigravity caller hook honors ambient or staged host opt-out', async t =>
 
 test('R3-5: runAntigravityCallerHook swallows async stdout EPIPE errors and detaches its error listener cleanly', async t => {
   const fixture = await nativeFixture(t);
-  const hookEnv = { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir };
+  const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir };
 
   // 1. Async EPIPE emitted via Writable callback (Node invokes cb before nextTick 'error') must not escape or leak listeners.
   const epipeStdout = new Writable({
@@ -3458,7 +3458,7 @@ test('R4-1: resolveAntigravityCaller sets unidentified:true ONLY on no-identity/
     resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: {},
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'list_conversations',
       args: baseArgs,
       allowSessionFallback: false,
@@ -3484,7 +3484,7 @@ test('R4-1: resolveAntigravityCaller sets unidentified:true ONLY on no-identity/
     resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: {},
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'bridge_doctor',
       args: {},
       allowSessionFallback: true,
@@ -3500,7 +3500,7 @@ test('R4-1: resolveAntigravityCaller sets unidentified:true ONLY on no-identity/
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
     platform: 'win32',
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   assert.equal(hooklessList.app, 'claude');
   assert.equal(hooklessList.conversations.length, 1);
@@ -3578,7 +3578,7 @@ test('R4-1: resolveAntigravityCaller sets unidentified:true ONLY on no-identity/
         'antigravity.google/conversation_id': 'conv-meta-other',
         'antigravity.google/tool_call_id': 'tc-r4-conflict',
       },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'list_conversations',
       args: baseArgs,
       allowSessionFallback: false,
@@ -3593,7 +3593,7 @@ test('R4-1: resolveAntigravityCaller sets unidentified:true ONLY on no-identity/
         'antigravity.google/conversation_id': 'conv-hook-owner',
         'antigravity.google/tool_call_id': 'tc-r4-conflict',
       },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'send',
       args: baseArgs,
       allowSessionFallback: false,
@@ -3607,7 +3607,7 @@ test('R4-1: resolveAntigravityCaller sets unidentified:true ONLY on no-identity/
     resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: { 'antigravity.google/tool_call_id': 'tc-r4-conflict' },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-env-other' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-env-other' },
       toolName: 'list_conversations',
       args: baseArgs,
       allowSessionFallback: false,
@@ -3637,7 +3637,7 @@ test('R4-1: resolveAntigravityCaller sets unidentified:true ONLY on no-identity/
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
     platform: 'win32',
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
   await assert.rejects(
     executeBridgeTool('list_conversations', baseArgs, { ...listCtx, metadata: { 'x-antigravity-turn-metadata': '{broken-json' } }),
@@ -3716,7 +3716,7 @@ test('R4-3: metaToolCallId skips empty/whitespace proto3 aliases, checks all dis
         processProbe: claude.processProbe,
         platform: 'win32',
         metadata: shadowedMeta,
-        env: { ANTIGRAVITY_CONVERSATION_ID: 'main', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+        env: { ANTIGRAVITY_CONVERSATION_ID: 'main', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
       }),
       err => err.reason === 'access_denied' && err.subagent === true,
       `list_conversations must block denied toolCallId even when earlier alias is empty: ${JSON.stringify(shadowedMeta)}`,
@@ -3741,7 +3741,7 @@ test('R4-3: metaToolCallId skips empty/whitespace proto3 aliases, checks all dis
         'antigravity.google/tool_call_id': '',
         tool_call_id: 'tc-real-ptu',
       },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'send',
       args: { app: 'claude', target_id: 'c1', message: 'hi' },
       now: now + 25,
@@ -3757,7 +3757,7 @@ test('R4-3: metaToolCallId skips empty/whitespace proto3 aliases, checks all dis
       'antigravity/toolCallId': '   ',
       tool_call_id: '  tc-real-ptu  ',
     },
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
     toolName: 'send',
     args: { app: 'claude', target_id: 'c1', message: 'different' },
     now: now + 30,
@@ -3820,7 +3820,7 @@ test('R4-3: metaToolCallId skips empty/whitespace proto3 aliases, checks all dis
 test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta omits toolCallId, handles empty conversationId+rootConversationId, and caps denied-*.json', async t => {
   const fixture = await nativeFixture(t);
   const claude = await claudeSessionFixture(t, fixture.root, fixture.cwd);
-  const hookEnv = { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir };
+  const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir };
   const callersDir = path.join(fixture.stateDir, 'antigravity-callers');
   const baseAgCtx = {
     stateDir: fixture.stateDir,
@@ -3828,7 +3828,7 @@ test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta om
     processProbe: claude.processProbe,
     platform: 'win32',
     antigravityClient: true,
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
   const isSubagentDenied = err => err.reason === 'access_denied' && err.subagent === true && err.unidentified === undefined;
 
@@ -3842,7 +3842,7 @@ test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta om
       toolCall: {
         id: 'call_sub_list_1',
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge_multi-agent-bridge', ToolName: 'list_conversations', Arguments: listArgs },
+        args: { ServerName: 'gotcontext-bridge_gotcontext-bridge', ToolName: 'list_conversations', Arguments: listArgs },
       },
     }, hookEnv, ['--event=PreToolUse']),
     '',
@@ -3867,7 +3867,7 @@ test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta om
       toolCall: {
         id: 'call_sub_doc_1',
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge', ToolName: 'bridge_doctor' },
+        args: { ServerName: 'gotcontext-bridge', ToolName: 'bridge_doctor' },
       },
     }, hookEnv, ['--event=PreToolUse']),
     '',
@@ -3894,7 +3894,7 @@ test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta om
     registryDir: claude.registryDir,
     processProbe: claude.processProbe,
     platform: 'win32',
-    env: { ANTIGRAVITY_CONVERSATION_ID: 'main-parent', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { ANTIGRAVITY_CONVERSATION_ID: 'main-parent', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
   const sendArgs = { app: 'claude', target_id: claude.sessionId, message: 'subagent env bypass attempt', message_id: 'r5-p0-env-send' };
   const msgsBefore = claude.pipe.messages.length;
@@ -3906,7 +3906,7 @@ test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta om
       toolCall: {
         id: 'call_sub_send_1',
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: sendArgs },
+        args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: sendArgs },
       },
     }, hookEnv, ['--event=PreToolUse']),
     '',
@@ -3925,7 +3925,7 @@ test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta om
       parent_conversation_id: 'main-parent',
       toolCall: {
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge', ToolName: 'list_deliveries', Arguments: {} },
+        args: { ServerName: 'gotcontext-bridge', ToolName: 'list_deliveries', Arguments: {} },
       },
     }, hookEnv, ['--event=PreToolUse']),
     '',
@@ -3946,7 +3946,7 @@ test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta om
     toolCall: {
       id: 'call_parent_ptu_1',
       name: 'call_mcp_tool',
-      args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: sharedSendArgs },
+      args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: sharedSendArgs },
     },
   }, hookEnv, ['--event=PreToolUse']);
   assert.equal(
@@ -3957,7 +3957,7 @@ test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta om
       toolCall: {
         id: 'call_sub_hijack_1',
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: sharedSendArgs },
+        args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: sharedSendArgs },
       },
     }, hookEnv, ['--event=PreToolUse']),
     '',
@@ -3981,12 +3981,12 @@ test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta om
       hookEventName: 'PreToolUse',
       conversationId: '',
       rootConversationId: 'main-parent',
-      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'multi-agent-bridge', ToolName: 'list_conversations', Arguments: listArgs } },
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'gotcontext-bridge', ToolName: 'list_conversations', Arguments: listArgs } },
     },
     {
       hookEventName: 'PreToolUse',
       metadata: { root_conversation_id: 'main-parent' },
-      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'multi-agent-bridge', ToolName: 'list_conversations', Arguments: listArgs } },
+      toolCall: { name: 'call_mcp_tool', args: { ServerName: 'gotcontext-bridge', ToolName: 'list_conversations', Arguments: listArgs } },
     },
   ]) {
     assert.equal(await runHookRaw(emptyIdPayload, hookEnv, ['--event=PreToolUse']), '');
@@ -4020,7 +4020,7 @@ test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta om
     resolveAntigravityCaller({
       stateDir: capFixture.stateDir,
       metadata: {},
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'list_conversations',
       args: { app: 'claude' },
       now: capNow + 101,
@@ -4040,9 +4040,9 @@ test('R5 P1-2: defaultStateDir honors Windows case-insensitive last-key env look
   fs.mkdirSync(dirB, { recursive: true });
   fs.mkdirSync(conflictDir, { recursive: true });
 
-  // 1. Lowercase / mixed-case MULTI_AGENT_BRIDGE_STATE_DIR on a cloned env object is honored on win32.
+  // 1. Lowercase / mixed-case GOTCONTEXT_BRIDGE_STATE_DIR on a cloned env object is honored on win32.
   assert.equal(
-    defaultStateDir({ homeDir: fakeHome, env: { multi_agent_bridge_state_dir: dirA }, platform: 'win32' }),
+    defaultStateDir({ homeDir: fakeHome, env: { gotcontext_bridge_state_dir: dirA }, platform: 'win32' }),
     fs.realpathSync.native(dirA),
   );
 
@@ -4050,7 +4050,7 @@ test('R5 P1-2: defaultStateDir honors Windows case-insensitive last-key env look
   assert.equal(
     defaultStateDir({
       homeDir: fakeHome,
-      env: { MULTI_AGENT_BRIDGE_STATE_DIR: dirA, Multi_Agent_Bridge_State_Dir: dirB },
+      env: { GOTCONTEXT_BRIDGE_STATE_DIR: dirA, GotContext_Bridge_State_Dir: dirB },
       platform: 'win32',
     }),
     fs.realpathSync.native(dirB),
@@ -4060,16 +4060,16 @@ test('R5 P1-2: defaultStateDir honors Windows case-insensitive last-key env look
   assert.equal(
     defaultStateDir({
       homeDir: fakeHome,
-      env: { MULTI_AGENT_BRIDGE_STATE_DIR: dirA, multi_agent_bridge_state_dir: '' },
+      env: { GOTCONTEXT_BRIDGE_STATE_DIR: dirA, gotcontext_bridge_state_dir: '' },
       platform: 'win32',
     }),
-    path.resolve(path.join(fakeHome, '.local', 'share', 'multi-agent-bridge')),
+    path.resolve(path.join(fakeHome, '.local', 'share', 'gotcontext-bridge')),
   );
 
   // 4. Legacy conflict fence triggers on lowercase / mixed-case old variables in cloned win32 env objects.
   for (const legacyEnv of [
-    { multi_agent_bridge_state_dir: dirA, claude_codex_bridge_state_dir: conflictDir },
-    { multi_agent_bridge_state_dir: dirA, CoDeX_ClAuDe_BrIdGe_StAtE_dIr: conflictDir },
+    { gotcontext_bridge_state_dir: dirA, claude_codex_bridge_state_dir: conflictDir },
+    { gotcontext_bridge_state_dir: dirA, CoDeX_ClAuDe_BrIdGe_StAtE_dIr: conflictDir },
     { claude_codex_bridge_state_dir: conflictDir },
   ]) {
     assert.throws(
@@ -4084,7 +4084,7 @@ test('R5 P1-2: defaultStateDir honors Windows case-insensitive last-key env look
     defaultStateDir({
       homeDir: fakeHome,
       env: {
-        MULTI_AGENT_BRIDGE_STATE_DIR: dirA,
+        GOTCONTEXT_BRIDGE_STATE_DIR: dirA,
         CLAUDE_CODEX_BRIDGE_STATE_DIR: conflictDir,
         claude_codex_bridge_state_dir: dirA,
       },
@@ -4155,7 +4155,7 @@ test('R5 P2-3: getAntigravityHosts catch handlers in caller.mjs and index.mjs pr
 
 test('R5 P2-4: DEAD_HOST_NOTICE fires once after clean ls_unreachable shutdown without leaving PSK on disk, and clears on new host start', async t => {
   const fixture = await nativeFixture(t);
-  const hookEnv = { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir };
+  const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir };
   const hostFile = path.join(fixture.stateDir, 'antigravity-host.json');
   const callersDir = path.join(fixture.stateDir, 'antigravity-callers');
   const lsExitedFile = path.join(callersDir, 'ls-exited.json');
@@ -4178,7 +4178,7 @@ test('R5 P2-4: DEAD_HOST_NOTICE fires once after clean ls_unreachable shutdown w
 
   const sidecarDone = runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     },
@@ -4215,7 +4215,7 @@ test('R5 P2-4: DEAD_HOST_NOTICE fires once after clean ls_unreachable shutdown w
     await runHookRaw({
       hookEventName: 'PreToolUse',
       conversationId: 'ag-p2-4',
-      toolCall: { id: 'tc-p2-4', name: 'call_mcp_tool', args: { ServerName: 'multi-agent-bridge', ToolName: 'bridge_doctor', Arguments: {} } },
+      toolCall: { id: 'tc-p2-4', name: 'call_mcp_tool', args: { ServerName: 'gotcontext-bridge', ToolName: 'bridge_doctor', Arguments: {} } },
     }, hookEnv, ['--event=PreToolUse']),
     '',
   );
@@ -4233,7 +4233,7 @@ test('R5 P2-4: DEAD_HOST_NOTICE fires once after clean ls_unreachable shutdown w
   deny = false;
   const sidecarDone2 = runAntigravityHostSidecar({
     env: {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     },
@@ -4266,7 +4266,7 @@ test('R5 P2-4: DEAD_HOST_NOTICE fires once after clean ls_unreachable shutdown w
 test('R6 P1-1: concurrent main + subagent calls never invert authorization, keep list_conversations fail-closed, and disambiguate via exact toolCallId', async t => {
   const fixture = await nativeFixture(t);
   const claude = await claudeSessionFixture(t, fixture.root, fixture.cwd);
-  const hookEnv = { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir };
+  const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir };
   const callersDir = path.join(fixture.stateDir, 'antigravity-callers');
   const baseAgCtx = {
     stateDir: fixture.stateDir,
@@ -4274,7 +4274,7 @@ test('R6 P1-1: concurrent main + subagent calls never invert authorization, keep
     processProbe: claude.processProbe,
     platform: 'win32',
     antigravityClient: true,
-    env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   };
   const countPrefix = prefix => (
     fs.existsSync(callersDir)
@@ -4299,7 +4299,7 @@ test('R6 P1-1: concurrent main + subagent calls never invert authorization, keep
     toolCall: {
       id: 'tc-main-list-r6',
       name: 'call_mcp_tool',
-      args: { ServerName: 'multi-agent-bridge', ToolName: 'list_conversations', Arguments: listArgs },
+      args: { ServerName: 'gotcontext-bridge', ToolName: 'list_conversations', Arguments: listArgs },
     },
   }, hookEnv, ['--event=PreToolUse']);
   assert.equal(
@@ -4310,7 +4310,7 @@ test('R6 P1-1: concurrent main + subagent calls never invert authorization, keep
       toolCall: {
         id: 'tc-sub-list-r6',
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge', ToolName: 'list_conversations', Arguments: listArgs },
+        args: { ServerName: 'gotcontext-bridge', ToolName: 'list_conversations', Arguments: listArgs },
       },
     }, hookEnv, ['--event=PreToolUse']),
     '',
@@ -4342,7 +4342,7 @@ test('R6 P1-1: concurrent main + subagent calls never invert authorization, keep
     conversationId: 'main-r6-1',
     toolCall: {
       name: 'call_mcp_tool',
-      args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: sendArgs },
+      args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: sendArgs },
     },
   }, hookEnv, ['--event=PreToolUse']);
   assert.equal(
@@ -4352,7 +4352,7 @@ test('R6 P1-1: concurrent main + subagent calls never invert authorization, keep
       parentConversationId: 'main-r6-1',
       toolCall: {
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: sendArgs },
+        args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: sendArgs },
       },
     }, hookEnv, ['--event=PreToolUse']),
     '',
@@ -4380,7 +4380,7 @@ test('R6 P1-1: concurrent main + subagent calls never invert authorization, keep
     toolCall: {
       id: 'tc-main-exact-r6',
       name: 'call_mcp_tool',
-      args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: disambigSendArgs },
+      args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: disambigSendArgs },
     },
   }, hookEnv, ['--event=PreToolUse']);
   assert.equal(
@@ -4391,7 +4391,7 @@ test('R6 P1-1: concurrent main + subagent calls never invert authorization, keep
       toolCall: {
         // Deliberately omit toolCall.id so denied-*.json lacks toolCallId.
         name: 'call_mcp_tool',
-        args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: disambigSendArgs },
+        args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: disambigSendArgs },
       },
     }, hookEnv, ['--event=PreToolUse']),
     '',
@@ -4533,7 +4533,7 @@ test('R6 P2-3: probeAntigravityHost and doctor() classify readRawHosts state_bus
     processProbe: claude.processProbe,
     platform: 'win32',
     metadata: { 'antigravity.google/conversation_id': 'ag-busy-e2e' },
-    env: { MULTI_AGENT_BRIDGE_DAEMON: 'off' },
+    env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
   });
   t.mock.restoreAll();
   const agHostCheck = doc.checks.find(c => c.name === 'antigravity_host');
@@ -4546,7 +4546,7 @@ test('R6 P2-3: probeAntigravityHost and doctor() classify readRawHosts state_bus
   assert.deepEqual(doc.diagnosis, { reason: 'state_busy', next_action: 'Retry the same call.' });
 });
 
-test('R6 P2-4: resolveHookStateDir preserves pinned state dir on Windows when duplicate-case env keys override MULTI_AGENT_BRIDGE_STATE_DIR with empty string', async t => {
+test('R6 P2-4: resolveHookStateDir preserves pinned state dir on Windows when duplicate-case env keys override GOTCONTEXT_BRIDGE_STATE_DIR with empty string', async t => {
   const fixture = await nativeFixture(t);
   const pinnedDir = path.join(fixture.root, 'hook-pinned-state');
   const staleDir = path.join(fixture.root, 'hook-stale-state');
@@ -4558,17 +4558,17 @@ test('R6 P2-4: resolveHookStateDir preserves pinned state dir on Windows when du
   const configUrl = path.join(fixture.root, 'mcp-source-r6-p2-4.json');
   fs.writeFileSync(configUrl, JSON.stringify({
     mcpServers: {
-      'multi-agent-bridge': {
-        env: { MULTI_AGENT_BRIDGE_STATE_DIR: pinnedDir },
+      'gotcontext-bridge': {
+        env: { GOTCONTEXT_BRIDGE_STATE_DIR: pinnedDir },
       },
     },
   }));
 
-  // 1. Canonical MULTI_AGENT_BRIDGE_STATE_DIR followed by empty lowercase override must fall back to pinnedDir (not default home!).
+  // 1. Canonical GOTCONTEXT_BRIDGE_STATE_DIR followed by empty lowercase override must fall back to pinnedDir (not default home!).
   assert.equal(
     await runHookRaw(
       { hookEventName: 'SessionStart', conversationId: 'ag-win-pinned-1' },
-      { MULTI_AGENT_BRIDGE_STATE_DIR: staleDir, multi_agent_bridge_state_dir: '', USERPROFILE: fakeHome, HOME: fakeHome },
+      { GOTCONTEXT_BRIDGE_STATE_DIR: staleDir, gotcontext_bridge_state_dir: '', USERPROFILE: fakeHome, HOME: fakeHome },
       [],
       { configUrl, platform: 'win32' },
     ),
@@ -4576,7 +4576,7 @@ test('R6 P2-4: resolveHookStateDir preserves pinned state dir on Windows when du
   );
   assert.equal(lookupAntigravityCaller({ stateDir: pinnedDir, allowSessionFallback: true })?.conversationId, 'ag-win-pinned-1');
   assert.equal(lookupAntigravityCaller({ stateDir: staleDir, allowSessionFallback: true }), null);
-  assert.equal(fs.existsSync(path.join(fakeHome, '.local', 'share', 'multi-agent-bridge')), false);
+  assert.equal(fs.existsSync(path.join(fakeHome, '.local', 'share', 'gotcontext-bridge')), false);
 
   // 2. Single empty lowercase key also falls back to pinnedDir (and works for subagent PreToolUse denied-*.json too).
   const sendArgs = { app: 'claude', target_id: 'c1', message: 'pinned denial' };
@@ -4586,9 +4586,9 @@ test('R6 P2-4: resolveHookStateDir preserves pinned state dir on Windows when du
         hookEventName: 'PreToolUse',
         conversationId: 'sub-win-pinned',
         parentConversationId: 'ag-win-pinned-1',
-        toolCall: { name: 'call_mcp_tool', args: { ServerName: 'multi-agent-bridge', ToolName: 'send', Arguments: sendArgs } },
+        toolCall: { name: 'call_mcp_tool', args: { ServerName: 'gotcontext-bridge', ToolName: 'send', Arguments: sendArgs } },
       },
-      { multi_agent_bridge_state_dir: '', USERPROFILE: fakeHome, HOME: fakeHome },
+      { gotcontext_bridge_state_dir: '', USERPROFILE: fakeHome, HOME: fakeHome },
       ['--event=PreToolUse'],
       { configUrl, platform: 'win32' },
     ),
@@ -4601,7 +4601,7 @@ test('R6 P2-4: resolveHookStateDir preserves pinned state dir on Windows when du
   assert.equal(
     await runHookRaw(
       { hookEventName: 'SessionStart', conversationId: 'ag-win-override-1' },
-      { MULTI_AGENT_BRIDGE_STATE_DIR: staleDir, Multi_Agent_Bridge_State_Dir: overrideDir, USERPROFILE: fakeHome, HOME: fakeHome },
+      { GOTCONTEXT_BRIDGE_STATE_DIR: staleDir, GotContext_Bridge_State_Dir: overrideDir, USERPROFILE: fakeHome, HOME: fakeHome },
       [],
       { configUrl, platform: 'win32' },
     ),
@@ -4633,7 +4633,7 @@ test('R6v2 P1-1 / P1-2 / P2-1 / P2-2: denial claim-race fails closed, exact tool
       await assert.rejects(
         resolveAntigravityCaller({
           stateDir: fixture.stateDir,
-          env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-main-p1' },
+          env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-main-p1' },
           toolName: 'list_conversations',
           args,
           now: now + 5,
@@ -4645,9 +4645,9 @@ test('R6v2 P1-1 / P1-2 / P2-1 / P2-2: denial claim-race fails closed, exact tool
 
   // 2. R6v2 P1-2: Exact toolCallId claim race (both allowHookStore=true and env-only) runs denial check and never falls through to env or unidentified:true.
   for (const [label, env, withDenial] of [
-    ['allowHookStore + env + no denial', { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-main-p2' }, false],
+    ['allowHookStore + env + no denial', { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-main-p2' }, false],
     ['env-only + denial', { ANTIGRAVITY_CONVERSATION_ID: 'conv-main-p2' }, true],
-    ['allowHookStore + no env + no denial', { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' }, false],
+    ['allowHookStore + no env + no denial', { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' }, false],
   ]) {
     const fixture = await nativeFixture(t);
     const now = Date.now();
@@ -4699,7 +4699,7 @@ test('R6v2 P1-1 / P1-2 / P2-1 / P2-2: denial claim-race fails closed, exact tool
     await assert.rejects(
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-main-null' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-main-null' },
         toolName: 'bridge_doctor',
         args: null,
         now: now + 5,
@@ -4719,7 +4719,7 @@ test('R6v2 P1-1 / P1-2 / P2-1 / P2-2: denial claim-race fails closed, exact tool
     });
     const resolved = await resolveAntigravityCaller({
       stateDir: fixture.stateDir,
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'list_deliveries',
       args: undefined,
       now: now + 15,
@@ -4747,7 +4747,7 @@ test('R6v2 P1-1 / P1-2 / P2-1 / P2-2: denial claim-race fails closed, exact tool
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
         metadata: { 'antigravity.google/tool_call_id': longId },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-main-long' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'conv-main-long' },
         toolName: 'bridge_doctor',
         args: {},
         now: now + 5,
@@ -4793,14 +4793,14 @@ test('R7-4/R7-5/R7-10/R7-11/R7-12: _meta conversation_id & unmatched toolCallId 
           hookEventName: 'PreToolUse',
           conversationId: 'ag-r7-sub-1',
           parentConversationId: mainId,
-          toolCall: { name: `multi-agent-bridge_multi-agent-bridge__${toolName}`, arguments: args },
-        }, { MULTI_AGENT_BRIDGE_STATE_DIR: runStateDir, MULTI_AGENT_BRIDGE_ANTIGRAVITY_HOST: 'off' });
+          toolCall: { name: `gotcontext-bridge_gotcontext-bridge__${toolName}`, arguments: args },
+        }, { GOTCONTEXT_BRIDGE_STATE_DIR: runStateDir, GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST: 'off' });
 
         await assert.rejects(
           resolveAntigravityCaller({
             stateDir: runStateDir,
             metadata: { 'antigravity.google/conversation_id': mainId },
-            env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+            env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
             toolName,
             args,
             now: Date.now() + 50,
@@ -4836,7 +4836,7 @@ test('R7-4/R7-5/R7-10/R7-11/R7-12: _meta conversation_id & unmatched toolCallId 
       resolveAntigravityCaller({
         stateDir: collisionDir,
         metadata: { 'antigravity.google/conversation_id': mainId },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
         toolName: 'send',
         args,
         now: now + 5,
@@ -4877,7 +4877,7 @@ test('R7-4/R7-5/R7-10/R7-11/R7-12: _meta conversation_id & unmatched toolCallId 
           resolveAntigravityCaller({
             stateDir: raceDir,
             metadata: { 'antigravity.google/conversation_id': mainId, 'antigravity.google/tool_call_id': 'tc-meta-race' },
-            env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+            env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
             toolName: 'send',
             args,
             now: now + 5,
@@ -4913,7 +4913,7 @@ test('R7-4/R7-5/R7-10/R7-11/R7-12: _meta conversation_id & unmatched toolCallId 
         resolveAntigravityCaller({
           stateDir: fixture.stateDir,
           metadata: { 'antigravity.google/tool_call_id': `tc-spoof-${toolName}` },
-          env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: mainId },
+          env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: mainId },
           toolName,
           args,
           now: now + 5,
@@ -4936,7 +4936,7 @@ test('R7-4/R7-5/R7-10/R7-11/R7-12: _meta conversation_id & unmatched toolCallId 
             'antigravity.google/conversation_id': mainId,
             'antigravity.google/tool_call_id': `tc-spoof2-${toolName}`,
           },
-          env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+          env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
           toolName,
           args,
           now: now + 10,
@@ -4968,7 +4968,7 @@ test('R7-4/R7-5/R7-10/R7-11/R7-12: _meta conversation_id & unmatched toolCallId 
           'antigravity.google/conversation_id': mainId,
           'antigravity.google/tool_call_id': `tc-main-real-${toolName}`,
         },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
         toolName,
         args,
         now: now + 15,
@@ -4989,7 +4989,7 @@ test('R7-4/R7-5/R7-10/R7-11/R7-12: _meta conversation_id & unmatched toolCallId 
       const validHook = await resolveAntigravityCaller({
         stateDir: fixture.stateDir,
         metadata: { 'antigravity.google/tool_call_id': `tc-main-hook-${toolName}` },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
         toolName,
         args,
         now: now + 20,
@@ -5006,8 +5006,8 @@ test('R7-4/R7-5/R7-10/R7-11/R7-12: _meta conversation_id & unmatched toolCallId 
       assert.equal(normalizeBridgeToolName(`mcp__${server}__${tool}`), tool, `expected mcp__${server}__${tool} -> ${tool}`);
     }
   }
-  assert.equal(normalizeBridgeToolName('multi-agent-bridge_other__send'), null, 'unknown server prefix must be rejected');
-  assert.equal(normalizeBridgeToolName('evil_multi-agent-bridge__send'), null, 'foreign server prefix must be rejected');
+  assert.equal(normalizeBridgeToolName('gotcontext-bridge_other__send'), null, 'unknown server prefix must be rejected');
+  assert.equal(normalizeBridgeToolName('evil_gotcontext-bridge__send'), null, 'foreign server prefix must be rejected');
 
   // 4. R7-11: Subagent SessionStart / PreInvocation hooks NEVER write autostart-*.lock or spawn antigravity-host.mjs!
   {
@@ -5015,7 +5015,7 @@ test('R7-4/R7-5/R7-10/R7-11/R7-12: _meta conversation_id & unmatched toolCallId 
     let spawns = 0;
     const fakeSpawn = () => { spawns++; return { on() {}, unref() {} }; };
     const lsEnv = {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
       ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:49999',
       ANTIGRAVITY_CSRF_TOKEN: 'csrf-r7-11',
     };
@@ -5071,7 +5071,7 @@ test('R8-1 & R8-2: exact-ID subagent denial strips toolName/argsHash without poi
     const now = Date.now();
     const args = { app: 'claude', target_id: 'claude-1', message: 'hello' };
     const argsHash = hashAntigravityArgs(args);
-    const env = { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-main-r8-1' };
+    const env = { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-main-r8-1' };
 
     recordDeniedAntigravityCall({
       stateDir: fixture.stateDir,
@@ -5248,7 +5248,7 @@ test('R8-1 & R8-2: exact-ID subagent denial strips toolName/argsHash without poi
       await assert.rejects(
         resolveAntigravityCaller({
           stateDir: fixture.stateDir,
-          env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-env-fallback' },
+          env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-env-fallback' },
           toolName: 'list_conversations',
           args,
           metadata: {},
@@ -5314,7 +5314,7 @@ test('R8-1 & R8-2: exact-ID subagent denial strips toolName/argsHash without poi
         'lookupAntigravityCaller({ throwOnClaimRace: true }) throws caller_unverified without unidentified',
       );
       for (const env of [
-        { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-step1-owner' },
+        { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-step1-owner' },
         { ANTIGRAVITY_CONVERSATION_ID: 'ag-step1-owner' },
       ]) {
         await assert.rejects(
@@ -5585,7 +5585,7 @@ test('R9 C2 P1-5 & P2-1 & P2-2: caller retry floors & state_busy preservation, h
     const markerPath = path.join(callersDir, `autostart-${lsKey}.lock`);
     const guardPath = path.join(callersDir, `.tmp-autostart-${lsKey}.lock`);
     const env = {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     };
@@ -5675,7 +5675,7 @@ test('R9 C2 P1-5 & P2-1 & P2-2: caller retry floors & state_busy preservation, h
   //    settles when stream emits 'close' without 'end', and ignores late 'data' after done!
   {
     const fixture = await nativeFixture(t);
-    const hookEnv = { MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir };
+    const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir };
 
     // 4a. Already-destroyed stream -> settles without hanging!
     const destroyedStdin = new PassThrough();
@@ -5775,8 +5775,8 @@ test('R10 C1 P2-3 / P2-4 & C2 P1-2 / P2-1 / P2-2 / P2-3: dangling host symlink r
     // profileHome priority: win32 prefers USERPROFILE || HOME; POSIX prefers HOME || USERPROFILE; relative/UNC rejected.
     const stagedHome = path.join(fixture.root, 'r10-staged-home');
     const emptyHome = path.join(fixture.root, 'r10-empty-home');
-    fs.mkdirSync(path.join(stagedHome, '.gemini', 'config', 'plugins', 'multi-agent-bridge'), { recursive: true });
-    fs.writeFileSync(path.join(stagedHome, '.gemini', 'config', 'plugins', 'multi-agent-bridge', 'plugin.json'), '{}');
+    fs.mkdirSync(path.join(stagedHome, '.gemini', 'config', 'plugins', 'gotcontext-bridge'), { recursive: true });
+    fs.writeFileSync(path.join(stagedHome, '.gemini', 'config', 'plugins', 'gotcontext-bridge', 'plugin.json'), '{}');
     fs.mkdirSync(emptyHome, { recursive: true });
 
     if (process.platform === 'win32') {
@@ -5932,7 +5932,7 @@ test('R10 C1 P2-3 / P2-4 & C2 P1-2 / P2-1 / P2-2 / P2-3: dangling host symlink r
     const metaResolved = await resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: { 'com.google.antigravity/conversationId': 'ag-r10-ptu-only', toolCallId: 'tc-r10-ptu-1' },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'send',
       args,
       now,
@@ -5951,7 +5951,7 @@ test('R10 C1 P2-3 / P2-4 & C2 P1-2 / P2-1 / P2-2 / P2-3: dangling host symlink r
     const hookResolved = await resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: {},
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'send',
       args,
       now,
@@ -5969,7 +5969,7 @@ test('R10 C1 P2-3 / P2-4 & C2 P1-2 / P2-1 / P2-2 / P2-3: dangling host symlink r
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
         metadata: {},
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
         toolName: 'send',
         args,
         now,
@@ -6061,7 +6061,7 @@ test('R10 C1 P2-3 / P2-4 & C2 P1-2 / P2-1 / P2-2 / P2-3: dangling host symlink r
     const markerPath = path.join(callersDir, `autostart-${lsKey}.lock`);
     const guardPath = path.join(callersDir, `.tmp-autostart-${lsKey}.lock`);
     const env = {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixture.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir,
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     };
@@ -6194,7 +6194,7 @@ test('R11 C2 P1-1 / P2-1 & C1 P2-1: corrupt-host autostart recovery, onBeforeCla
     fs.mkdirSync(fixCorrupt.stateDir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(fixCorrupt.stateDir, 'antigravity-host.json'), '{truncated-corrupt-json');
     const envCorrupt = {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixCorrupt.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixCorrupt.stateDir,
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     };
@@ -6223,7 +6223,7 @@ test('R11 C2 P1-1 / P2-1 & C1 P2-1: corrupt-host autostart recovery, onBeforeCla
     }));
     let nonCorruptSpawns = 0;
     const outSchema = await runHookRaw({ hookEventName: 'SessionStart', conversationId: 'ag-r11-schema' }, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixSchema.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixSchema.stateDir,
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     }, [], {
@@ -6238,7 +6238,7 @@ test('R11 C2 P1-1 / P2-1 & C1 P2-1: corrupt-host autostart recovery, onBeforeCla
     fs.mkdirSync(fixOversized.stateDir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(path.join(fixOversized.stateDir, 'antigravity-host.json'), ' '.repeat(20_000));
     await runHookRaw({ hookEventName: 'SessionStart', conversationId: 'ag-r11-oversized' }, {
-      MULTI_AGENT_BRIDGE_STATE_DIR: fixOversized.stateDir,
+      GOTCONTEXT_BRIDGE_STATE_DIR: fixOversized.stateDir,
       ANTIGRAVITY_LS_ADDRESS: lsAddress,
       ANTIGRAVITY_CSRF_TOKEN: csrfToken,
     }, [], {
@@ -6266,7 +6266,7 @@ test('R11 C2 P1-1 / P2-1 & C1 P2-1: corrupt-host autostart recovery, onBeforeCla
     });
     try {
       await runHookRaw({ hookEventName: 'SessionStart', conversationId: 'ag-r11-symlink' }, {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixSymlink.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixSymlink.stateDir,
         ANTIGRAVITY_LS_ADDRESS: lsAddress,
         ANTIGRAVITY_CSRF_TOKEN: csrfToken,
       }, [], {
@@ -6305,7 +6305,7 @@ test('R11 C2 P1-1 / P2-1 & C1 P2-1: corrupt-host autostart recovery, onBeforeCla
     });
     try {
       await runHookRaw({ hookEventName: 'SessionStart', conversationId: 'ag-r11-busy' }, {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixBusy.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixBusy.stateDir,
         ANTIGRAVITY_LS_ADDRESS: lsAddress,
         ANTIGRAVITY_CSRF_TOKEN: csrfToken,
       }, [], {
@@ -6343,7 +6343,7 @@ test('R11 C2 P1-1 / P2-1 & C1 P2-1: corrupt-host autostart recovery, onBeforeCla
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
         metadata: { toolCallId: 'tc-r11-preserve' },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r11-other' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r11-other' },
         toolName: 'send',
         args,
         now,
@@ -6355,7 +6355,7 @@ test('R11 C2 P1-1 / P2-1 & C1 P2-1: corrupt-host autostart recovery, onBeforeCla
     const ownerExact = await resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: { toolCallId: 'tc-r11-preserve' },
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r11-owner' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r11-owner' },
       toolName: 'send',
       args,
       now,
@@ -6379,7 +6379,7 @@ test('R11 C2 P1-1 / P2-1 & C1 P2-1: corrupt-host autostart recovery, onBeforeCla
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
         metadata: {},
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r11-other' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r11-other' },
         toolName: 'send',
         args,
         now,
@@ -6391,7 +6391,7 @@ test('R11 C2 P1-1 / P2-1 & C1 P2-1: corrupt-host autostart recovery, onBeforeCla
     const ownerArgs = await resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: {},
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r11-owner' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r11-owner' },
       toolName: 'send',
       args,
       now,
@@ -6411,7 +6411,7 @@ test('R11 C2 P1-1 / P2-1 & C1 P2-1: corrupt-host autostart recovery, onBeforeCla
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
         metadata: {},
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r11-other' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r11-other' },
         toolName: 'list_conversations',
         args: {},
         now,
@@ -6433,8 +6433,8 @@ test('R11 C2 P1-1 / P2-1 & C1 P2-1: corrupt-host autostart recovery, onBeforeCla
     });
 
     const winEnv = {
-      MULTI_AGENT_BRIDGE_CLIENT: 'claude',
-      multi_agent_bridge_client: 'antigravity',
+      GOTCONTEXT_BRIDGE_CLIENT: 'claude',
+      gotcontext_bridge_client: 'antigravity',
       ANTIGRAVITY_CONVERSATION_ID: 'ag-r11-stale-first',
       antigravity_conversation_id: 'ag-r11-win-main',
       ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:1',
@@ -6513,7 +6513,7 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
           'antigravity.google/parent_conversation_id': 'ag-r12-main',
           toolCallId: 'tc-r12-sub-exact',
         },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
         toolName: 'list_conversations',
         args,
         now,
@@ -6539,7 +6539,7 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
     const mainAfterExact = await resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: {},
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'list_conversations',
       args,
       now: now + 20,
@@ -6552,7 +6552,7 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
         metadata: { toolCallId: 'tc-r12-sub-exact' },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r12-main' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity', ANTIGRAVITY_CONVERSATION_ID: 'ag-r12-main' },
         toolName: 'list_conversations',
         args,
         now: now + 30,
@@ -6581,7 +6581,7 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
         metadata: { parent_conversation_id: 'ag-r12-main' },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
         toolName: 'list_conversations',
         args,
         now,
@@ -6597,7 +6597,7 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
         metadata: { parent_conversation_id: 'ag-r12-main' },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
         toolName: 'list_conversations',
         args,
         now,
@@ -6618,7 +6618,7 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
       resolveAntigravityCaller({
         stateDir: fixture.stateDir,
         metadata: { parent_conversation_id: 'ag-r12-main' },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
         toolName: 'list_conversations',
         args,
         now,
@@ -6660,7 +6660,7 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
           conversation_id: 'ag-r12-sub-child',
           root_conversation_id: 'ag-r12-main',
         },
-        env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+        env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
         toolName: 'send',
         args: sendArgs,
         now,
@@ -6673,7 +6673,7 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
     const mainSend = await resolveAntigravityCaller({
       stateDir: fixture.stateDir,
       metadata: {},
-      env: { MULTI_AGENT_BRIDGE_CLIENT: 'antigravity' },
+      env: { GOTCONTEXT_BRIDGE_CLIENT: 'antigravity' },
       toolName: 'send',
       args: sendArgs,
       now: now + 10,
@@ -6792,12 +6792,12 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
     assert.equal(okLinuxQuoted.status, 'submitted');
     assert.equal(cliSpawnedCount, 1);
 
-    // 2d. resolveAntigravityExecutable({ env, platform }): lowercase multi_agent_bridge_antigravity_bin resolved on win32, ignored on linux.
+    // 2d. resolveAntigravityExecutable({ env, platform }): lowercase gotcontext_bridge_antigravity_bin resolved on win32, ignored on linux.
     if (process.platform === 'win32') {
       const fakeExe = path.join(fixture.root, 'r12-client-agentapi.exe');
       fs.writeFileSync(fakeExe, '');
       const envLower = {
-        multi_agent_bridge_antigravity_bin: fakeExe,
+        gotcontext_bridge_antigravity_bin: fakeExe,
         PATH: '',
         LOCALAPPDATA: '',
         USERPROFILE: '',
@@ -6840,7 +6840,7 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
     fs.mkdirSync(diagDir, { recursive: true, mode: 0o700 });
     await runWithDiagContext({
       stateDir: diagDir,
-      env: { MULTI_AGENT_BRIDGE_LOG: 'debug' },
+      env: { GOTCONTEXT_BRIDGE_LOG: 'debug' },
       comp: 'service',
       op: 'send',
       app: 'antigravity',
@@ -6887,7 +6887,7 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
     const fixNdWin = await nativeFixture(t);
     await runHookRaw(
       { hookEventName: 'SessionStart', conversationId: 'ag-r12-nd-win' },
-      { MULTI_AGENT_BRIDGE_STATE_DIR: fixNdWin.stateDir, node_debug: 'http' },
+      { GOTCONTEXT_BRIDGE_STATE_DIR: fixNdWin.stateDir, node_debug: 'http' },
       [],
       { now, platform: 'win32' },
     );
@@ -6896,7 +6896,7 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
     const fixNdLinux = await nativeFixture(t);
     await runHookRaw(
       { hookEventName: 'SessionStart', conversationId: 'ag-r12-nd-linux' },
-      { MULTI_AGENT_BRIDGE_STATE_DIR: fixNdLinux.stateDir, node_debug: 'http' },
+      { GOTCONTEXT_BRIDGE_STATE_DIR: fixNdLinux.stateDir, node_debug: 'http' },
       [],
       { now, platform: 'linux' },
     );
@@ -6918,13 +6918,13 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
     try {
       await runHookRaw(
         '{malformed-json',
-        { MULTI_AGENT_BRIDGE_STATE_DIR: fixNdWin.stateDir, node_debug: 'http' },
+        { GOTCONTEXT_BRIDGE_STATE_DIR: fixNdWin.stateDir, node_debug: 'http' },
         [],
         { now, platform: 'win32' },
       );
       await runHookRaw(
         '{malformed-json',
-        { MULTI_AGENT_BRIDGE_STATE_DIR: fixNdLinux.stateDir, node_debug: 'http' },
+        { GOTCONTEXT_BRIDGE_STATE_DIR: fixNdLinux.stateDir, node_debug: 'http' },
         [],
         { now, platform: 'linux' },
       );
@@ -6941,12 +6941,12 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
     await runHookRaw(
       { hookEventName: 'SessionStart', conversationId: 'ag-r12-auto-win' },
       {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixAutoWin.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixAutoWin.stateDir,
         antigravity_ls_address: '127.0.0.1:49801',
         antigravity_csrf_token: 'csrf-r12-auto-win',
         antigravity_app_data_dir: 'C:\\Users\\demo\\.gemini\\antigravity',
         antigravity_agentapi_exe: '/usr/local/bin/agentapi',
-        multi_agent_bridge_log: 'debug',
+        gotcontext_bridge_log: 'debug',
       },
       [],
       {
@@ -6963,21 +6963,21 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
     assert.equal(winSpawnedEnv.ANTIGRAVITY_CSRF_TOKEN, 'csrf-r12-auto-win');
     assert.equal(winSpawnedEnv.ANTIGRAVITY_APP_DATA_DIR, 'C:\\Users\\demo\\.gemini\\antigravity');
     assert.equal(winSpawnedEnv.ANTIGRAVITY_AGENTAPI_EXE, undefined, 'POSIX path must fail isLocalAbsolutePath(..., win32)');
-    assert.equal(winSpawnedEnv.MULTI_AGENT_BRIDGE_LOG, 'debug');
+    assert.equal(winSpawnedEnv.GOTCONTEXT_BRIDGE_LOG, 'debug');
 
     // 3c. maybeAutoStartHost + buildAutoStartEnv + readEnvLast + isLocalAbsolutePath under platform: 'linux':
-    //     reads POSIX path, rejects Windows drive path, ignores lowercase multi_agent_bridge_log and lowercase LS vars!
+    //     reads POSIX path, rejects Windows drive path, ignores lowercase gotcontext_bridge_log and lowercase LS vars!
     const fixAutoLinux = await nativeFixture(t);
     let linuxSpawnedEnv = null;
     await runHookRaw(
       { hookEventName: 'SessionStart', conversationId: 'ag-r12-auto-linux' },
       {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixAutoLinux.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixAutoLinux.stateDir,
         ANTIGRAVITY_LS_ADDRESS: '127.0.0.1:49802',
         ANTIGRAVITY_CSRF_TOKEN: 'csrf-r12-auto-linux',
         ANTIGRAVITY_APP_DATA_DIR: '/home/demo/.gemini/antigravity',
         ANTIGRAVITY_AGENTAPI_EXE: 'C:\\tools\\agentapi.exe',
-        multi_agent_bridge_log: 'debug',
+        gotcontext_bridge_log: 'debug',
       },
       [],
       {
@@ -6992,14 +6992,14 @@ test('R12 C2 P1-1 / P2-1 / P2-2: metadata-rejected subagent denial cleanup and p
     assert.ok(linuxSpawnedEnv, 'platform:linux must spawn host for uppercase LS env vars');
     assert.equal(linuxSpawnedEnv.ANTIGRAVITY_APP_DATA_DIR, '/home/demo/.gemini/antigravity');
     assert.equal(linuxSpawnedEnv.ANTIGRAVITY_AGENTAPI_EXE, undefined, 'Windows drive path must fail isLocalAbsolutePath(..., linux)');
-    assert.equal(linuxSpawnedEnv.MULTI_AGENT_BRIDGE_LOG, undefined, 'lowercase multi_agent_bridge_log must be ignored on linux');
+    assert.equal(linuxSpawnedEnv.GOTCONTEXT_BRIDGE_LOG, undefined, 'lowercase gotcontext_bridge_log must be ignored on linux');
 
     const fixAutoLinuxLower = await nativeFixture(t);
     let lowerLinuxSpawns = 0;
     await runHookRaw(
       { hookEventName: 'SessionStart', conversationId: 'ag-r12-auto-linux-lower' },
       {
-        MULTI_AGENT_BRIDGE_STATE_DIR: fixAutoLinuxLower.stateDir,
+        GOTCONTEXT_BRIDGE_STATE_DIR: fixAutoLinuxLower.stateDir,
         antigravity_ls_address: '127.0.0.1:49803',
         antigravity_csrf_token: 'csrf-r12-auto-linux-lower',
       },
@@ -7318,7 +7318,7 @@ test('R13 C2 P1-1 / P2-1 / P2-2: client signalBinds & expired-deadline classific
     fs.mkdirSync(path.join(homeB, '.gemini', 'antigravity', 'conversations'), { recursive: true });
     fs.writeFileSync(path.join(homeA, '.gemini', 'antigravity', 'conversations', `${idA}.db`), '');
     fs.writeFileSync(path.join(homeB, '.gemini', 'antigravity', 'conversations', `${idB}.db`), '');
-    const pluginBDir = path.join(homeB, '.gemini', 'config', 'plugins', 'multi-agent-bridge');
+    const pluginBDir = path.join(homeB, '.gemini', 'config', 'plugins', 'gotcontext-bridge');
     fs.mkdirSync(pluginBDir, { recursive: true });
     fs.writeFileSync(path.join(pluginBDir, 'plugin.json'), '{}');
 
@@ -7379,7 +7379,7 @@ test('R13 C2 P1-1 / P2-1 / P2-2: client signalBinds & expired-deadline classific
         env: { USERPROFILE: '/r13-probe-up', HOME: '/r13-probe-home' },
         platform: 'linux',
       });
-      assert.deepEqual(probedPaths, ['/r13-probe-home/.gemini/config/plugins/multi-agent-bridge/plugin.json']);
+      assert.deepEqual(probedPaths, ['/r13-probe-home/.gemini/config/plugins/gotcontext-bridge/plugin.json']);
 
       // Non-win32 falls back from Windows-style HOME to POSIX USERPROFILE.
       probedPaths.length = 0;
@@ -7395,7 +7395,7 @@ test('R13 C2 P1-1 / P2-1 / P2-2: client signalBinds & expired-deadline classific
         env: { HOME: 'C:\\r13-probe-win', USERPROFILE: '/r13-probe-up-fb' },
         platform: 'linux',
       });
-      assert.deepEqual(probedPaths, ['/r13-probe-up-fb/.gemini/config/plugins/multi-agent-bridge/plugin.json']);
+      assert.deepEqual(probedPaths, ['/r13-probe-up-fb/.gemini/config/plugins/gotcontext-bridge/plugin.json']);
 
       // win32 prefers USERPROFILE over HOME.
       probedPaths.length = 0;
@@ -7412,7 +7412,7 @@ test('R13 C2 P1-1 / P2-1 / P2-2: client signalBinds & expired-deadline classific
         env: { USERPROFILE: 'C:\\r13-probe-up', HOME: 'C:\\r13-probe-home' },
         platform: 'win32',
       });
-      assert.deepEqual(probedPaths, ['C:\\r13-probe-up\\.gemini\\config\\plugins\\multi-agent-bridge\\plugin.json']);
+      assert.deepEqual(probedPaths, ['C:\\r13-probe-up\\.gemini\\config\\plugins\\gotcontext-bridge\\plugin.json']);
 
       // win32 falls back from POSIX USERPROFILE to Windows HOME.
       probedPaths.length = 0;
@@ -7428,7 +7428,7 @@ test('R13 C2 P1-1 / P2-1 / P2-2: client signalBinds & expired-deadline classific
         env: { USERPROFILE: '/r13-probe-posix', HOME: 'C:\\r13-probe-home-fb' },
         platform: 'win32',
       });
-      assert.deepEqual(probedPaths, ['C:\\r13-probe-home-fb\\.gemini\\config\\plugins\\multi-agent-bridge\\plugin.json']);
+      assert.deepEqual(probedPaths, ['C:\\r13-probe-home-fb\\.gemini\\config\\plugins\\gotcontext-bridge\\plugin.json']);
     } finally {
       t.mock.restoreAll();
     }
