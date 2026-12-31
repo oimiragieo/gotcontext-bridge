@@ -43,7 +43,7 @@ See [docs/REFERENCE.md](docs/REFERENCE.md) for [Git marketplace install](docs/RE
 - **Codex:** fully quit and reopen Codex Desktop (not just its window), and restart Codex CLI sessions.
 - **Google Antigravity:** restart the App, IDE, or `agy`. For incoming messages and discovery, enable the separate global `gotcontext-bridge-host` sidecar in the App or start the host from an Antigravity chat shell. See [Antigravity setup](docs/REFERENCE.md#google-antigravity-setup).
 - **Codex hooks:** Codex asks you to review the bridge's hooks before they run. Until you trust them, everything works except this chat's entry on the status board.
-- **OpenCode:** quit and reopen OpenCode (TUI, Desktop, Web, or ACP), and run `opencode service restart` if the background service is running. Requires OpenCode v2 (`@opencode/cli` >= 2.0) running with its shared local service (not `--standalone`) for inbound messaging and discovery.
+- **OpenCode:** quit and reopen OpenCode (TUI, Desktop, Web, or ACP), and run `opencode service restart` if the background service is running. **That restart also resumes any unfinished OpenCode background jobs, even old ones,** so finish or cancel them first. Requires OpenCode v2 (`@opencode/cli` >= 2.0) running with its shared local service (not `--standalone`) for inbound messaging and discovery.
 
 ## Tools
 
