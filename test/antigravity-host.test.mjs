@@ -1249,6 +1249,11 @@ test('two CLI windows that both know a conversation: only the window that owns i
   assert.equal((await resolve(convB)).host.lsKey, keyB);
   assert.equal((await resolve(convC)).host.lsKey, keyB, 'a closed conversation keeps the newest-host rule');
 
+  const listed = await antigravityProvider.list({}, { signal: call.signal }, { stateDir: fixture.stateDir, env: {} });
+  const folder = id => listed.conversations.find(c => c.id === id)?.cwd;
+  assert.equal(folder(convA), process.cwd());
+  assert.equal(folder(convC), '', 'only a conversation with its own host has a known folder');
+
   const read = fs.readFileSync;
   t.mock.method(fs, 'readFileSync', (file, ...rest) => {
     if (String(file).endsWith('.lock') && String(file).includes('presence')) throw Object.assign(new Error('busy'), { code: 'EBUSY' });

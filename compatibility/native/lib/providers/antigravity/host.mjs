@@ -373,6 +373,7 @@ function validateHostRecord(record) {
     ...(record.lsKey ? { lsKey: record.lsKey } : {}),
     ...(record.callerRoles === true ? { callerRoles: true } : {}),
     ...(record.conversationId ? { conversationId: record.conversationId } : {}),
+    ...(typeof record.cwd === 'string' && record.cwd.length <= 260 ? { cwd: record.cwd } : {}),
   };
 }
 
@@ -1275,7 +1276,7 @@ export async function startAntigravityHostServer({
         publishedAt,
         lsKey,
         callerRoles: true,
-        ...(UUID_RE.test(env?.ANTIGRAVITY_CONVERSATION_ID ?? '') ? { conversationId: env.ANTIGRAVITY_CONVERSATION_ID } : {}),
+        ...(UUID_RE.test(env?.ANTIGRAVITY_CONVERSATION_ID ?? '') ? { conversationId: env.ANTIGRAVITY_CONVERSATION_ID, cwd: process.cwd() } : {}),
       });
       if (dedupLsKey) {
         const duplicate = live.find(host => host.lsKey === record.lsKey && host.callerRoles === true && host.pid !== process.pid);
