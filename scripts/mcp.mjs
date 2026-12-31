@@ -475,7 +475,7 @@ const reloadAdvice = {
   'codex-terminal': 'Restart this Codex CLI session.',
   'codex-desktop': 'Fully quit and reopen Codex Desktop; closing only its window does not load the update.',
   antigravity: 'Restart Antigravity or reload its MCP server connection.',
-  opencode: 'Quit and reopen OpenCode (and run `opencode service restart` if the background service is running).',
+  opencode: 'Quit and reopen OpenCode (and run `opencode service restart` if the background service is running; it also resumes unfinished background jobs, so ask the user first).',
 };
 async function executeDefault(name, args, context) {
   if (name !== 'bridge_doctor') return executeBridgeTool(name, args, { ...context, confirmRecipient: true });

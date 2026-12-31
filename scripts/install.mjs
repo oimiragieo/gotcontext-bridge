@@ -4098,9 +4098,9 @@ function installSelected(args, { homeDir, env, execute, log, selection, liveUpgr
     }
     if (prepared.opencode) {
       if (prepared.opencodeInPlaceReplaced) {
-        log('OpenCode runtime files were updated in place while OpenCode was running. Quit and reopen OpenCode (TUI, Desktop, Web, or ACP), and run `opencode service restart` if the OpenCode v2 background service is running so the new version takes effect.');
+        log('OpenCode runtime files were updated in place while OpenCode was running. Quit and reopen OpenCode (TUI, Desktop, Web, or ACP), and run `opencode service restart` if the OpenCode v2 background service is running so the new version takes effect. That restart also resumes unfinished OpenCode background jobs, even old ones; finish or cancel them first.');
       } else {
-        log('Quit and reopen OpenCode (TUI, Desktop, Web, or ACP), and run `opencode service restart` if the OpenCode v2 background service is running so it loads GotContext Bridge.');
+        log('Quit and reopen OpenCode (TUI, Desktop, Web, or ACP), and run `opencode service restart` if the OpenCode v2 background service is running so it loads GotContext Bridge. That restart also resumes unfinished OpenCode background jobs, even old ones; finish or cancel them first.');
       }
     }
     log(`Apps were not restarted.${prepared.claude ? ' Only the exact Claude send tool received a user-level allow rule; other client permissions and policies were not changed.' : ' Client tool permissions and policies were not changed.'}`);
