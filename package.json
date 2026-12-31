@@ -1,6 +1,6 @@
 {
   "name": "gotcontext-bridge",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "author": "oimiragieo",
   "license": "MIT",
   "repository": {
@@ -16,6 +16,9 @@
   "description": "Asynchronous two-way MCP bridge between Claude Code, Codex, Google Antigravity, and OpenCode conversations.",
   "engines": {
     "node": ">=20"
+  },
+  "bin": {
+    "gotcontext-bridge": "scripts/install.mjs"
   },
   "scripts": {
     "test": "node scripts/test.mjs",

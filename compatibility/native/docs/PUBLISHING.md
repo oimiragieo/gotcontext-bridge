@@ -10,7 +10,7 @@ Agent Plugins 1.0 cannot express native `env_vars`. The separate portable archiv
 
 ## Validate the candidate
 
-The Git marketplaces install the generated runtime from `main`, so a commit there is already a release. Prepare the release as a candidate commit on `dev`: the version bump, the synchronized generated runtime and the release notes. Pushing `dev` runs CI, which tests and packages on Windows and macOS across Node.js 20, 22, 24 and 26; a candidate with failing CI is not published. Nothing reaches `main` or a tag until every gate below passes on that exact commit.
+The Git marketplaces install the generated runtime from `main`, so a commit there is already a release. Prepare the release as a candidate commit on `dev`: the version bump, the synchronized generated runtime and the release notes. Pushing `dev` runs CI, which tests and packages on Windows and macOS across Node.js 20, 24 and 26; a candidate with failing CI is not published. Nothing reaches `main` or a tag until every gate below passes on that exact commit.
 
 Run the gates in a fresh, clean checkout of the candidate so the tested tree and the uploaded assets cannot come from different revisions. On Windows PowerShell, for example:
 
@@ -39,11 +39,6 @@ if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
 claude plugin validate dist/marketplace
 if ($LASTEXITCODE -ne 0) { throw 'Claude marketplace validation failed' }
 ```
-
-Then run the two Windows checks against the released 1.0.6. Export the pinned Git tag `v1.0.6` into an empty disposable directory (`git archive v1.0.6 --output=bridge-106.tar`, then extract that archive there).
-
-- **Released writer:** `node test/released-writer.mjs <export-directory>`. It requires the real-writer test to pass and rejects a skipped test or the wrong version. The ordinary suite without the export does not cover the released writer.
-- **Packaged upgrade:** `node test/packaged-upgrade.mjs "dist/gotcontext-bridge-$version.zip" <export-directory>`. In a disposable profile it installs 1.0.6 into Claude and Codex with the real `claude.exe` and Codex CLIs, upgrades with the packaged ZIP's installer, and verifies that each client loads the packaged version and panel. It does not use or change your own profile.
 
 The packager writes these artifacts under `dist/`:
 
@@ -93,7 +88,7 @@ gh release create $tag `
   --verify-tag --title $releaseTitle --notes-file $notesFile
 ```
 
-Do not commit `dist/`. If the tag or release already exists, confirm it points to the intended commit and inspect its assets before replacing anything. See `docs/GITHUB_METADATA.md` in the source checkout for the manual repository rename, About description, and Topics commands.
+Do not commit `dist/`. If the tag or release already exists, confirm it points to the intended commit and inspect its assets before replacing anything.
 
 ## Local marketplace
 

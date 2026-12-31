@@ -69,12 +69,6 @@ export function validateClaudeHistoryId(sessionId) {
   return getPeerProvider('claude').validateHistoryId(sessionId);
 }
 
-export function validatePeerHistoryId(app, sessionId) {
-  const provider = getPeerProvider(app);
-  if (!provider) throw failure('Unsupported peer application.', 'invalid_argument');
-  return provider.validateHistoryId(sessionId);
-}
-
 function isValidPeerId(provider, id) {
   if (typeof id !== 'string') return false;
   try { provider.validateHistoryId(id); return true; }

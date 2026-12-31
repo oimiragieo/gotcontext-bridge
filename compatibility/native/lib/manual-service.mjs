@@ -9,6 +9,7 @@ import { createManualCatalogBudget, manualLedgerPaths, manualRecordKey, readManu
 import { REASONS, errorOutcome, failure, isRetryableFailedOutcome, outcome } from './outcome.mjs';
 import { routedRecord, repairSettlement } from './call-store.mjs';
 import { defaultStateDir, interruptedSend, ledgerAt, ownerId, processAlive } from './store.mjs';
+import { readEnvLast } from './child-env.mjs';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -442,14 +443,6 @@ async function submitNotice(provider, recipientId, messageId, messageText, conte
   return { record: { ...record, notice_retryable: false,
     notice_error: `${stateAdvice} The owner notice result could not be recorded; inspect the owning Codex conversation before retrying.` },
   notice: failureOutcome ? { ...failureOutcome, retry: 'inspect' } : outcome('settlement_failed') };
-}
-
-function readEnvLast(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return undefined;
-  if (platform !== 'win32') return Object.hasOwn(env, name) ? env[name] : undefined;
-  const upper = name.toUpperCase();
-  const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
-  return match !== undefined ? env[match] : undefined;
 }
 
 function owningCodexContext(context) {

@@ -8,8 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { defaultStateDir, withStateLock } from '../lib/store.mjs';
 import { isDeepStrictEqual } from 'node:util';
-import { legacyEnvironmentWarnings } from '../lib/legacy-environment.mjs';
-import { hasUnsafeNodeDebug, UNSAFE_NODE_DEBUG_ADVICE } from '../lib/node-debug.mjs';
+import { crashingNodeWarning, hasUnsafeNodeDebug, UNSAFE_NODE_DEBUG_ADVICE } from '../lib/node-debug.mjs';
 import { validateSshHostAlias } from '../lib/providers/codex/ssh.mjs';
 import { waitForSharingRetry } from '../lib/state-files.mjs';
 import { isLocalAbsolutePath, pinnedPowerShellPath, scrubChildEnv } from '../lib/child-env.mjs';
@@ -41,28 +40,7 @@ function installerMessage(error) {
 const CLAUDE_MARKETPLACE = 'gotcontext-bridge-local';
 const ANTIGRAVITY_SIDECAR_ID = 'gotcontext-bridge-host';
 const TOOL_PREFIX = `mcp__plugin_${PLUGIN_NAME}_${PLUGIN_NAME}`;
-const LEGACY_RELEASES = [
-  {
-    plugin: 'codex-claude-desktop-bridge',
-    packageName: 'codex-claude-desktop-bridge',
-    localMarketplace: 'codex-claude-desktop-local',
-    gitMarketplace: 'keeveeg-desktop-bridge',
-    repos: ['KeeVeeG/codex-claude-desktop-bridge'],
-    retireGitMarketplaceRepos: ['KeeVeeG/codex-claude-desktop-bridge'],
-    prefix: 'mcp__plugin_codex-claude-desktop-bridge_codex-claude-desktop-bridge',
-  },
-  {
-    plugin: 'bridge-claude-codex',
-    packageName: 'claude-codex-bridge',
-    localMarketplace: 'claude-codex-local',
-    gitMarketplace: 'keeveeg',
-    repos: ['KeeVeeG/claude-codex-bridge'],
-    retireGitMarketplaceRepos: ['KeeVeeG/claude-codex-bridge'],
-    prefix: 'mcp__plugin_bridge-claude-codex_bridge-claude-codex',
-  },
-];
-const LEGACY_SEND_PERMISSIONS = LEGACY_RELEASES.map(entry => `${entry.prefix}__send_to_codex`);
-const publicMarkets = new Set(['personal', PLUGIN_NAME, CLAUDE_MARKETPLACE, ...LEGACY_RELEASES.flatMap(entry => [entry.localMarketplace, entry.gitMarketplace])]);
+const publicMarkets = new Set(['personal', PLUGIN_NAME, CLAUDE_MARKETPLACE]);
 
 // Only known bridge selectors may appear in copyable commands. Private marketplace
 // names (including extra fields returned by a CLI) stay in the actual invocation.
@@ -87,11 +65,6 @@ function checkInstallerTracing(env = process.env) {
   }
 }
 
-function checkEnvironment(env) {
-  checkInstallerTracing(env);
-  const warnings = legacyEnvironmentWarnings(env);
-  if (warnings.length) throw new InstallerError(warnings.join('\n'));
-}
 // Claude scopes plugin MCP tools by plugin name and server name. Marketplace
 // names and cache versions are not part of this permission identifier.
 export const CLAUDE_SEND_PERMISSION = `${TOOL_PREFIX}__send`;
@@ -1158,9 +1131,11 @@ function closedRegularTree(directory, allowed, { allowEmptySubdirs = false, requ
   }
   return true;
 }
+/** Files an earlier release shipped and this one does not. Without them its stage looks foreign and cannot be upgraded. */
+const RETIRED_RUNTIME_FILES = ['lib/legacy-environment.mjs'];
 function stageKind(directory) {
   // Permit only the closed runtime layout; preserve even a marked folder if it acquired a checkout, notes or links.
-  const allowed = new Set([...runtimeFiles, '.claude-plugin/marketplace.json', stageMarker]);
+  const allowed = new Set([...runtimeFiles, ...RETIRED_RUNTIME_FILES, '.claude-plugin/marketplace.json', stageMarker]);
   try {
     if (!closedRegularTree(directory, allowed)) return null;
     const read = name => readJson(path.join(directory, name));
@@ -1759,8 +1734,7 @@ export function grantClaudeSendPermission({ homeDir = os.homedir(), env = proces
       }
     }
     for (const field of ['deny', 'ask']) {
-      if (permissions[field]?.some(rule => permissionRuleMatches(rule, CLAUDE_SEND_PERMISSION) ||
-          LEGACY_SEND_PERMISSIONS.some(legacyRule => permissionRuleMatches(rule, legacyRule)))) {
+      if (permissions[field]?.some(rule => permissionRuleMatches(rule, CLAUDE_SEND_PERMISSION))) {
         throw new InstallerError(`Claude permissions.${field} already matches the outbound bridge tool. Resolve that rule in Claude before granting access.`);
       }
     }
@@ -1820,91 +1794,6 @@ export function grantClaudeSendPermission({ homeDir = os.homedir(), env = proces
   };
   return preview ? plan() : withInstallerLock(lockDirectory, 'Claude settings.json', plan);
 }
-
-function mapLegacyPermissionRule(rule) {
-  if (typeof rule !== 'string') return null;
-  const legacy = LEGACY_RELEASES.find(entry => rule === entry.prefix || rule.startsWith(`${entry.prefix}__`));
-  if (!legacy) return null;
-  if (rule === legacy.prefix) return { legacy, next: TOOL_PREFIX };
-  const rest = rule.slice(legacy.prefix.length + 2);
-  const match = /^([A-Za-z0-9_*-]+)(\(.*\))?$/.exec(rest);
-  if (!match) return { legacy, next: `${TOOL_PREFIX}__${rest}` };
-  const [, tool, argsSuffix = ''] = match;
-  let mapped = tool;
-  if (tool === 'send_to_codex') mapped = 'send';
-  else if (tool === 'send_to_claude') mapped = null;
-  else if (tool === 'list_codex_threads' || tool === 'list_codex_chats' || tool === 'list_claude_sessions') mapped = 'list_conversations';
-  return { legacy, next: mapped ? `${TOOL_PREFIX}__${mapped}${argsSuffix}` : null };
-}
-
-/** Migrate user choices before applying the normal narrow send grant. */
-function migrateClaudeSettings({ homeDir, env, log, keepLegacyPlugins, retired, saveBackup = true, liveUpgrade }) {
-  const liveUpgradeOptions = resolveLiveUpgradeOptions(liveUpgrade);
-  const fileRetryOptions = { timeoutMs: liveUpgradeOptions.fileTimeoutMs, enabled: liveUpgradeOptions.enabled };
-  const configDir = claudeConfigDir(homeDir, env);
-  const checkParent = () => refuseLink(configDir);
-  checkParent();
-  const filename = path.join(configDir, 'settings.json');
-  if (!fs.existsSync(filename)) return;
-  withInstallerLock(path.join(configDir, `.${PLUGIN_NAME}-permissions-lock`), 'Claude settings.json', () => {
-    checkParent();
-    refuseLink(filename);
-    const previous = readRawIfPresent(filename);
-    if (previous === null) return;
-    const settings = parseInstallerJson(previous, 'Claude settings.json');
-    if (!object(settings)) throw new InstallerError('Claude settings.json must contain an object. No migration was made.');
-    let changed = false;
-    for (const field of ['allow', 'ask', 'deny']) {
-      const rules = settings.permissions?.[field];
-      if (!Array.isArray(rules)) continue;
-      const existing = new Set(rules);
-      const emitted = new Set();
-      const updated = [];
-      for (const rule of rules) {
-        const mapped = mapLegacyPermissionRule(rule);
-        if (!mapped) {
-          if (!emitted.has(rule)) { updated.push(rule); emitted.add(rule); }
-          continue;
-        }
-        const { legacy, next } = mapped;
-        const keep = keepLegacyPlugins.has(legacy.plugin);
-        if (keep) {
-          if (!emitted.has(rule)) { updated.push(rule); emitted.add(rule); }
-          if (next && !existing.has(next) && !emitted.has(next)) {
-            updated.push(next); emitted.add(next); changed = true;
-          }
-        } else {
-          changed = true;
-          if (next && !existing.has(next) && !emitted.has(next)) {
-            updated.push(next); emitted.add(next);
-          }
-        }
-      }
-      settings.permissions[field] = updated;
-    }
-    if (object(settings.enabledPlugins)) {
-      for (const id of Object.keys(settings.enabledPlugins)) {
-        if (retired.has(id)) {
-          delete settings.enabledPlugins[id]; changed = true;
-        }
-      }
-    }
-    if (!changed) return;
-    const backup = writeJsonAtomic(filename, settings, {
-      expectedPrevious: previous,
-      label: 'Claude settings',
-      saveBackup,
-      checkParent,
-      retryOptions: fileRetryOptions,
-    });
-    log('Migrated Claude bridge permission rules and enabled-plugin entries in settings.json.');
-    if (backup) log(`Previous Claude settings backup: ${backupFolder}/settings.json.previous`);
-  });
-}
-
-const matchLegacyRelease = id => typeof id === 'string'
-  ? LEGACY_RELEASES.find(entry => id === entry.plugin || id.startsWith(`${entry.plugin}@`)) ?? null
-  : null;
 
 const codexConfigPath = ({ homeDir, env }) => path.join(installerCodexHome({ env, homeDir }), 'config.toml');
 
@@ -2086,186 +1975,7 @@ function codexConfig({ homeDir, env }) {
   return { filename, text, plugins, marketplaces };
 }
 
-/** Rewrite only the boolean token of one plugin's `enabled` key. Returns null when the plugin is absent or already set. */
-function setCodexPluginEnabled({ homeDir, env, id, enabled, saveBackup = true, liveUpgrade }) {
-  const liveUpgradeOptions = resolveLiveUpgradeOptions(liveUpgrade);
-  const fileRetryOptions = { timeoutMs: liveUpgradeOptions.fileTimeoutMs, enabled: liveUpgradeOptions.enabled };
-  const codexDir = installerCodexHome({ env, homeDir });
-  const checkCodexParent = () => refuseLink(codexDir);
-  checkCodexParent();
-  const config = codexConfig({ homeDir, env }), plugin = config.plugins.get(id);
-  if (!plugin || plugin.enabled === enabled) return null;
-  const span = tomlSpans.get(plugin.table).enabled;
-  if (!span) throw new InstallerError(`Cannot locate the boolean enabled key of the legacy bridge plugin in config.toml. Turn it ${enabled ? 'on' : 'off'} in Codex; the configuration was not changed.`);
-  const next = config.text.slice(0, span.start) + String(enabled) + config.text.slice(span.end);
-  return writeTextAtomic(config.filename, next, {
-    expectedPrevious: config.text,
-    label: 'Codex configuration',
-    saveBackup,
-    checkParent: checkCodexParent,
-    retryOptions: fileRetryOptions,
-  });
-}
-
-function matchesRepos(source, repos) {
-  return typeof source === 'string' && repos.some(repo =>
-    [repo, `https://github.com/${repo}`, `https://github.com/${repo}.git`].includes(source));
-}
-function legacyLocalStage(homeDir, legacy) {
-  const dir = path.join(homeDir, 'plugins', legacy.plugin);
-  try {
-    if (!fs.lstatSync(dir).isDirectory() || fs.existsSync(path.join(dir, '.git'))) return null;
-    const read = file => readJson(path.join(dir, file));
-    const pkg = read('package.json'), market = read('.claude-plugin/marketplace.json');
-    if (pkg.name !== legacy.packageName || !stageStamp.test(pkg.version) || market.name !== legacy.localMarketplace ||
-        market.plugins?.length !== 1 || market.plugins[0].name !== legacy.plugin || market.plugins[0].source !== './') return null;
-    return ['config/plugin-source.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json'].every(file => {
-      const manifest = read(file); return manifest.name === legacy.plugin && manifest.version === pkg.version;
-    }) ? dir : null;
-  } catch { return null; }
-}
-function releasedPersonalRow(row, pluginName) {
-  return row?.name === pluginName && row.source?.source === 'local' && row.source.path === `./plugins/${pluginName}`;
-}
-function officialCodexMarket(marketplaces, legacy) {
-  // Do not infer a source from a marketplace name or a table with other settings.
-  const entry = marketplaces[legacy.gitMarketplace];
-  if (!tomlTables.has(entry) || !Object.keys(entry).every(key => ['source', 'source_type'].includes(key)) ||
-      entry.source_type !== 'git' || !matchesRepos(entry.source, legacy.repos)) return null;
-  return { retireable: matchesRepos(entry.source, legacy.retireGitMarketplaceRepos) };
-}
 const pluginSelector = entry => entry.id || entry.pluginId || (entry.name?.includes('@') || !entry.marketplace ? entry.name : `${entry.name}@${entry.marketplace}`);
-
-/** Retire verified user registrations from 0.x and 1.x releases only. An unknown source, scope, or dependent keeps its registration. */
-export function migrateLegacyInstallation({ homeDir = os.homedir(), env = process.env,
-  execute = clientRunner(env), log = console.log, claude = true, codex = true, saveSettingsBackup = true, onPending = () => {}, liveUpgrade } = {}) {
-  checkEnvironment(env);
-  if (!claude && !codex) return;
-  for (const app of ['claude', 'codex']) if (app === 'claude' ? claude : codex) execute(app, ['--version']);
-  const removals = [], retired = new Set(), retiredPlugins = new Set(), retainedLegacyPlugins = new Set();
-  const localStages = new Map(LEGACY_RELEASES.map(legacy => [legacy.plugin, legacyLocalStage(homeDir, legacy)]));
-  let pending = false;
-  const marketplace = (app, name) => ({ app, args: ['plugin', 'marketplace', 'remove', name, '--json'], done: `Removed ${app} marketplace ${name}` });
-  if (claude) {
-    const plugins = readList(execute('claude', ['plugin', 'list', '--json']), 'plugins');
-    const markets = readList(execute('claude', ['plugin', 'marketplace', 'list', '--json']), 'marketplaces');
-    const verifiedMarkets = new Map(); // marketName -> { legacy, retireable }
-    const knownLegacyMarketNames = new Set(LEGACY_RELEASES.flatMap(entry => [entry.localMarketplace, entry.gitMarketplace]));
-    for (const market of markets.filter(row => knownLegacyMarketNames.has(row.name))) {
-      const localOwner = LEGACY_RELEASES.find(entry => entry.localMarketplace === market.name);
-      const gitOwner = LEGACY_RELEASES.find(entry => entry.gitMarketplace === market.name);
-      const legacy = localOwner ?? gitOwner;
-      if (markets.filter(row => row.name === market.name).length !== 1 || (market.scope && market.scope !== 'user')) {
-        if (localOwner || market.name !== 'keeveeg' || plugins.some(row => matchLegacyRelease(pluginSelector(row))?.gitMarketplace === market.name)) pending = true;
-        continue;
-      }
-      const entry = market.source || registeredPath(market) ? market
-        : optionalJson(path.join(claudeConfigDir(homeDir, env), 'plugins', 'known_marketplaces.json'))?.[market.name];
-      const location = registeredPath(entry), src = entry?.source;
-      if (localOwner) {
-        const local = localStages.get(localOwner.plugin);
-        if (local && location && samePath(location, local)) verifiedMarkets.set(market.name, { legacy: localOwner, retireable: true });
-        else pending = true;
-      } else if (gitOwner) {
-        const repoUrl = src?.source === 'github' ? src.repo : src?.source === 'git' ? src.url : null;
-        if (src && !src.path && matchesRepos(repoUrl, gitOwner.repos)) {
-          verifiedMarkets.set(market.name, { legacy: gitOwner, retireable: matchesRepos(repoUrl, gitOwner.retireGitMarketplaceRepos) });
-        } else if (market.name !== 'keeveeg' || plugins.some(row => matchLegacyRelease(pluginSelector(row))?.gitMarketplace === market.name)) {
-          pending = true;
-        }
-      }
-    }
-    const retainedMarkets = new Set();
-    for (const entry of plugins) {
-      const selector = pluginSelector(entry);
-      const market = selector?.split('@')[1];
-      const legacy = matchLegacyRelease(selector);
-      const marketInfo = verifiedMarkets.get(market);
-      if (legacy && marketInfo && marketInfo.legacy.plugin === legacy.plugin && entry.scope === 'user' && !entry.projectPath) {
-        retired.add(selector);
-        retiredPlugins.add(legacy.plugin);
-        removals.push({ app: 'claude', args: ['plugin', 'uninstall', selector, '--scope', 'user', '--json'], done: `Removed claude plugin ${publicPluginLabel(selector)} (user)` });
-      } else {
-        if (market) retainedMarkets.add(market);
-        if (legacy) { retainedLegacyPlugins.add(legacy.plugin); pending = true; }
-      }
-    }
-    for (const [marketName, info] of verifiedMarkets) {
-      if (info.retireable && !retainedMarkets.has(marketName)) removals.push(marketplace('claude', marketName));
-    }
-  }
-  if (codex) {
-    const config = codexConfig({ homeDir, env });
-    const agentsDir = path.resolve(homeDir, '.agents');
-    const agentsPluginsDir = path.join(agentsDir, 'plugins');
-    const marketplacePath = path.join(agentsPluginsDir, 'marketplace.json');
-    refuseLink(agentsDir);
-    refuseLink(agentsPluginsDir);
-    refuseLink(marketplacePath);
-    const catalog = optionalJson(marketplacePath);
-    const catalogPlugins = Array.isArray(catalog?.plugins) ? catalog.plugins : null;
-    const personalByPlugin = new Map();
-    const officialByMarket = new Map();
-    for (const legacy of LEGACY_RELEASES) {
-      const local = localStages.get(legacy.plugin);
-      if (local && catalogPlugins && catalogPlugins.filter(row => row?.name === legacy.plugin).length === 1 &&
-          catalogPlugins.some(row => releasedPersonalRow(row, legacy.plugin))) {
-        personalByPlugin.set(legacy.plugin, catalog.name);
-      }
-      const official = officialCodexMarket(config.marketplaces, legacy);
-      if (official) officialByMarket.set(legacy.gitMarketplace, { legacy, ...official });
-    }
-    const retainedMarkets = new Set();
-    for (const id of config.plugins.keys()) {
-      const market = id.split('@')[1];
-      const legacy = matchLegacyRelease(id);
-      if (!legacy) {
-        if (market && LEGACY_RELEASES.some(entry => entry.gitMarketplace === market)) retainedMarkets.add(market);
-        continue;
-      }
-      const personal = personalByPlugin.get(legacy.plugin);
-      const official = officialByMarket.get(market);
-      if (!(personal && market === personal || official && official.legacy.plugin === legacy.plugin)) {
-        if (market) retainedMarkets.add(market);
-        pending = true;
-        continue;
-      }
-      removals.push({ app: 'codex', args: ['plugin', 'remove', id, '--json'], done: `Removed codex plugin ${publicPluginLabel(id)}`,
-        fallback() {
-          const backup = setCodexPluginEnabled({ homeDir, env, id, enabled: false, liveUpgrade }); pending = true;
-          if (market) retainedMarkets.add(market);
-          log(`Turned off codex plugin ${publicPluginLabel(id)}. Codex could not remove it. Restart Codex and run the installer again to remove it.`);
-          if (backup) log(`Previous Codex configuration backup: ${backupFolder}/config.toml.previous`);
-        } });
-    }
-    for (const legacy of LEGACY_RELEASES) {
-      if (!Object.hasOwn(config.marketplaces, legacy.gitMarketplace)) continue;
-      const official = officialByMarket.get(legacy.gitMarketplace);
-      if (official) {
-        if (official.retireable) {
-          removals.push({ ...marketplace('codex', legacy.gitMarketplace), skip: () => retainedMarkets.has(legacy.gitMarketplace) });
-        }
-      } else if (legacy.gitMarketplace !== 'keeveeg' || [...config.plugins.keys()].some(id => matchLegacyRelease(id)?.gitMarketplace === legacy.gitMarketplace)) {
-        pending = true;
-      }
-    }
-  }
-  for (const { app, args, options, done, fallback, skip } of removals) {
-    if (skip?.()) continue;
-    try { execute(app, args, options); log(done); } catch (error) {
-      if (!fallback) throw error;
-      fallback();
-    }
-  }
-  if (claude) {
-    const keepLegacyPlugins = new Set(LEGACY_RELEASES
-      .filter(legacy => retainedLegacyPlugins.has(legacy.plugin) || !retiredPlugins.has(legacy.plugin))
-      .map(legacy => legacy.plugin));
-    migrateClaudeSettings({ homeDir, env, log, keepLegacyPlugins, retired, saveBackup: saveSettingsBackup, liveUpgrade });
-  }
-  if (pending) { onPending(); log('Legacy cleanup is incomplete. Unverified registrations or other scopes were preserved; review them in the owning application.'); }
-  // Legacy releases may have unmarked directories. Removing registrations does not prove ownership of source or backups.
-}
 
 function codexMarketplacePlan(filename, content = readRawIfPresent(filename)) {
   const marketplace = (content === null ? null : parseInstallerJson(content, 'the personal marketplace')) ?? {
@@ -3521,7 +3231,7 @@ function resolveInstallEnv({ bundle, homeDir, env, log = () => {} }) {
 
 /** Prepare local files only. This function never runs an application command. */
 export function prepareInstallation({ sourceRoot = projectRoot, homeDir = os.homedir(), env = process.env, codex = true, claude = true, antigravity = false, opencode = false, log = console.log, liveUpgrade } = {}) {
-  checkEnvironment(env);
+  checkInstallerTracing(env);
   if (!codex && !claude && !antigravity && !opencode) throw new InstallerError('Select Claude, Codex, Antigravity, OpenCode, or --all.');
   const root = realpathCanonical(sourceRoot);
   const bundle = checkManifests(root, { checkNative: false, allowConfiguredSource: true });
@@ -4094,9 +3804,10 @@ async function install(args, { homeDir = os.homedir(), env = process.env,
     }
   };
   if (args.includes('--help') || args.includes('-h')) {
-    log('Usage: node scripts/install.mjs [--all | [--claude] [--codex] [--antigravity] [--opencode]] [--prepare-only]\nDefault (--all): install for Claude and Codex, automatically include Antigravity when ~/.gemini/config exists, and automatically include OpenCode when its config directory or service.json exists. Combine individual client flags for custom setups (for example: --claude --antigravity, --claude --opencode, --antigravity --opencode, or --opencode). A normal Claude installation grants only its send MCP tool in user permissions.allow. --prepare-only stages files and local catalogs without invoking Claude or Codex CLIs or changing tool permissions.');
+    log('Usage: node scripts/install.mjs [--all | [--claude] [--codex] [--antigravity] [--opencode]] [--prepare-only]\nDefault (--all): set up each supported app that is found: Claude Code and Codex when their CLI answers, Antigravity when ~/.gemini/config exists, and OpenCode when its config directory or service.json exists. Combine individual client flags for custom setups (for example: --claude --antigravity, --claude --opencode, --antigravity --opencode, or --opencode). A normal Claude installation grants only its send MCP tool in user permissions.allow. --prepare-only stages files and local catalogs without invoking Claude or Codex CLIs or changing tool permissions.');
     return;
   }
+  if (!['win32', 'darwin'].includes(process.platform)) throw new InstallerError('GotContext Bridge supports Windows and macOS. On this system it cannot verify which conversation is sending, so every send would be refused.');
   const seenArgs = new Set();
   for (const arg of args) {
     if (!['--all', '--codex', '--claude', '--antigravity', '--opencode', '--prepare-only'].includes(arg)) throw new InstallerError('Unknown option. Run node scripts/install.mjs --help for supported flags.');
@@ -4107,7 +3818,7 @@ async function install(args, { homeDir = os.homedir(), env = process.env,
   if (selected.includes('--all') && selected.length > 1) {
     throw new InstallerError('Cannot combine --all with --claude, --codex, --antigravity, or --opencode.');
   }
-  checkEnvironment(env);
+  checkInstallerTracing(env);
   const useAll = selected.length === 0 || selected.includes('--all');
   const selection = {
     codex: useAll || selected.includes('--codex'),
@@ -4259,9 +3970,22 @@ function rollbackVersions({ prior, prepared, homeDir, env, execute }) {
   return notes.length ? ` ${notes.join(' ')}` : '';
 }
 
+const UPSTREAM = 'multi-agent-bridge';
+/** The project this one is forked from works beside it, but then every agent sees two sets of bridge tools. */
+function upstreamRemoval({ homeDir, env }) {
+  const steps = [];
+  const has = check => { try { return Boolean(check()); } catch { return false; } };
+  const named = id => id === UPSTREAM || id.startsWith(`${UPSTREAM}@`);
+  if (has(() => Object.entries(readJson(path.join(claudeConfigDir(homeDir, env), 'settings.json')).enabledPlugins).some(([id, on]) => on && named(id)))) steps.push(`claude plugin uninstall ${UPSTREAM}`);
+  if (has(() => [...codexConfig({ homeDir, env }).plugins.keys()].some(named))) steps.push(`codex plugin remove ${UPSTREAM}@<marketplace>`);
+  if (has(() => fs.existsSync(path.join(antigravityConfigDir(homeDir), 'plugins', UPSTREAM)))) steps.push(`delete ~/.gemini/config/plugins/${UPSTREAM}`);
+  if (has(() => fs.existsSync(path.join(opencodeConfigDir(homeDir, env), UPSTREAM)))) steps.push(`delete the ${UPSTREAM} folder and its mcp entry in the OpenCode configuration`);
+  return steps;
+}
+
 function installSelected(args, { homeDir, env, execute, log, selection, liveUpgrade }) {
   let prior = {};
-  // Refuse an invalid source or route before removing a working legacy install.
+  // Refuse an invalid source or route before changing a working install.
   checkManifests(projectRoot, { checkNative: false, allowConfiguredSource: true });
   const sshHostEnv = readEnvPresence(env, 'GOTCONTEXT_BRIDGE_SSH_HOST', process.platform);
   if (sshHostEnv.present) {
@@ -4276,13 +4000,14 @@ function installSelected(args, { homeDir, env, execute, log, selection, liveUpgr
         execute(app, ['--version']);
       } catch (error) {
         if (implicitAll) {
-          const otherFlag = app === 'claude' ? '--codex' : '--claude';
-          const appLabel = app === 'claude' ? 'Claude Code' : 'Codex';
-          throw new InstallerError(`${installerMessage(error)}\nIf you do not use ${appLabel}, select only the clients you have installed (for example: node scripts/install.mjs ${otherFlag} --antigravity or --opencode).`);
+          selection[app] = false;
+          log(`Skipped ${app === 'claude' ? 'Claude Code' : 'Codex'}: its CLI did not answer \`${app} --version\`. Install it and run this again, or use --${app} to see the error.`);
+          continue;
         }
         throw error;
       }
     }
+    if (!Object.values(selection).some(value => value === true)) throw new InstallerError('No supported app was found. Install Claude Code, Codex, Antigravity or OpenCode first.');
     if (selection.claude) grantClaudeSendPermission({ homeDir, env, preview: true });
     if (selection.claude || selection.codex) prior = checkRegistrations({ homeDir, env, execute, selection });
   }
@@ -4357,56 +4082,11 @@ function installSelected(args, { homeDir, env, execute, log, selection, liveUpgr
         if (versions) throw new InstallerError(`${installerMessage(error)}${versions}`);
         throw error;
       }
-      // Cut over only after the replacement works. A cleanup failure is not a failed installation.
-      try {
-        migrateLegacyInstallation({ homeDir, env, execute, log, claude: prepared.claude, codex: prepared.codex, saveSettingsBackup: !prepared.settingsBackup, onPending: () => { prepared.cleanupPending = true; }, liveUpgrade });
-        if (prepared.codex) {
-          const liveUpgradeOptions = resolveLiveUpgradeOptions(liveUpgrade);
-          const fileRetryOptions = { timeoutMs: liveUpgradeOptions.fileTimeoutMs, enabled: liveUpgradeOptions.enabled };
-          const agentsDir = path.resolve(homeDir, '.agents');
-          const agentsPluginsDir = path.join(agentsDir, 'plugins');
-          const checkAgentsParent = () => {
-            refuseLink(agentsDir);
-            refuseLink(agentsPluginsDir);
-          };
-          checkAgentsParent();
-          refuseLink(prepared.marketplacePath);
-          withInstallerLock(path.join(path.dirname(prepared.marketplacePath), `.${PLUGIN_NAME}-marketplace-lock`), '~/.agents/plugins/marketplace.json', () => {
-            checkAgentsParent();
-            refuseLink(prepared.marketplacePath);
-            const previous = readRawIfPresent(prepared.marketplacePath);
-            if (previous === null) return;
-            const catalog = parseInstallerJson(previous, 'the personal marketplace');
-            if (!object(catalog) || !Array.isArray(catalog.plugins)) {
-              throw new InstallerError('The bridge marketplace entry changed externally and was preserved.');
-            }
-            const removed = [];
-            let keep = catalog.plugins;
-            for (const legacy of LEGACY_RELEASES) {
-              const rows = keep.filter(entry => entry?.name === legacy.plugin);
-              if (!rows.length) continue;
-              if (rows.length !== 1 || !releasedPersonalRow(rows[0], legacy.plugin) || !legacyLocalStage(homeDir, legacy) || codexConfig({ homeDir, env }).plugins.has(`${legacy.plugin}@${catalog.name}`)) {
-                prepared.cleanupPending = true;
-                log(`The old personal catalog entry for ${legacy.plugin} was preserved. Review it in Codex before removing it.`);
-                continue;
-              }
-              keep = keep.filter(entry => entry !== rows[0]);
-              removed.push(legacy.plugin);
-            }
-            if (!removed.length) return;
-            catalog.plugins = keep;
-            const backup = writeJsonAtomic(prepared.marketplacePath, catalog, {
-              expectedPrevious: previous,
-              saveBackup: !prepared.marketplaceBackup,
-              checkParent: checkAgentsParent,
-              retryOptions: fileRetryOptions,
-            });
-            prepared.marketplaceBackup ??= backup;
-            log(`Removed old bridge ${removed.length === 1 ? 'entry' : 'entries'} (${removed.join(', ')}) from the personal marketplace`);
-          });
-        }
-      } catch (error) { prepared.cleanupPending = true; log(`Bridge installed; legacy cleanup is incomplete. ${installerMessage(error)}`); }
     }
+    const crashing = crashingNodeWarning();
+    if (crashing) log(crashing);
+    const upstream = upstreamRemoval({ homeDir, env });
+    if (upstream.length) log(`${UPSTREAM} is also installed, so agents will see two sets of bridge tools. When no open chat uses it, remove it: ${upstream.join('; ')}.`);
     if (prepared.claude) log('In Claude CLI, run /reload-plugins and check /mcp. If it warns that the conversation would be re-read, the reload is held: run /reload-plugins --force. In Claude Desktop, fully quit and reopen the app when convenient so its MCP process loads this version.');
     if (prepared.codex) log('Fully quit Codex Desktop, not only its window, and reopen it: until then new tasks still start the old version. Restart terminal Codex sessions when convenient to load updated tools.');
     if (prepared.antigravity) {

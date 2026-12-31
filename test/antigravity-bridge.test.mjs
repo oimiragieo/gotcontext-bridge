@@ -4036,16 +4036,14 @@ test('R5 P0-1: subagent PreToolUse denies all 4 bypass vectors when MCP _meta om
   );
 });
 
-test('R5 P1-2: defaultStateDir honors Windows case-insensitive last-key env lookups for current and legacy state dir variables', async t => {
+test('R5 P1-2: defaultStateDir honors Windows case-insensitive last-key env lookups for the state dir variable', async t => {
   const fixture = await nativeFixture(t);
   const fakeHome = path.join(fixture.root, 'home');
   const dirA = path.join(fixture.root, 'state-a');
   const dirB = path.join(fixture.root, 'state-b');
-  const conflictDir = path.join(fixture.root, 'legacy-conflict');
   fs.mkdirSync(fakeHome, { recursive: true });
   fs.mkdirSync(dirA, { recursive: true });
   fs.mkdirSync(dirB, { recursive: true });
-  fs.mkdirSync(conflictDir, { recursive: true });
 
   // 1. Lowercase / mixed-case GOTCONTEXT_BRIDGE_STATE_DIR on a cloned env object is honored on win32.
   assert.equal(
@@ -4071,33 +4069,6 @@ test('R5 P1-2: defaultStateDir honors Windows case-insensitive last-key env look
       platform: 'win32',
     }),
     path.resolve(path.join(fakeHome, '.local', 'share', 'gotcontext-bridge')),
-  );
-
-  // 4. Legacy conflict fence triggers on lowercase / mixed-case old variables in cloned win32 env objects.
-  for (const legacyEnv of [
-    { gotcontext_bridge_state_dir: dirA, claude_codex_bridge_state_dir: conflictDir },
-    { gotcontext_bridge_state_dir: dirA, CoDeX_ClAuDe_BrIdGe_StAtE_dIr: conflictDir },
-    { claude_codex_bridge_state_dir: conflictDir },
-  ]) {
-    assert.throws(
-      () => defaultStateDir({ homeDir: fakeHome, env: legacyEnv, platform: 'win32' }),
-      err => err.reason === 'state_unavailable',
-      `expected state_unavailable legacy conflict fence for ${JSON.stringify(legacyEnv)}`,
-    );
-  }
-
-  // 5. Last-key wins for legacy variable too (earlier conflicting value overridden by matching later case-variant key).
-  assert.equal(
-    defaultStateDir({
-      homeDir: fakeHome,
-      env: {
-        GOTCONTEXT_BRIDGE_STATE_DIR: dirA,
-        CLAUDE_CODEX_BRIDGE_STATE_DIR: conflictDir,
-        claude_codex_bridge_state_dir: dirA,
-      },
-      platform: 'win32',
-    }),
-    fs.realpathSync.native(dirA),
   );
 });
 

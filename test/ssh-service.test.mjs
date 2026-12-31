@@ -204,7 +204,7 @@ test('Windows ignores an inherited SSH alias and keeps the local daemon route', 
 test('SSH preserves the full user byte allowance when adding verified provenance', mac, async t => {
   const setup = await actor(t), fixture = sshFixture();
   const message = 'x'.repeat(65536);
-  const result = await executeBridgeTool('send', { app: 'codex', target_id: 'target-thread', message,
+  const result = await executeBridgeTool('send', { app: 'codex', target_id: 'target-thread', message, include_message: true,
     message_id: 'full-user-byte-allowance' }, { ...setup.context, sshSpawn: fixture.spawnImpl });
   assert.equal(result.delivery.status, 'submitted');
   assert.equal(result.delivery.message, message);
@@ -216,7 +216,7 @@ test('SSH preserves the full user byte allowance when adding verified provenance
 
 test('SSH preserves user control characters through JSON rather than a shell command', mac, async t => {
   const setup = await actor(t), fixture = sshFixture(), message = 'Code data: \0\t\n$(not-a-command)';
-  const result = await executeBridgeTool('send', { app: 'codex', target_id: 'target-thread', message,
+  const result = await executeBridgeTool('send', { app: 'codex', target_id: 'target-thread', message, include_message: true,
     message_id: 'json-data-only' }, { ...setup.context, sshSpawn: fixture.spawnImpl });
   assert.equal(result.delivery.message, message);
   const turn = fixture.requests.find(r => r.method === 'turn/start');

@@ -675,11 +675,10 @@ test('OpenCode installer refuses symlinks, unmanaged directories, malformed open
     assert.equal(fs.existsSync(path.join(configDir, 'skills')), false);
   }
 
-  // 5. Failed preflight (bad OpenCode URL, legacy env, ${...}) never creates ~/.config/opencode
+  // 5. Failed preflight (bad OpenCode URL, ${...}) never creates ~/.config/opencode
   for (const [label, makeEnv] of [
     ['non-loopback OpenCode URL', () => ({ GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://example.com:4096' })],
     ['credential-bearing OpenCode URL', () => ({ GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://user:pass@127.0.0.1:4096' })],
-    ['legacy env var', () => ({ CLAUDE_CODEX_BRIDGE_STATE_DIR: '/tmp/legacy' })],
     ['${...} stateDir', homeDir => ({ GOTCONTEXT_BRIDGE_STATE_DIR: path.join(homeDir, '${SECRET}', 'state') })],
   ]) {
     const { homeDir } = installerFixture(t);

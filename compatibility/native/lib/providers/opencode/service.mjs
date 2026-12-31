@@ -1389,40 +1389,6 @@ export async function requestBounded(url, {
   });
 }
 
-/**
- * Legacy helper retained for direct callers/tests; delegates to requestBounded with a Response-like shape.
- */
-export async function fetchBounded(url, {
-  method = 'GET',
-  headers = {},
-  body,
-  maxBytes = MAX_INFO_RESPONSE_BYTES,
-  signal,
-  timeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
-  env = process.env,
-  fetchImpl = null,
-  lookupImpl = dns.lookup,
-} = {}) {
-  const { status, text } = await requestBounded(url, {
-    method,
-    headers,
-    body,
-    maxBytes,
-    shouldReadBody: () => true,
-    signal,
-    timeoutMs,
-    env,
-    fetchImpl,
-    lookupImpl,
-  });
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    async text() { return text; },
-    async arrayBuffer() { return Buffer.from(text, 'utf8'); },
-  };
-}
-
 async function probeOneRegistration(reg, {
   signal,
   timeoutMs = DEFAULT_PROBE_TIMEOUT_MS,

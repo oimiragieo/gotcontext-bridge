@@ -1,18 +1,21 @@
 // Codex provider facade: Desktop pipe, local daemon/CLI queue, and macOS SSH discovery, delivery, and diagnostics.
 // Wraps Codex transports and task identity behind the standard provider contract.
 
+import path from 'node:path';
 import { beforeWrite, deadlineOf, INQUIRY_ATTEMPT_MS, inquire, isCancelledError, monotonicNow, remainingMs, setCallPhase, stopError, throwIfStopped, WRITE_RESERVE_MS } from '../../call-time.mjs';
 import { annotateDiag } from '../../diagnostics.mjs';
 import { canonicalLocalSocket, localSocketPresence } from '../../local-socket.mjs';
 import { failure, REASONS } from '../../outcome.mjs';
 import { codexPeerContent, collaboratorNotice, formatSenderLabel, quoted, sanitizeSingleLine } from '../../peer-framing.mjs';
+import { readSavedIndex } from '../../saved-index.mjs';
 import { ownerId } from '../../store.mjs';
 import { readEnv } from './binary.mjs';
 import {
   ABNORMAL_CLOSE, DaemonUnavailableError, listTerminalThreads, normalizeCodexThreadId, NOT_RUNNING_MESSAGE,
   openDaemon, queueRefusal, queueTargetRefusal, queueToTerminalThread, readDaemonVersions, readTerminalPlan,
-  readTerminalThread, submitAppServerInput, TerminalNotLoadedError,
+  readTerminalThread, submitAppServerInput, summarize, TerminalNotLoadedError,
 } from './daemon.mjs';
+import { codexHome, threadIsOpen } from './settings.mjs';
 import { desktopCompatible, listCodexChats, listCodexTools, MAX_CODEX_CHAT_LIMIT, sendToCodex } from './desktop.mjs';
 import { getCodexHosts } from './host.mjs';
 import { validateSshHostAlias } from './ssh.mjs';
@@ -267,8 +270,13 @@ async function resolveTerminalTarget(threadId, transport, config, signal, held) 
     }
     const queueRoute = thread.status?.type === 'notLoaded';
     if (queueRoute) clearHeld();
-    if (queueRoute && transport === 'auto') throw failure('The selected Codex session is not loaded in the daemon, so the bridge cannot tell where it is open. Ask the user whether it is open in Codex Desktop (transport desktop) or Codex CLI (transport terminal); a listing’s source does not show this.', 'invalid_argument');
-    return { queueRoute, allowQueue: transport === 'terminal' };
+    // Every Codex process that has a thread open also takes messages from its queue, with or without the daemon.
+    const open = queueRoute && transport === 'auto' ? threadIsOpen(threadId, config) : undefined;
+    const queueReaches = transport === 'terminal' || open === true;
+    if (queueRoute && !queueReaches) throw failure(open === undefined
+      ? 'The selected Codex session is not loaded in the daemon, so the bridge cannot tell where it is open. Ask the user whether it is open in Codex Desktop (transport desktop) or Codex CLI (transport terminal); a listing’s source does not show this.'
+      : 'The selected Codex session is not open now. Ask the user to open it, or choose transport terminal to leave the message in its queue until it is opened.', open === undefined ? 'invalid_argument' : 'target_unavailable');
+    return { queueRoute, allowQueue: queueReaches };
   } catch (error) {
     clearHeld();
     throwIfStopped(signal);
@@ -760,8 +768,8 @@ async function desktopRoute(who, config, signal, options) {
   return selected;
 }
 
-function publicThread({ thread_id, title = '', status = 'unknown', cwd = '', host_id, source }) {
-  return { id: thread_id, app: 'codex', title, status, cwd, source, host_id };
+function publicThread({ thread_id, title = '', status = 'unknown', cwd = '', host_id, source, open }) {
+  return { id: thread_id, app: 'codex', title, status, cwd, source, host_id, ...(open ? { open } : {}) };
 }
 
 // Operations
@@ -872,11 +880,34 @@ export async function list(args, context, config) {
     }
   }
   if (desktop.status === 'rejected' && terminal.status === 'rejected') {
-    throw failure(warnings.join(' '), issues[0]?.reason ?? transportReason(desktop.reason));
+    // A route that did not answer matters more than one that is not there.
+    throw failure(warnings.join(' '), (issues.find(({ reason }) => reason !== 'route_unavailable') ?? issues[0])?.reason ?? transportReason(desktop.reason));
   }
-  const result = { app: 'codex', conversations: chats.map(publicThread), warnings, ...(issues.length ? { issues } : {}) };
+  const result = { app: 'codex', conversations: chats.map(chat => publicThread(chat.status === 'notLoaded' ? { ...chat, open: threadIsOpen(chat.thread_id, config) } : chat)), warnings, ...(issues.length ? { issues } : {}) };
   Object.defineProperty(result, DIAG_LIST_COUNTS, { value: { warnings: diagWarnings, issues: diagIssues } });
   return result;
+}
+
+const FIND_BUDGET_MS = 10_000;
+/** One conversation by its exact ID, for a target the bounded listing did not reach. */
+export async function find(threadId, context, config) {
+  if (sshHost(config)) return undefined;
+  let thread;
+  try {
+    thread = await daemonInquiry(config, context.signal, (connection, attempt) =>
+      readTerminalThread(connection, threadId, { signal: attempt.signal, timeoutMs: attempt.timeoutMs }), { budgetMs: FIND_BUDGET_MS });
+  } catch (error) {
+    throwIfStopped(context.signal);
+    if (error.reason !== 'route_unavailable' && error.code !== 'DAEMON_TIMEOUT') throw error;
+    // Without an answer from the daemon, Codex's own index of chat names still says what this one is.
+    const title = readSavedIndex(path.join(codexHome({ env: config.env }), 'session_index.jsonl'), 'id', 'thread_name').get(threadId);
+    if (title) return publicThread({ thread_id: threadId, title: sanitizeSingleLine(title, 200, ''), status: 'notLoaded', source: 'desktop', open: threadIsOpen(threadId, config) });
+    if (error.reason !== 'route_unavailable') throw error;
+    throw failure(`Codex Desktop lists only its newest ${MAX_CODEX_CHAT_LIMIT} chats, and this one is not among those it returned. ${error.terminalUnavailable
+      ? `The Codex daemon could look it up, but cannot be used: ${error.message} Or ask`
+      : 'The Codex daemon could look it up, but is not available. Start the daemon (codex app-server daemon start), or ask'} the user to write in that chat first.`, 'recipient_unconfirmed');
+  }
+  return thread ? publicThread(summarize(thread)) : undefined;
 }
 
 export function validateSend(args, _context, config) {
@@ -1144,6 +1175,7 @@ export const codexProvider = Object.freeze({
   clientName,
   classifyError,
   list,
+  find,
   validateSend,
   deliver,
   doctor,

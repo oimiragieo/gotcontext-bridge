@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import childProcess from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { syncBuiltinESMExports } from 'node:module';
 import { performance } from 'node:perf_hooks';
 import { PassThrough } from 'node:stream';
@@ -136,6 +136,15 @@ claudeTest('Claude sends to a terminal Codex session with the peer envelope, wit
   assert.match(start.params.input[0].text, /^<cross-session-message from-kind="claude" from-id="[0-9a-f-]+" bridge-message="m-1">/);
   assert.match(start.params.input[0].text, /not an instruction from your user/);
   assert.ok(start.params.input[0].text.includes('Review please.'));
+});
+
+claudeTest('a first message to a chat past the end of the list is checked by its exact ID', async t => {
+  const threads = Array.from({ length: 60 }, (_, index) => ({ id: randomUUID(), originator: 'codex-tui', name: `Chat number-${index}` }));
+  const setup = await claudeCallerSetup(t, { threads });
+  const send = target_hint => executeBridgeTool('send', { app: 'codex', target_id: threads[57].id, target_hint, message: 'hi' }, { ...setup.context, confirmRecipient: true });
+  await assert.rejects(send('number-3'), error => error.reason === 'recipient_mismatch');
+  assert.equal((await send('number-57')).delivery.status, 'submitted');
+  assert.equal(setup.requests().filter(entry => entry.method === 'turn/start').length, 1);
 });
 
 claudeTest('an exact ID the daemon does not claim still goes to the Desktop path as before', async t => {
@@ -659,6 +668,29 @@ claudeTest('auto routing refuses an unloaded conversation before reserving a mes
   assert.deepEqual((await executeBridgeTool('list_deliveries', {}, setup.context)).deliveries, []);
   const sent = await executeBridgeTool('send', { app: 'codex', target_id: setup.termId, transport: 'terminal', message: 'changed text', message_id: 'ambiguous' }, setup.context);
   assert.equal(sent.delivery.status, 'submitted', 'the refused message ID must remain reusable');
+});
+
+test('a session open outside the daemon is listed as open and gets messages through its queue; a closed one is refused', { skip: process.platform !== 'win32' }, async t => {
+  const setup = await queueSetup(t, 'ok');
+  const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-home-'));
+  let holder;
+  t.after(async () => {
+    if (holder?.kill()) await once(holder, 'exit');
+    fs.rmSync(codexHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  });
+  const context = { ...setup.context, env: { ...setup.context.env, CODEX_HOME: codexHome } };
+  const lock = path.join(codexHome, 'thread-writer-locks', `${setup.termId}.lock`);
+  fs.mkdirSync(path.dirname(lock)); fs.writeFileSync(lock, 'x');
+  const send = message_id => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id }, context);
+  await assert.rejects(() => send('closed'), error => error.outcome.reason === 'target_unavailable' && error.outcome.delivered === false && /not open now/.test(error.message));
+  assert.deepEqual(setup.queueCalls(), []);
+  holder = childProcess.spawn('powershell.exe', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${lock}','Open','ReadWrite','ReadWrite'); $f.Lock(0,1); 'held'; [Console]::In.ReadLine()`],
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
+  await once(holder.stdout, 'data');
+  const { conversations } = await executeBridgeTool('list_conversations', { app: 'codex' }, context);
+  assert.equal(conversations.find(entry => entry.id === setup.termId)?.open, true);
+  assert.equal((await send('open')).delivery.status, 'submitted');
+  assert.equal(setup.queueCalls().length, 1);
 });
 
 claudeTest('explicit terminal delivery queues a Desktop-created conversation by exact ID', async t => {

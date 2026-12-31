@@ -157,3 +157,33 @@ test('a .git file cannot point the board at a network path or an unrelated file'
   fs.writeFileSync(path.join(cwd, '.git'), 'gitdir: other\n');
   assert.equal(one().branch, undefined);
 });
+
+test('an Antigravity conversation shows its request, model, files and subagents under the parent', t => {
+  const { cwd, say, one, list } = board(t);
+  const agy = (hookEventName, extra = {}) => say('antigravity', { session_id: undefined, conversationId: 'parent', rootConversationId: 'parent',
+    hookEventName, lastUserInput: 'Fix the login bug', modelName: 'gemini-4-neon-medium', workspacePaths: [cwd], ...extra });
+  const child = { conversationId: 'child', lastUserInput: '' };
+  const edit = (name, error = '') => ({ error, toolCall: { name: 'edit_file', args: { Path: path.join(cwd, name), Target: 'a', Replacement: 'b' } } });
+  agy('SessionStart');
+  agy('PreInvocation');
+  agy('PostToolUse', edit('a.js'));
+  agy('PostToolUse', edit('refused.js', 'no such text'));
+  agy('PostToolUse', { toolCall: { name: 'invoke_subagent', args: { Role: 'File Reader', TypeName: 'research', Prompt: 'Read it' } },
+    result: 'Created the following subagent:\n{\n  "conversationId": "child"\n}' });
+  agy('SessionStart', child);
+  agy('PreInvocation', child);
+  agy('PostToolUse', { ...child, ...edit('b.js') });
+  agy('Stop', { fullyIdle: false });
+  let seen = one();
+  assert.deepEqual([seen.id, seen.task, seen.model, seen.state], ['parent', 'Fix the login bug', 'gemini-4-neon-medium', 'idle'], 'a background command keeps fullyIdle false, so it cannot mean working');
+  assert.deepEqual(seen.files.map(file => path.basename(file.path)), ['b.js', 'a.js']);
+  assert.deepEqual(seen.subagents.map(({ id, type, task, state }) => [id, type, task, state]), [['child', 'research', 'File Reader', 'working']]);
+  agy('Stop', { ...child, fullyIdle: true });
+  assert.equal(one().subagents[0].state, 'done');
+  agy('PreInvocation', child);
+  assert.equal(one().subagents[0].state, 'working', 'a finished subagent can be resumed');
+  agy('Stop', { ...child, fullyIdle: true });
+  agy('Stop', { fullyIdle: true });
+  seen = one();
+  assert.deepEqual([seen.state, seen.subagents[0].state, list().conversations.length], ['idle', 'done', 1]);
+});

@@ -1,5 +1,14 @@
 import path from 'node:path';
 
+/** Windows variable names ignore case; the last spelling wins, as it does in the process itself. */
+export function readEnvLast(env, name, platform = process.platform) {
+  if (!env || typeof env !== 'object') return undefined;
+  if (platform !== 'win32') return Object.hasOwn(env, name) ? env[name] : undefined;
+  const upper = name.toUpperCase();
+  const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
+  return match !== undefined ? env[match] : undefined;
+}
+
 export const WIN32_DRIVE_ABS = /^[A-Za-z]:\\/;
 
 const SECRET_CHILD_ENV_KEYS = new Set([

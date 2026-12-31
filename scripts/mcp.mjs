@@ -29,7 +29,8 @@ import {
 import { MAX_CODEX_CHAT_LIMIT } from '../lib/providers/codex/desktop.mjs';
 // Load tool modules at startup: late imports could mix versions after an in-place update.
 import { warmLedgerWorker } from '../lib/call-store.mjs';
-import { PANEL_CATALOG, executeBridgeTool, hasCodexCallerMetadata, usesClaudeIdentity } from '../lib/bridge-service.mjs';
+import { PANEL_CATALOG } from '../lib/panel.mjs';
+import { executeBridgeTool, hasCodexCallerMetadata, usesClaudeIdentity } from '../lib/bridge-service.mjs';
 import { ALL_DIRECTIONS, DEFAULT_PANEL_APP, ISSUE_SOURCES, PEER_DIRECTIONS, PEER_PROVIDER_IDS, PROVIDER_IDS, PROVIDERS } from '../lib/providers/index.mjs';
 import { ACTIVITY_STATES } from '../lib/activity.mjs';
 import { REPORTED_STATES, TASK_STATES } from '../lib/tasks.mjs';
@@ -37,6 +38,7 @@ import { publishCodexHost, getCodexHosts } from '../lib/providers/codex/host.mjs
 import { hasAntigravityCallerMetadata } from '../lib/providers/antigravity/caller.mjs';
 import { startAntigravityHostServer } from '../lib/providers/antigravity/host.mjs';
 import { hasOpenCodeCallerMetadata } from '../lib/providers/opencode/caller.mjs';
+import { readEnvLast } from '../lib/child-env.mjs';
 
 const versions = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const manifestUrl = ['../plugin.json', '../config/plugin-source.json', '../.claude-plugin/plugin.json']
@@ -55,7 +57,7 @@ const idField = description => ({ ...textProperty(description, 100),
   pattern: '^[a-zA-Z0-9_-]{1,100}$', not: { enum: ['prototype', ...Object.getOwnPropertyNames(Object.prototype)] } });
 const messageId = idField('Omit for a new send or reply. For tracking, choose a UUID before the first send; reuse that ID for lookup or retry.');
 const retryFailed = { type: 'boolean', default: false, description: 'For an eligible recorded no-write failure, use true with the original ID, route and text.' };
-const includeMessage = { type: 'boolean', default: true, description: 'Use false to omit your text from this receipt only.' };
+const includeMessage = { type: 'boolean', default: false, description: 'Use true to repeat your text in this receipt.' };
 const messageText = textProperty('Text to send; at most 65,536 UTF-8 bytes.', 65536);
 const schema = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const outputText = { type: 'string' };
@@ -88,7 +90,8 @@ const delivery = schema({
   accepted_into_queue: { type: 'boolean', description: 'The recipient confirmed queue admission at send time. This receipt remains true after processing.' },
   task: taskLink,
   created_at: { type: 'integer' }, updated_at: { type: 'integer' },
-  status: { type: 'string', enum: ['sending', 'submitted', 'failed', 'uncertain'] }, error: outputText,
+  status: { type: 'string', enum: ['sending', 'submitted', 'failed', 'uncertain'] }, error: outputText, reason: outputText,
+  retry: { type: 'string', enum: ['same_id', 'after_fix', 'new_id', 'inspect', 'no'], description: 'What to do about a failed or uncertain send; as in outcome.' },
 }, ['message_id', 'from', 'to', 'message', 'created_at', 'status']);
 const listedConversation = schema({
   id: outputText,
@@ -101,7 +104,7 @@ const listedConversation = schema({
   host_id: outputText,
   project_id: outputText,
   updated_at: outputText,
-  open: { type: 'boolean', description: 'true: open now. false: saved but closed, or a Codex terminal started with --no-daemon. Absent: the app does not say.' },
+  open: { type: 'boolean', description: 'true: open now. false: saved but not open. Absent: the app does not say.' },
 }, ['id', 'app', 'title', 'status', 'cwd']);
 const outcomeProperty = { ...OUTCOME_SCHEMA, description: 'retry: same_id = repeat unchanged; after_fix = fix the cause first; new_id = use a fresh ID; inspect = check the recipient and list_deliveries; no = done.' };
 const issues = (key, keyProperty) => ({ type: 'array', items: schema({ [key]: keyProperty, ...(key === 'check' ? { status: { type: 'string', enum: ['fail', 'warning'] } } : {}), reason: { type: 'string', enum: Object.keys(REASONS) } }, key === 'check' ? [key, 'status', 'reason'] : [key, 'reason']) });
@@ -183,13 +186,6 @@ const uiMessage = schema({ id: outputText, direction: { type: 'string', enum: [.
   primary_note: { type: 'string', const: 'settlement_failed' },
   manual: { type: 'boolean' }, notice_status: outputText, notice_retryable: { type: 'boolean' }, notice_claimed: { type: 'boolean' },
   notice_reason: { type: 'string', enum: Object.keys(REASONS) }, notice_omitted: noticeOmitted }, ['id', 'direction', 'message', 'created_at', 'status']);
-export function readEnvLast(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return undefined;
-  if (platform !== 'win32') return Object.hasOwn(env, name) ? env[name] : undefined;
-  const upper = name.toUpperCase();
-  const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
-  return match !== undefined ? env[match] : undefined;
-}
 const registryOf = (env, platform = process.platform) => readEnvLast(env, 'GOTCONTEXT_BRIDGE_REGISTRY_DIR', platform) ||
   path.join(readEnvLast(env, 'CLAUDE_CONFIG_DIR', platform) || path.join(os.homedir(), '.claude'), 'sessions');
 const appToolMeta = { ui: { visibility: ['app'] }, 'openai/widgetAccessible': true };
@@ -270,7 +266,7 @@ export const TOOLS = [
     inputSchema: schema({ task_id: taskId, context_id: contextId,
       limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Maximum tasks, newest first (default 20).' } }),
     outputSchema: schema({ tasks: { type: 'array', items: schema({ task_id: outputText, to: endpoint, request: outputText,
-      state: { type: 'string', enum: [...REPORTED_STATES], description: 'submitted = no answer yet; answered = replied without stating a state.' },
+      state: { type: 'string', enum: [...REPORTED_STATES], description: 'submitted = no answer yet; uncertain = it may not have arrived; answered = replied without stating a state.' },
       replies: { type: 'integer' }, created_at: { type: 'integer' }, updated_at: { type: 'integer' }, context_id: outputText,
       last_reply_id: outputText, artifacts: artifacts('Results named in the latest reply.') },
     ['task_id', 'to', 'request', 'state', 'replies', 'created_at', 'updated_at']) },
@@ -376,6 +372,9 @@ export const TOOLS = [
   },
 ];
 
+/** The panel exists only in Codex Desktop; other apps refuse its tools, so they are not offered there. */
+const PEER_TOOLS = TOOLS.filter(({ name }) => !name.includes('panel'));
+
 // Sends are destructive: they cannot be recalled or safely repeated. bridge_doctor only
 // registers the calling task, which a repeat leaves unchanged.
 const SENDING = ['send', 'panel_send', 'panel_retry_notice'];
@@ -390,7 +389,7 @@ function validateValue(value, specification, name) {
     if (typeof value !== 'string') throw new Error(`${name} must be a string.`);
     if (specification.minLength && (!value.trim() || value.length < specification.minLength)) throw new Error(`${name} must not be empty.`);
     if (specification.maxLength && value.length > specification.maxLength) throw new Error(`${name} is too long.`);
-    if (specification.enum && !specification.enum.includes(value)) throw new Error(`${name} has an unsupported value.`);
+    if (specification.enum && !specification.enum.includes(value)) throw new Error(`${name} must be one of: ${specification.enum.join(', ')}.`);
     if (specification.pattern && !new RegExp(specification.pattern).test(value)) throw new Error(`${name} has an invalid format.`);
     if (specification.not?.enum?.includes(value)) throw new Error(`${name} is reserved.`);
   } else if (specification.type === 'boolean') {
@@ -419,7 +418,7 @@ function validateArguments(args, tool) {
   if (!object(args)) throw new Error('Tool arguments must be an object.');
   const specification = tool.inputSchema;
   for (const name of Object.keys(args)) {
-    if (!Object.hasOwn(specification.properties, name)) throw new Error('Unknown argument. Use only the fields in this tool’s input schema.');
+    if (!Object.hasOwn(specification.properties, name)) throw new Error(`Unknown argument. ${tool.name} accepts: ${Object.keys(specification.properties).join(', ') || 'no arguments'}.`);
     validateValue(args[name], specification.properties[name], name);
   }
   for (const name of specification.required) {
@@ -813,7 +812,7 @@ export async function runMcpServer({ input = process.stdin, output = process.std
     }
     if (method === 'tools/list') {
       return params?.cursor !== undefined ? rpcError(id, -32602, 'This tool catalog does not use pagination.')
-        : respond({ tools: claudeClient ? [...TOOLS, modInboxTool] : TOOLS });
+        : respond({ tools: claudeClient ? [...PEER_TOOLS, modInboxTool] : antigravityClient || opencodeClient ? PEER_TOOLS : TOOLS });
     }
     if (method === 'tools/call') return callTool(message, request);
     return rpcError(id, -32601, 'Method not found.');

@@ -6,6 +6,7 @@ import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { PassThrough, Writable } from 'node:stream';
 import test from 'node:test';
+import { crashingNodeWarning } from '../lib/node-debug.mjs';
 import { executeBridgeTool } from '../lib/bridge-service.mjs';
 import { diagEvent, diagSpan, MAX_READ_SEGMENT_BYTES, parseLogConfig, readDiagnosticEvents, resetDiagnosticsCache, runWithDiagContext } from '../lib/diagnostics.mjs';
 import { CallDeadlineError, callPhaseOf, inquire, startCall } from '../lib/call-time.mjs';
@@ -3431,4 +3432,9 @@ test('R9 C8-P2-7: runCoalescedPanelScan disposes upstream deadline timer immedia
   } finally {
     clearTimeout(keepAlive);
   }
+});
+
+test('only the Node.js version that crashes on Windows is warned about', () => {
+  assert.match(crashingNodeWarning('v24.15.0', 'win32'), /24\.16\.0 or later/);
+  for (const [version, platform] of [['v24.15.0', 'darwin'], ['v24.16.0', 'win32'], ['v24.14.1', 'win32'], ['v26.0.0', 'win32']]) assert.equal(crashingNodeWarning(version, platform), undefined);
 });

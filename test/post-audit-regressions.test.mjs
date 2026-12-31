@@ -46,7 +46,6 @@ import { stateDirectoryPrivacyWarning } from '../lib/state-directory.mjs';
 import { readBoundedJson, replaceTextSync } from '../lib/state-files.mjs';
 import { createSession, readSession } from '../lib/store.mjs';
 import { main as runInstaller } from '../scripts/install.mjs';
-import { CODEX_CONTEXT_ENV_VARS } from '../scripts/manifests.mjs';
 import { encodeFrame, messageTool, mockPipe, nativeFixture, runHookStreams } from './native-helpers.mjs';
 import { sshFixture } from './ssh-helpers.mjs';
 
@@ -326,7 +325,7 @@ test('Chaos C1 & H1: symmetric 2-app bridge_doctor readiness, peer downgrading, 
 // ---------------------------------------------------------------------------
 // Chaos C3: Combinable installer flags & missing-CLI hint
 // ---------------------------------------------------------------------------
-test('Chaos C3: installer accepts combinable client flags, rejects --all mix or duplicates, and hints on missing CLI', async t => {
+test('Chaos C3: installer accepts combinable client flags, and rejects --all mix or duplicates', async t => {
   const mkHome = () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-c3-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -357,20 +356,6 @@ test('Chaos C3: installer accepts combinable client flags, rejects --all mix or 
 
   await assert.rejects(runInstaller(['--all', '--claude', '--prepare-only'], { homeDir: mkHome(), env: {}, log() {} }), /cannot combine --all/i);
   await assert.rejects(runInstaller(['--claude', '--claude', '--prepare-only'], { homeDir: mkHome(), env: {}, log() {} }), /duplicate/i);
-
-  // Missing codex CLI under implicit --all includes hint pointing to combinable flags
-  await assert.rejects(
-    runInstaller([], {
-      homeDir: mkHome(),
-      env: {},
-      log() {},
-      execute(command) {
-        if (command === 'codex') throw new Error('codex missing');
-        return '1.0.0';
-      },
-    }),
-    err => /--claude --antigravity|--codex --antigravity/i.test(err.message),
-  );
 });
 
 // ---------------------------------------------------------------------------
@@ -521,17 +506,7 @@ test('Chaos H2: shared host 404 allows multi-surface outbound send while explici
 // ---------------------------------------------------------------------------
 // Chaos H3, M1, M2, M3, M4, L1, L2
 // ---------------------------------------------------------------------------
-test('Chaos H3/M1/M2/M3/M4/L1/L2: legacy Codex env vars, stale direct LS fallback, framing hints, docs, and retry_failed transport mismatch', async t => {
-  // H3: CODEX_CONTEXT_ENV_VARS includes legacy CLAUDE_CODEX_BRIDGE_* / CODEX_CLAUDE_BRIDGE_*
-  for (const legacyKey of [
-    'CLAUDE_CODEX_BRIDGE_STATE_DIR',
-    'CODEX_CLAUDE_BRIDGE_STATE_DIR',
-    'CLAUDE_CODEX_BRIDGE_SSH_HOST',
-    'CODEX_CLAUDE_BRIDGE_SSH_HOST',
-  ]) {
-    assert.equal(CODEX_CONTEXT_ENV_VARS.includes(legacyKey), true, `missing ${legacyKey} in CODEX_CONTEXT_ENV_VARS`);
-  }
-
+test('Chaos M1/M2/M3/M4/L1/L2: stale direct LS fallback, framing hints, docs, and retry_failed transport mismatch', async t => {
   // M1: Stale direct LS env (401/ECONNREFUSED) falls back to live registered host in antigravity-host.json!
   const fixture = await nativeFixture(t);
   const cliLog = path.join(fixture.root, 'm1-cli.jsonl');
@@ -575,11 +550,10 @@ test('Chaos H3/M1/M2/M3/M4/L1/L2: legacy Codex env vars, stale direct LS fallbac
   });
   assert.match(terminalFramed, /Return transport to the sender’s Codex session not verified\./);
 
-  // M2 & L2: docs/REFERENCE.md has marketplace remove + retiring bridge-claude-codex@keeveeg
+  // The reference says how to remove each marketplace registration
   const refDoc = fs.readFileSync(path.join(projectRoot, 'docs', 'REFERENCE.md'), 'utf8');
   assert.match(refDoc, /claude plugin marketplace remove gotcontext-bridge-local/);
-  assert.match(refDoc, /codex plugin marketplace remove keeveeg/);
-  assert.match(refDoc, /bridge-claude-codex@keeveeg/);
+  assert.match(refDoc, /codex plugin marketplace remove gotcontext-bridge`/);
 
   // M4: Zero "both apps" strings in runtime lock/store/state-dir/bridge-service diagnostics
   for (const rel of ['lib/state-lock.mjs', 'lib/store.mjs', 'lib/state-directory.mjs', 'lib/bridge-service.mjs']) {

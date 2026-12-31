@@ -16,7 +16,6 @@ import { resolveCodexExecutable } from '../lib/providers/codex/binary.mjs';
 import { executeBridgeTool, shouldReportTerminalUnavailable } from '../lib/bridge-service.mjs';
 import { codexPeerContent, collaboratorNotice, quoted } from '../lib/peer-framing.mjs';
 import { FrameDecoder, encodeText, upgradeRequest } from '../lib/providers/codex/ws-jsonrpc.mjs';
-import { legacyEnvironmentWarnings } from '../lib/legacy-environment.mjs';
 import { canonicalLocalSocket } from '../lib/local-socket.mjs';
 import { scrubChildEnv } from '../lib/child-env.mjs';
 import { encodeFrame, messageTool, mockPipe, nativeFixture } from './native-helpers.mjs';
@@ -156,13 +155,6 @@ test('panel scans with different credentials never share the first caller’s ca
     scan({ GOTCONTEXT_BRIDGE_OPENCODE_USERNAME: 'synthetic' }),
   ]);
   assert.equal(new Set(catalogs.map(result => result.sessions[0].session_id)).size, catalogs.length);
-});
-
-test('an unknown legacy setting has no invented successor (E13)', () => {
-  assert.doesNotMatch(legacyEnvironmentWarnings({ CODEX_CLAUDE_BRIDGE_UNUSED: 'x' })[0], /GOTCONTEXT_BRIDGE_UNUSED/);
-  assert.doesNotMatch(legacyEnvironmentWarnings({ CLAUDE_CODEX_BRIDGE_UNUSED: 'x' })[0], /GOTCONTEXT_BRIDGE_UNUSED/);
-  assert.match(legacyEnvironmentWarnings({ CODEX_CLAUDE_BRIDGE_STATE_DIR: 'x' })[0], /use GOTCONTEXT_BRIDGE_STATE_DIR instead/);
-  assert.match(legacyEnvironmentWarnings({ CLAUDE_CODEX_BRIDGE_STATE_DIR: 'x' })[0], /use GOTCONTEXT_BRIDGE_STATE_DIR instead/);
 });
 
 const daemonFailure = async (t, unreachableStderr) => {

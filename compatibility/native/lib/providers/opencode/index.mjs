@@ -100,6 +100,9 @@ export async function isRelevant(config, { who, application, signal, platform = 
 }
 
 // Operations
+const publicSession = ({ id: sessionId, title = '', status = 'idle', cwd = '', project_id = '', updated_at = '' }) => (
+  { id: sessionId, app: 'opencode', title, status, cwd, project_id, updated_at });
+
 export async function list(args, context, config) {
   const limit = args.limit ?? 20;
   const platform = config.platform ?? process.platform;
@@ -113,16 +116,13 @@ export async function list(args, context, config) {
     platform,
     fallbackToOsHome: config.env === process.env,
   });
-  const conversations = (res.conversations ?? []).map(({ id: sessionId, title = '', status = 'idle', cwd = '', project_id = '', updated_at = '' }) => ({
-    id: sessionId,
-    app: 'opencode',
-    title,
-    status,
-    cwd,
-    project_id,
-    updated_at,
-  }));
-  return { app: 'opencode', conversations, warnings: res.warnings ?? [] };
+  return { app: 'opencode', conversations: (res.conversations ?? []).map(publicSession), warnings: res.warnings ?? [] };
+}
+
+/** One session by its exact ID, for a target the bounded listing did not reach. */
+export async function find(sessionId, context, config) {
+  const { session } = await getOpenCodeSession({ sessionId, env: config.env, signal: context.signal, opencode: config.opencode, platform: config.platform ?? process.platform, fallbackToOsHome: config.env === process.env });
+  return publicSession(session);
 }
 
 export async function listPanelCatalog({ config, exchange, cursor, signal }) {
@@ -429,6 +429,7 @@ export const opencodeProvider = Object.freeze({
   validateHistoryId,
   isRelevant,
   list,
+  find,
   listPanelCatalog,
   validateSend,
   deliver,

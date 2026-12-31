@@ -7,6 +7,7 @@ import { failure } from '../../outcome.mjs';
 import { collaboratorNotice, formatSenderLabel, quoted, sanitizeSingleLine } from '../../peer-framing.mjs';
 import { listClaudeConversations, PUBLIC_CLAUDE_CATALOG_WARNINGS } from './history.mjs';
 import { resolveClaudeSession, sendToClaude, verifiedClaudeSessions } from './sessions.mjs';
+import { readEnvLast } from '../../child-env.mjs';
 
 // Provider metadata
 export const id = 'claude';
@@ -182,14 +183,6 @@ export async function doctor(context, config, state = {}) {
     }
   }
   return { checks, inboxAvailable, reachable: inboxAvailable, diagnosis };
-}
-
-function readEnvLast(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return undefined;
-  if (platform !== 'win32') return Object.hasOwn(env, name) ? env[name] : undefined;
-  const upper = name.toUpperCase();
-  const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
-  return match !== undefined ? env[match] : undefined;
 }
 
 export async function listPanelCatalog({ config, context, ownerThreadId, exchange, cursor, signal }) {

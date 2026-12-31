@@ -1,6 +1,6 @@
 {
   "name": "gotcontext-bridge",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Asynchronous two-way MCP bridge between Claude Code, Codex, Google Antigravity, and OpenCode conversations.",
   "author": {
     "name": "oimiragieo",
@@ -56,17 +56,7 @@
         "GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE",
         "GOTCONTEXT_BRIDGE_OPENCODE_USERNAME",
         "GOTCONTEXT_BRIDGE_OPENCODE_BIN",
-        "GOTCONTEXT_BRIDGE_LOG",
-        "CLAUDE_CODEX_BRIDGE_STATE_DIR",
-        "CODEX_CLAUDE_BRIDGE_STATE_DIR",
-        "CLAUDE_CODEX_BRIDGE_REGISTRY_DIR",
-        "CODEX_CLAUDE_BRIDGE_REGISTRY_DIR",
-        "CLAUDE_CODEX_BRIDGE_CODEX_BIN",
-        "CODEX_CLAUDE_BRIDGE_CODEX_BIN",
-        "CLAUDE_CODEX_BRIDGE_DAEMON",
-        "CODEX_CLAUDE_BRIDGE_DAEMON",
-        "CLAUDE_CODEX_BRIDGE_SSH_HOST",
-        "CODEX_CLAUDE_BRIDGE_SSH_HOST"
+        "GOTCONTEXT_BRIDGE_LOG"
       ]
     }
   },

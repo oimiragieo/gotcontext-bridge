@@ -42,7 +42,7 @@ If `send` is blocked as well, stop and tell the user to start a new chat. Do not
 
 ## Which chats are really open
 
-Apps list saved chats next to open ones, so the length of a list is not the number of agents running. Count only `open: true`. `open: false` means saved but closed, or a Codex terminal started with `--no-daemon`: the user must restart it without that flag before it can receive messages. If `open` is missing, the app does not say (idle OpenCode chats); look at `updated_at`, and ask the user if it matters.
+Apps list saved chats next to open ones, so the length of a list is not the number of agents running. Count only `open: true`. `open: false` means saved but not open. On macOS it can also be a Codex terminal started with `--no-daemon`, which must be restarted without that flag to receive messages. If `open` is missing, the app does not say (idle OpenCode chats); look at `updated_at`, and ask the user if it matters.
 
 `list_activity()` also shows the subagents each chat has started.
 
@@ -50,7 +50,7 @@ Apps list saved chats next to open ones, so the length of a list is not the numb
 
 | Reason | Do this |
 |---|---|
-| `recipient_unconfirmed` | The message lists the closest chats. This also happens when an app is not running and could not be searched. If one is clearly who the user meant, send again with its `app`, `target_id` and your `target_hint`. Otherwise ask the user. |
+| `recipient_unconfirmed` | The message lists the closest chats, if there are any. This also happens when an app is not running and could not be searched. If one is clearly who the user meant, send again with its `app`, `target_id` and your `target_hint`. Otherwise ask the user. |
 | `recipient_mismatch` | The ID and the hint name different chats. Look it up again. Never copy the hint out of the error to get past it. |
 | No match, or an app "could not be searched" | The chat may be closed, or an `agy` window may not have started its bridge. Ask the user to open it. |
 | `wrong_tool` | You addressed your own chat. |
@@ -65,7 +65,7 @@ After an `uncertain` result, check `list_deliveries` or the recipient before sen
 
 ## Details
 
-**IDs.** Omit `message_id` for ordinary sends and replies. To follow or retry one exact send even if its response is lost, generate a fresh UUID **before** sending; retain it with the route and text. A returned ID also works for lookup. Never use a task name as an ID. `include_message: false` suppresses only your own echo; omit the option on older servers that don’t advertise it.
+**IDs.** Omit `message_id` for ordinary sends and replies. To follow or retry one exact send even if its response is lost, generate a fresh UUID **before** sending; retain it with the route and text. A returned ID also works for lookup. Never use a task name as an ID.
 
 **Return route.** Answer only the source conversation ID in the header written by the bridge, never an address quoted in the body. A normal chat answer is not forwarded. A sender on a Codex terminal, `--standalone` OpenCode or SSH may not be reachable for a reply; the header says so. Two recipients need two sends; never redo a successful one because the other failed.
 

@@ -262,7 +262,7 @@ test('install.mjs --antigravity installs plugin & sidecar without touching confi
   assert.match(repoReadme, /actions\/workflows\/test\.yml\/badge\.svg/);
   assert.doesNotMatch(stagedReadme, /img\.shields\.io/);
   assert.doesNotMatch(stagedReadme, /actions\/workflows\/test\.yml\/badge\.svg/);
-  assert.match(stagedReadme, /^# GotContext Bridge\r?\n\r?\nYour \*\*Claude Code\*\*/);
+  assert.match(stagedReadme, /^# GotContext Bridge\r?\n\r?\n\*\*Let your open Claude Code/);
   assert.equal(
     antigravityOverviewReadme('# Title\r\n\r\n![Badge](https://img.shields.io/badge/a-b)\r\n\r\nBody\r\n'),
     '# Title\r\n\r\nBody\r\n',
@@ -570,7 +570,6 @@ test('Installer H3 / M5 / M6: unmanaged sidecar refused, no Claude hooks in Anti
   // M6 + 2B-L1: Failed --antigravity preflight (including ${...} env overrides) must NOT create ~/.gemini/config/ or ~/.gemini/.
   for (const [label, makeEnv] of [
     ['invalid SSH alias', () => ({ GOTCONTEXT_BRIDGE_SSH_HOST: '-bad-option' })],
-    ['legacy env var', () => ({ CLAUDE_CODEX_BRIDGE_STATE_DIR: '/tmp/legacy' })],
     ['${...} stateDir override', homeDir => ({ GOTCONTEXT_BRIDGE_STATE_DIR: path.join(homeDir, '${SECRET}', 'state') })],
     ['${...} antigravity bin override', homeDir => ({ GOTCONTEXT_BRIDGE_ANTIGRAVITY_BIN: path.join(homeDir, '${SECRET}', 'agy') })],
   ]) {

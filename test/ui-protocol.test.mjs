@@ -104,7 +104,7 @@ test('UI helper tools preserve trusted host metadata and reject widget-supplied 
 });
 
 test('PR02: the launcher gives the model only live sessions; archived titles and paths reach the panel as UI-only metadata', async t => {
-  const { PANEL_CATALOG } = await import('../lib/bridge-service.mjs');
+  const { PANEL_CATALOG } = await import('../lib/panel.mjs');
   const live = { session_id: 'live-1', title: 'Live work', cwd: 'C:/work/live', live: true, entrypoint: 'cli', last_activity_at: 2, last_contact_at: null };
   const archived = { session_id: 'old-1', title: 'Private archived plan', cwd: 'C:/secret/archive', live: false, entrypoint: 'cli', last_activity_at: 1, last_contact_at: null };
   const catalog = { sessions: [live, archived], warnings: [], next_cursor: 'scan-more' };

@@ -13,6 +13,7 @@ import { reasonOf } from '../lib/outcome.mjs';
 import { defaultStateDir } from '../lib/store.mjs';
 import { findLiveAntigravityHostForLs, readAntigravityHostPins, startAntigravityHostServer } from '../lib/providers/antigravity/host.mjs';
 import { stopProcessProbe } from '../lib/providers/claude/process.mjs';
+import { readEnvLast } from '../lib/child-env.mjs';
 
 const runtimeVersion = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const baseVersion = value => (typeof value === 'string' && value ? value.split('+')[0] : null);
@@ -66,14 +67,6 @@ function createStderrWriter(stderr) {
       detachIfDone();
     },
   };
-}
-
-function readEnvLast(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return undefined;
-  if (platform !== 'win32') return Object.hasOwn(env, name) ? env[name] : undefined;
-  const upper = name.toUpperCase();
-  const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
-  return match !== undefined ? env[match] : undefined;
 }
 
 export async function runAntigravityHostSidecar({

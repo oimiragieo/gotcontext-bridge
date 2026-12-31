@@ -4,9 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
-import { execFile, spawn, spawnSync } from 'node:child_process';
-import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
+import { spawn, spawnSync } from 'node:child_process';
 import { performance } from 'node:perf_hooks';
 import { setImmediate as turn, setTimeout as delay } from 'node:timers/promises';
 import { startCall, CALL_DEADLINE_MS, deadlineOf } from '../lib/call-time.mjs';
@@ -565,120 +563,6 @@ test('72 maximum-size manual sends leave compact v1 notice claims and independen
   assert.ok(history(fixture).every(record => record.message === payload));
   assert.equal(userFrames(fixture.claude).length, 72);
   assert.equal(fixture.notices.length, 72);
-});
-
-const legacyRoot = process.env.BRIDGE_TEST_106_ROOT;
-const exec = promisify(execFile);
-async function legacyManual(fixture, method = 'manualSend') {
-  const legacyEnv = {
-    ...fixture.context.env,
-    CLAUDE_CODEX_BRIDGE_STATE_DIR: fixture.context.env.GOTCONTEXT_BRIDGE_STATE_DIR,
-    CLAUDE_CODEX_BRIDGE_REGISTRY_DIR: fixture.context.env.GOTCONTEXT_BRIDGE_REGISTRY_DIR,
-    CLAUDE_CODEX_BRIDGE_DAEMON: 'off',
-  };
-  delete legacyEnv.GOTCONTEXT_BRIDGE_STATE_DIR;
-  delete legacyEnv.GOTCONTEXT_BRIDGE_REGISTRY_DIR;
-  const input = { module: pathToFileURL(path.join(legacyRoot, 'lib', 'manual-service.mjs')).href, method,
-    args: fixture.args, env: legacyEnv, metadata: fixture.context.metadata, processStart };
-  const program = `const data = JSON.parse(process.argv[1]);
-    const old = await import(data.module);
-    const result = data.method === 'readManualRecords'
-      ? old.readManualRecords({ stateDir: data.env.CLAUDE_CODEX_BRIDGE_STATE_DIR, threadId: data.metadata['x-codex-turn-metadata'].thread_id })
-      : await old.manualSend(data.args, { env: data.env, metadata: data.metadata, processProbe: async () => ({ start: data.processStart }) });
-    console.log(JSON.stringify(result));`;
-  const { stdout } = await exec(process.execPath, ['--input-type=module', '-e', program, JSON.stringify(input)],
-    { timeout: 6000, windowsHide: true });
-  return JSON.parse(stdout);
-}
-
-test('real v1.0.6 sees the v1 primary reservation and notice claim while the new writer is still live',
-  { skip: windowsOnly.skip || (!legacyRoot && 'Set BRIDGE_TEST_106_ROOT to a disposable archive of v1.0.6.') }, async t => {
-    assert.equal(JSON.parse(fs.readFileSync(path.join(legacyRoot, 'package.json'), 'utf8')).version, '1.0.6', 'pin the actual released writer');
-    let resumePrimary, sawPrimary, sawNotice, acknowledge;
-    let holdNotice = true;
-    const primary = new Promise(resolve => { sawPrimary = resolve; });
-    const blocked = new Promise(resolve => { resumePrimary = resolve; });
-    const notice = new Promise(resolve => { sawNotice = resolve; });
-    const fixture = await setup(t, { onNotice(_params, reply) {
-      if (holdNotice) { acknowledge = reply; sawNotice(); return false; }
-    } });
-    const originalProbe = fixture.context.processProbe;
-    fixture.context.processProbe = async (...args) => { sawPrimary(); await blocked; return originalProbe(...args); };
-    const sending = manualSend(fixture.args, fixture.context);
-    try {
-      await Promise.race([sending, primary]);
-      const [reserved] = await legacyManual(fixture, 'readManualRecords');
-      assert.equal(reserved.send_status, 'sending');
-      assert.equal(Object.hasOwn(reserved, 'message'), false);
-      assert.equal((await legacyManual(fixture)).delivery.status, 'sending');
-      assert.equal(userFrames(fixture.claude).length, 0);
-      resumePrimary();
-      await Promise.race([sending, notice]);
-      const [claimed] = await legacyManual(fixture, 'readManualRecords');
-      assert.equal(claimed.send_status, 'submitted');
-      assert.equal(claimed.notice_attempted, true);
-      assert.equal(claimed.notice_status, 'pending');
-      assert.equal((await legacyManual(fixture)).notice_status, 'pending');
-      assert.equal(userFrames(fixture.claude).length, 1);
-      assert.equal(fixture.notices.length, 1);
-      acknowledge();
-      acknowledge = undefined;
-      assert.equal((await sending).notice_status, 'submitted');
-      assert.equal(history(fixture)[0].message, fixture.args.message);
-    } finally {
-      holdNotice = false;
-      resumePrimary();
-      acknowledge?.();
-      await sending.catch(() => {});
-    }
-  });
-
-test('A04: a filled v1 shadow preserves old entries while new primary sends and exact text continue in bounded records', windowsOnly, async t => {
-  const fixture = await setup(t);
-  const cap = 4 * 1024 * 1024, target = cap - 64;
-  const legacy = { schemaVersion: 1, owner_thread_id: fixture.owner, records: {} };
-  const args = fixture.args;
-  const route = { from: { kind: 'codex', id: fixture.owner }, to: { kind: 'claude', id: args.session_id } };
-  const fingerprint = hash(JSON.stringify({ direction: 'to_claude', message: args.message, route }));
-  const now = Date.now();
-  const seed = { message_id: '', session_id: args.session_id, fingerprint, manual: true, send_status: 'submitted',
-    notice_status: 'submitted', notice_attempted: true, notice_retryable: false, sender_pid: process.pid, createdAt: now, updatedAt: now };
-  let bytes = Buffer.byteLength(JSON.stringify(legacy, null, 2) + '\n'), row;
-  for (let index = 0; ; index++) {
-    const message_id = `legacy-${String(index).padStart(5, '0')}`;
-    const key = recordKey({ ...args, message_id });
-    const record = { ...seed, message_id };
-    legacy.records[key] = record;
-    if (index < 2) {
-      const size = Buffer.byteLength(JSON.stringify(legacy, null, 2) + '\n');
-      row = size - bytes;
-      bytes = size;
-    } else bytes += row;
-    if (bytes + row > target) break;
-  }
-  const pad = Object.values(legacy.records)[0];
-  pad.notice_error = '';
-  pad.notice_error = 'x'.repeat(Math.max(0, target - Buffer.byteLength(JSON.stringify(legacy, null, 2) + '\n')));
-  const before = JSON.stringify(legacy, null, 2) + '\n';
-  assert.ok(Buffer.byteLength(before) <= cap && Buffer.byteLength(before) >= target);
-  fs.mkdirSync(path.dirname(fixture.ledgerFile), { recursive: true });
-  fs.writeFileSync(fixture.ledgerFile, before);
-  for (const message_id of ['overflow-first', 'overflow-second']) {
-    const overflow = { ...args, message_id, message: args.message.repeat(50) };
-    const result = await manualSend(overflow, fixture.context);
-    assert.equal(result.outcome.delivered, true);
-    assert.equal(result.notice_outcome.delivered, false);
-    assert.equal(result.notice_retryable, false);
-    assert.match(result.notice_error, /compatible manual ledger is full/);
-    assert.equal((await manualSend(overflow, fixture.context)).outcome.reason, 'already_submitted');
-    assert.equal(history(fixture).find(record => record.message_id === message_id).message, overflow.message);
-  }
-  const rows = history(fixture);
-  assert.equal(rows.length, Object.keys(legacy.records).length + 2);
-  assert.equal(rows.find(record => record.message_id === 'legacy-00000').message, undefined);
-  assert.equal(fs.readFileSync(fixture.ledgerFile, 'utf8'), before);
-  assert.equal(userFrames(fixture.claude).length, 2);
-  assert.equal(fixture.notices.length, 0);
 });
 
 test('C3 handoff: at ledger capacity the panel history shows the submitted primary and the omitted notice after reload', windowsOnly, async t => {

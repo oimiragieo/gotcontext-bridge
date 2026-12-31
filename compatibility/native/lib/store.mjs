@@ -423,6 +423,16 @@ export function lookupMessage({ stateDir, threadId }, { id, pairId, direction, m
     retryable: retryableFailure(existing) } };
 }
 
+/** Settled messages leave the ledger after 30 days; without that it grows until it refuses every send.
+ * A send still open or uncertain stays, because its ID is what prevents a duplicate. */
+const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+function dropExpired(messages) {
+  const before = Date.now() - KEEP_MS;
+  for (const [key, record] of Object.entries(messages)) {
+    if (!record?.manual && ['submitted', 'failed'].includes(record?.status) && (record.updatedAt ?? record.createdAt) < before) delete messages[key];
+  }
+}
+
 /** Reserve `id` for a send, or return its existing record. `peek: false` skips the unlocked read when the
  * caller has just looked the ID up and found nothing to replay. */
 export function recordMessage(session, { id = crypto.randomUUID(), pairId, direction, message, route, manual = false, retryFailed = false, reconcileOnly = false, expectedAttempt, requestedTransport, task } = {},
@@ -462,6 +472,7 @@ export function recordMessage(session, { id = crypto.randomUUID(), pairId, direc
     if (reconcileOnly || retryFailed) throw failure('The prior reservation is no longer present. Inspect the recipient and sender history.', 'prior_uncertain');
     const record = { id, ...(pairId === undefined ? {} : { pairId }), ...(savedRoute === undefined ? {} : { route: savedRoute }),
       direction, message, ...(requestedTransport ? { requestedTransport } : {}), ...(manual ? { manual: true } : {}), ...(task ? { task } : {}), ...stamp(), fingerprint };
+    dropExpired(state.messages);
     state.messages[key] = record;
     return { result: { message: record, created: true }, changed: true };
   };
@@ -563,7 +574,7 @@ export function getMessages(session, selection = 20, pairId, from, issues, { loa
     .sort((left, right) => (right.orderAt ?? right.createdAt) - (left.orderAt ?? left.createdAt)).slice(0, limit)
     .map(record => {
       const visible = Object.fromEntries(
-        ['id', 'pairId', 'route', 'direction', 'message', 'manual', 'createdAt', 'status', 'fingerprint', 'updatedAt', 'error', 'receipt', 'task']
+        ['id', 'pairId', 'route', 'direction', 'message', 'manual', 'createdAt', 'status', 'fingerprint', 'updatedAt', 'error', 'receipt', 'task', 'reason', 'retry']
           .filter(key => Object.hasOwn(record, key)).map(key => [key, record[key]]),
       );
       if (interruptedSend(record)) {

@@ -92,3 +92,9 @@ export function hasUnsafeNodeDebug(env = process.env, { platform = process.platf
 
 export const UNSAFE_NODE_DEBUG_ADVICE =
   'disable NODE_DEBUG child_process tracing (and net, http, https, tls, http2, stream, NODE_DEBUG_NATIVE, --trace-tls, or --tls-keylog tracing), which logs message text, headers, TLS secrets, and environments.';
+
+/** Node 24.15.0 on Windows can die without a message on any local TCP connection (nodejs/node#62561). */
+export const crashingNodeWarning = (version = process.version, platform = process.platform) =>
+  platform === 'win32' && version === 'v24.15.0'
+    ? 'Node.js 24.15.0 has a bug on Windows that can crash the bridge when it contacts Antigravity or OpenCode. Update to Node.js 24.16.0 or later, then restart your apps.'
+    : undefined;

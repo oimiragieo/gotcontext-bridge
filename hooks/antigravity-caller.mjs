@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
-import { isLocalAbsolutePath, scrubChildEnv } from '../lib/child-env.mjs';
+import { isLocalAbsolutePath, scrubChildEnv, readEnvLast } from '../lib/child-env.mjs';
 import { diagEvent } from '../lib/diagnostics.mjs';
 import { isMainModule, releaseOwnCwd } from '../lib/entry-point.mjs';
 import { hasUnsafeNodeDebug } from '../lib/node-debug.mjs';
@@ -131,14 +131,6 @@ function isPrivateRealDir(directory) {
     return false;
   }
   return true;
-}
-
-function readEnvLast(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return undefined;
-  if (platform !== 'win32') return Object.hasOwn(env, name) ? env[name] : undefined;
-  const upper = name.toUpperCase();
-  const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
-  return match !== undefined ? env[match] : undefined;
 }
 
 function readMarkerTimestamp(filePath, stat) {

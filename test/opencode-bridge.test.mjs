@@ -1555,3 +1555,9 @@ test('R13 [C6 P1-1]: resolveOpenCodeCaller, listPanelCatalog, and doctor propaga
     }
   }
 });
+
+test('one OpenCode session can be looked up by its exact ID', async () => {
+  const id = 'ses_lookup0000000000000000001';
+  const found = await opencodeProvider.find(id, {}, { env: {}, platform: process.platform, opencode: { get: async ({ sessionId }) => ({ id: sessionId, title: 'Older work', directory: 'C:/acme' }) } });
+  assert.deepEqual([found.app, found.id, found.title], ['opencode', id, 'Older work']);
+});
