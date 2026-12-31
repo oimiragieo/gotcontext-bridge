@@ -354,7 +354,7 @@ test('MCP forwards explicit Codex transport and rejects unsupported choices befo
   assert.deepEqual(calls.map(call => call.args.transport), ['auto', 'desktop', 'terminal', 'ssh']);
 });
 
-test('MCP compact receipts are opt-in and leave returned addresses, outcomes and read-only ledger text intact', async t => {
+test('MCP receipts repeat the message only on request and leave returned addresses, outcomes and read-only ledger text intact', async t => {
   const f = await nativeFixture(t), task = 'receipt-owner', target = 'recipient', text = 'Keep this exact body.';
   const session = createSession({ stateDir: f.stateDir, threadId: task, cwd: f.root });
   const route = { from: { kind: 'codex', id: task }, to: { kind: 'claude', id: target } };
@@ -363,11 +363,10 @@ test('MCP compact receipts are opt-in and leave returned addresses, outcomes and
   const peer = startMcp(t, { GOTCONTEXT_BRIDGE_STATE_DIR: f.stateDir }); await initialize(peer);
   const args = { app: 'claude', target_id: target, message_id: 'receipt', message: text };
   const send = more => callTool(peer, 'send', { ...args, ...more }, metadata(task));
-  const old = toolValue(await send({})); assert.equal(old.delivery.message, text);
-  assert.deepEqual(toolValue(await send({ include_message: true })), old);
+  const old = toolValue(await send({ include_message: true })); assert.equal(old.delivery.message, text);
   const { message, ...fields } = old.delivery;
-  const response = await send({ include_message: false });
-  for (const value of [toolValue(response), response.result.structuredContent]) {
+  const response = await send({});
+  for (const value of [toolValue(response), response.result.structuredContent, toolValue(await send({ include_message: false }))]) {
     assert.deepEqual(value, { ...old, delivery: fields }); assert.equal(value.outcome.reason, 'already_submitted');
     assert.equal(value.summary, 'Handed off; recipient outcome unknown.');
   }

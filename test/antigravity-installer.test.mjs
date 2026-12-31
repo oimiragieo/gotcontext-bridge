@@ -262,7 +262,7 @@ test('install.mjs --antigravity installs plugin & sidecar without touching confi
   assert.match(repoReadme, /actions\/workflows\/test\.yml\/badge\.svg/);
   assert.doesNotMatch(stagedReadme, /img\.shields\.io/);
   assert.doesNotMatch(stagedReadme, /actions\/workflows\/test\.yml\/badge\.svg/);
-  assert.match(stagedReadme, /^# GotContext Bridge\r?\n\r?\nYour \*\*Claude Code\*\*/);
+  assert.match(stagedReadme, /^# GotContext Bridge\r?\n\r?\n\*\*Let your open Claude Code/);
   assert.equal(
     antigravityOverviewReadme('# Title\r\n\r\n![Badge](https://img.shields.io/badge/a-b)\r\n\r\nBody\r\n'),
     '# Title\r\n\r\nBody\r\n',
