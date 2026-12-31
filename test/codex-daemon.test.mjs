@@ -156,7 +156,7 @@ test('listTerminalThreads discovers every origin, follows pagination, and honors
   assert.deepEqual(all[1], { thread_id: 'term-1', title: 'Terminal one', status: 'idle', cwd: 'F:/repo', host_id: 'local', source: 'terminal' });
   assert.equal(all[3].title, 'Preview only');
   assert.deepEqual((await listTerminalThreads(connection, { limit: 2 })).map(chat => chat.thread_id), ['desk-1', 'term-1']);
-  assert.ok(setup.requests().filter(entry => entry.method === 'thread/list').every(entry => entry.params.sortKey === 'updated_at'));
+  assert.ok(setup.requests().filter(entry => entry.method === 'thread/list').every(entry => entry.params.sortKey === 'updated_at' && entry.params.useStateDbOnly === true));
 });
 
 test('readTerminalThread returns null for an unknown thread and accepts threads created in either client', async t => {
