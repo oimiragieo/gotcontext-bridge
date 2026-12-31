@@ -503,17 +503,21 @@ test('two agents cannot answer each other forever, and the user can still write'
   const codex = { kind: 'codex', id: setup.owner }, claude = { kind: 'claude', id: setup.record.sessionId }, other = { kind: 'claude', id: 'another-session' };
   const ledger = createSession({ stateDir: setup.stateDir, threadId: setup.owner, cwd: setup.cwd });
   const fill = (id, to, extra = {}) => { recordMessage(ledger, { id, direction: 'to_claude', message: 'thanks!', route: { from: codex, to }, ...extra }); finishMessage(ledger, id, { status: 'submitted', route: { from: codex, to } }); };
-  for (let index = 0; index < SEND_LIMITS[0].count - 1; index++) fill(`sent-${index}`, claude);
+  for (let index = 0; index < SEND_LIMITS[0].count - 3; index++) fill(`sent-${index}`, claude);
   for (let index = 0; index < 3; index++) { fill(`other-${index}`, other); fill(`typed-${index}`, claude, { manual: true }); }
   await setup.send({ message_id: 'last-allowed' }, strict);
+  // Two places are left. Sends made together must not all take them.
+  const together = await Promise.allSettled(Array.from({ length: 5 }, (_, index) => setup.send({ message_id: `together-${index}` }, strict)));
+  assert.equal(together.filter(({ status }) => status === 'fulfilled').length, 2);
   const stopped = await rejection(setup.send({ message_id: 'one-too-many' }, strict));
   assert.deepEqual([stopped.outcome.reason, stopped.outcome.delivered], ['too_many_messages', false]);
   assert.match(stopped.message, /Nothing was sent.*tell the user/s);
-  assert.equal(setup.userFrames().length, 1);
+  assert.equal(getMessages(ledger, { limit: 1, messageId: 'one-too-many' }).length, 0, 'a refused send leaves no record');
+  assert.equal(setup.userFrames().length, 3);
   const replay = await setup.send({ message_id: 'last-allowed' }, strict);
   assert.equal(replay.outcome.reason, 'already_submitted', 'asking about an earlier send is not a new message');
   const typed = await setup.send({ message_id: 'typed-by-user' }, { manual: true });
-  assert.equal(typed.outcome.reason, 'submitted', 'the user is never limited'); assert.equal(setup.userFrames().length, 2);
+  assert.equal(typed.outcome.reason, 'submitted', 'the user is never limited'); assert.equal(setup.userFrames().length, 4);
 });
 
 test('a reply is linked to the request it answers, and the requester can list its state', nativeOnly, async t => {

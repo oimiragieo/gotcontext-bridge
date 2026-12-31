@@ -8,6 +8,7 @@ import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { remainingMs, throwIfStopped } from './call-time.mjs';
 import { REASONS, failure, isRetryableFailedOutcome, outcome } from './outcome.mjs';
+import { checkLoop } from './tasks.mjs';
 import { KNOWN_DIRECTIONS, KNOWN_PROVIDER_IDS } from './provider-ids.mjs';
 import { isWindowsSharingError, readBoundedJson, replaceTextSync, waitForSharingRetry } from './state-files.mjs';
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
@@ -434,8 +435,8 @@ function dropExpired(messages) {
 }
 
 /** Reserve `id` for a send, or return its existing record. `peek: false` skips the unlocked read when the
- * caller has just looked the ID up and found nothing to replay. */
-export function recordMessage(session, { id = crypto.randomUUID(), pairId, direction, message, route, manual = false, retryFailed = false, reconcileOnly = false, expectedAttempt, requestedTransport, task } = {},
+ * caller has just looked the ID up and found nothing to replay. `limited` applies the limits on agent messages. */
+export function recordMessage(session, { id = crypto.randomUUID(), pairId, direction, message, route, manual = false, retryFailed = false, reconcileOnly = false, limited = false, expectedAttempt, requestedTransport, task } = {},
   { peek: early = true, lock = withLock, save = atomicJson, load = readSession, order } = {}) {
   const input = messageInput({ id, pairId, direction, message, route, manual });
   const { key, savedRoute } = input;
@@ -443,6 +444,7 @@ export function recordMessage(session, { id = crypto.randomUUID(), pairId, direc
   const stamp = priorOrder => {
     return { createdAt: Date.now(), orderAt: priorOrder ?? order ?? allocateOrder(session), startedTick: Number(process.hrtime.bigint() / 1000000n), attemptId: crypto.randomUUID(), senderPid: process.pid, status: 'sending' };
   };
+  const checkLimit = state => { if (limited && savedRoute) checkLoop(Object.values(state.messages), savedRoute.to); };
   const decide = state => {
     if (Object.hasOwn(state.messages, key)) {
       const existing = state.messages[key];
@@ -460,6 +462,7 @@ export function recordMessage(session, { id = crypto.randomUUID(), pairId, direc
         return { result: { message: existing, created: false }, changed: true };
       }
       if (!reconcileOnly && retryFailed && existing.requestedTransport === requestedTransport && retryableFailure(existing)) {
+        checkLimit(state);
         // A new attempt of the same message: it starts now, so an older peer's staleness rule still holds.
         for (const field of ['error', 'receipt', 'reason', 'retry', 'updatedAt', 'task']) delete existing[field];
         if (task) existing.task = task;
@@ -470,6 +473,7 @@ export function recordMessage(session, { id = crypto.randomUUID(), pairId, direc
       return { result: { message: existing, created: false }, changed: false };
     }
     if (reconcileOnly || retryFailed) throw failure('The prior reservation is no longer present. Inspect the recipient and sender history.', 'prior_uncertain');
+    checkLimit(state);
     const record = { id, ...(pairId === undefined ? {} : { pairId }), ...(savedRoute === undefined ? {} : { route: savedRoute }),
       direction, message, ...(requestedTransport ? { requestedTransport } : {}), ...(manual ? { manual: true } : {}), ...(task ? { task } : {}), ...stamp(), fingerprint };
     dropExpired(state.messages);

@@ -38,7 +38,7 @@ Also in the reference: [Git marketplace install](docs/REFERENCE.md#git-marketpla
 - **Tracked requests.** Replies are linked to the request they answer and say where the work stands, in the task states of the [A2A protocol](https://a2a-protocol.org). This is not an A2A server: nothing listens on the network.
 - **A status board.** `list_activity` shows what each chat is working on, its plan file, changed files and subagents, and warns when two chats changed the same file in the last hour. App hooks fill it in, so agents do not have to remember to.
 - **Careful delivery.** Every send is recorded before it leaves. A send that may have arrived is never repeated automatically, and a failure says what to do next.
-- **A limit on chatter.** An agent that sends one chat about 30 messages in an hour, or 100 in a day, is stopped and told to ask you. That caps what two agents can cost you if they keep answering each other.
+- **A limit on chatter.** An agent that sends one chat 30 messages in an hour, or 100 in a day, is stopped and told to ask you. That caps what two agents can cost you if they keep answering each other.
 - **No borrowed authority.** A message is shown as coming from another agent, not from you, and gives it no new permissions. Subagents cannot use the bridge.
 
 ## What works where
