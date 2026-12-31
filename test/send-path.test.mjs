@@ -505,6 +505,10 @@ test('two agents cannot answer each other forever, and the user can still write'
   const fill = (id, to, extra = {}) => { recordMessage(ledger, { id, direction: 'to_claude', message: 'thanks!', route: { from: codex, to }, ...extra }); finishMessage(ledger, id, { status: 'submitted', route: { from: codex, to } }); };
   for (let index = 0; index < SEND_LIMITS[0].count - 3; index++) fill(`sent-${index}`, claude);
   for (let index = 0; index < 3; index++) { fill(`other-${index}`, other); fill(`typed-${index}`, claude, { manual: true }); }
+  const live = setup.record.messagingSocketPath;
+  setup.writeRecord({ messagingSocketPath: missingSocket() });
+  await rejection(setup.send({ message_id: 'not-delivered' }, strict));
+  setup.writeRecord({ messagingSocketPath: live });
   await setup.send({ message_id: 'last-allowed' }, strict);
   // Two places are left. Sends made together must not all take them.
   const together = await Promise.allSettled(Array.from({ length: 5 }, (_, index) => setup.send({ message_id: `together-${index}` }, strict)));
@@ -512,6 +516,9 @@ test('two agents cannot answer each other forever, and the user can still write'
   const stopped = await rejection(setup.send({ message_id: 'one-too-many' }, strict));
   assert.deepEqual([stopped.outcome.reason, stopped.outcome.delivered], ['too_many_messages', false]);
   assert.match(stopped.message, /Nothing was sent.*tell the user/s);
+  const retried = await rejection(setup.send({ message_id: 'not-delivered', retry_failed: true }, strict));
+  assert.equal(retried.outcome.reason, 'too_many_messages', 'a retry is a new message too');
+  assert.equal(getMessages(ledger, { limit: 1, messageId: 'not-delivered' })[0].status, 'failed');
   assert.equal(getMessages(ledger, { limit: 1, messageId: 'one-too-many' }).length, 0, 'a refused send leaves no record');
   assert.equal(setup.userFrames().length, 3);
   const replay = await setup.send({ message_id: 'last-allowed' }, strict);
