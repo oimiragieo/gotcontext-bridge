@@ -16,7 +16,7 @@ import {
   OPENCODE_REGISTRATION_ISSUES_WARNING,
   sendOpenCodePrompt,
 } from '../lib/providers/opencode/client.mjs';
-import { basicAuthHeader } from '../lib/providers/opencode/service.mjs';
+import { basicAuthHeader, requestBounded, selectWorstFailure } from '../lib/providers/opencode/service.mjs';
 import { listPanelCatalog } from '../lib/providers/opencode/index.mjs';
 import { nativeFixture } from './native-helpers.mjs';
 import { serveOpenCode } from './opencode-helpers.mjs';
@@ -2142,4 +2142,28 @@ test('R13 [C6 P1-1]: sub-millisecond remaining call deadline propagates BRIDGE_D
       nowMock.mock.restore();
     }
   }
+});
+
+test('OpenCode replies over the size limit are refused, with or without a declared length', async t => {
+  const server = http.createServer((req, res) => {
+    if (req.url === '/declared') res.setHeader('Content-Length', 11);
+    else res.write('12345');
+    res.end(req.url === '/exact' ? '67890' : req.url === '/declared' ? '12345678901' : '678901');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const get = name => requestBounded(`http://127.0.0.1:${server.address().port}/${name}`, { maxBytes: 10, env: {} });
+  assert.equal((await get('exact')).text, '1234567890');
+  await assert.rejects(get('declared'), { code: 'RESPONSE_TOO_LARGE' });
+  await assert.rejects(get('chunked'), { code: 'RESPONSE_TOO_LARGE' });
+});
+
+test('with several failing OpenCode channels the most serious reason is reported, in any order', () => {
+  const closed = { reason: 'route_unavailable' }, denied = { reason: 'access_denied' }, other = { reason: 'protocol_incompatible' };
+  for (const failures of [[closed, denied, other], [denied, other, closed], [other, closed, denied]]) {
+    assert.equal(selectWorstFailure(failures), denied);
+  }
+  const live = { reason: 'route_unavailable', liveServiceError: true };
+  assert.equal(selectWorstFailure([closed, live]), live);
+  assert.equal(selectWorstFailure([live, closed]), live);
 });
