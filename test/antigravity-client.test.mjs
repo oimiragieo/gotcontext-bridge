@@ -15,7 +15,7 @@ import {
   ANTIGRAVITY_STALE_LIST_WARNING,
   backfillAntigravityDiskIndex,
   createAntigravityListState,
-  discoverDiskCandidateIds,
+  discoverDiskCandidateIdsAsync,
   getAntigravityConversationDirect,
   listAntigravityConversationsDirect,
   normalizeAntigravityStatus,
@@ -892,17 +892,17 @@ test('Wave 1B: subagents are filtered from listing while public GetConversation 
   assert.equal('isSubagent' in gotRoot, false);
 });
 
-test('Wave 1B: discoverDiskCandidateIds never falls back to os.homedir(), validates paths/symlinks, deduplicates .db/.db-wal/.pb, and never opens files', async t => {
+test('Wave 1B: discoverDiskCandidateIdsAsync never falls back to os.homedir(), validates paths/symlinks, deduplicates .db/.db-wal/.pb, and never opens files', async t => {
   const fixture = await nativeFixture(t);
 
   // 1. Empty env or unsafe UNC/relative paths -> zero candidates, NEVER reads os.homedir().
-  assert.deepEqual(discoverDiskCandidateIds({ env: {} }), { explicitAppData: false, surfaces: [], candidates: [] });
+  assert.deepEqual(await discoverDiskCandidateIdsAsync({ env: {} }), { explicitAppData: false, surfaces: [], candidates: [] });
   assert.deepEqual(
-    discoverDiskCandidateIds({ env: { ANTIGRAVITY_APP_DATA_DIR: '\\\\evil\\share\\ag' }, platform: 'win32' }),
+    await discoverDiskCandidateIdsAsync({ env: { ANTIGRAVITY_APP_DATA_DIR: '\\\\evil\\share\\ag' }, platform: 'win32' }),
     { explicitAppData: false, surfaces: [], candidates: [] },
   );
   assert.deepEqual(
-    discoverDiskCandidateIds({ env: { USERPROFILE: '.\\relative' }, platform: 'win32' }),
+    await discoverDiskCandidateIdsAsync({ env: { USERPROFILE: '.\\relative' }, platform: 'win32' }),
     { explicitAppData: false, surfaces: [], candidates: [] },
   );
 
@@ -937,7 +937,7 @@ test('Wave 1B: discoverDiskCandidateIds never falls back to os.homedir(), valida
   fs.mkdirSync(linkAppData, { recursive: true });
   fs.symlinkSync(convDir, path.join(linkAppData, 'conversations'), process.platform === 'win32' ? 'junction' : 'dir');
   assert.deepEqual(
-    discoverDiskCandidateIds({ env: { ANTIGRAVITY_APP_DATA_DIR: linkAppData } }).candidates,
+    (await discoverDiskCandidateIdsAsync({ env: { ANTIGRAVITY_APP_DATA_DIR: linkAppData } })).candidates,
     [],
     'symlinked conversations directory must be rejected',
   );
@@ -945,16 +945,22 @@ test('Wave 1B: discoverDiskCandidateIds never falls back to os.homedir(), valida
   // Spy on fs.openSync / fs.readFileSync to prove zero DB file reads occur.
   const openSpy = t.mock.method(fs, 'openSync', () => { throw new Error('must never open DB files'); });
   const readSpy = t.mock.method(fs, 'readFileSync', () => { throw new Error('must never read DB files'); });
+  const asyncOpenSpy = t.mock.method(fs.promises, 'open', async () => { throw new Error('must never open DB files'); });
+  const asyncReadSpy = t.mock.method(fs.promises, 'readFile', async () => { throw new Error('must never read DB files'); });
   try {
-    const discovered = discoverDiskCandidateIds({ env: { ANTIGRAVITY_APP_DATA_DIR: appData } });
+    const discovered = await discoverDiskCandidateIdsAsync({ env: { ANTIGRAVITY_APP_DATA_DIR: appData } });
     assert.equal(discovered.explicitAppData, true);
     assert.equal(discovered.surfaces.length, 1);
     assert.deepEqual(discovered.candidates.map(c => c.id), [idNew, idPb, idOld]);
     assert.equal(openSpy.mock.callCount(), 0);
     assert.equal(readSpy.mock.callCount(), 0);
+    assert.equal(asyncOpenSpy.mock.callCount(), 0);
+    assert.equal(asyncReadSpy.mock.callCount(), 0);
   } finally {
     openSpy.mock.restore();
     readSpy.mock.restore();
+    asyncOpenSpy.mock.restore();
+    asyncReadSpy.mock.restore();
   }
 });
 
@@ -1793,21 +1799,21 @@ test('R2-6/R2-7/R2-9: win32 readEnvValue last-key override, scanDiskBackedConver
   fs.writeFileSync(path.join(homeAConv, `${idHome}.pb`), '');
 
   if (process.platform === 'win32') {
-    const overridden = discoverDiskCandidateIds({
+    const overridden = await discoverDiskCandidateIdsAsync({
       env: { ANTIGRAVITY_APP_DATA_DIR: dirA, antigravity_app_data_dir: dirB },
       platform: 'win32',
     });
     assert.equal(overridden.explicitAppData, true);
     assert.deepEqual(overridden.candidates.map(c => c.id), [idB], 'last case-variant key must win on win32');
 
-    const clearedToEmpty = discoverDiskCandidateIds({
+    const clearedToEmpty = await discoverDiskCandidateIdsAsync({
       env: { ANTIGRAVITY_APP_DATA_DIR: dirA, antigravity_app_data_dir: '', USERPROFILE: homeA, userprofile: '' },
       platform: 'win32',
     });
     assert.equal(clearedToEmpty.explicitAppData, false);
     assert.deepEqual(clearedToEmpty.candidates, [], 'empty last case-variant key must clear earlier win32 value');
 
-    const clearedAppDataFallsBackHome = discoverDiskCandidateIds({
+    const clearedAppDataFallsBackHome = await discoverDiskCandidateIdsAsync({
       env: { ANTIGRAVITY_APP_DATA_DIR: dirA, antigravity_app_data_dir: '   ', USERPROFILE: homeA },
       platform: 'win32',
     });
@@ -1820,29 +1826,29 @@ test('R2-6/R2-7/R2-9: win32 readEnvValue last-key override, scanDiskBackedConver
     const winDirB = 'C:\\ag-r2-6\\app-data-b';
     const winHomeA = 'C:\\ag-r2-6\\home-a';
     assert.equal(
-      discoverDiskCandidateIds({
+      (await discoverDiskCandidateIdsAsync({
         env: { ANTIGRAVITY_APP_DATA_DIR: winDirA, antigravity_app_data_dir: winDirB },
         platform: 'win32',
-      }).explicitAppData,
+      })).explicitAppData,
       true,
       'last case-variant key must win on win32',
     );
     assert.equal(
-      discoverDiskCandidateIds({
+      (await discoverDiskCandidateIdsAsync({
         env: { ANTIGRAVITY_APP_DATA_DIR: winDirA, antigravity_app_data_dir: '', USERPROFILE: winHomeA, userprofile: '' },
         platform: 'win32',
-      }).explicitAppData,
+      })).explicitAppData,
       false,
       'empty last case-variant key must clear earlier win32 value',
     );
     assert.equal(
-      discoverDiskCandidateIds({
+      (await discoverDiskCandidateIdsAsync({
         env: { ANTIGRAVITY_APP_DATA_DIR: winDirA, antigravity_app_data_dir: '   ', USERPROFILE: winHomeA },
         platform: 'win32',
-      }).explicitAppData,
+      })).explicitAppData,
       false,
     );
-    const posixDisc = discoverDiskCandidateIds({
+    const posixDisc = await discoverDiskCandidateIdsAsync({
       env: { ANTIGRAVITY_APP_DATA_DIR: dirA, antigravity_app_data_dir: dirB },
       platform: process.platform,
     });
