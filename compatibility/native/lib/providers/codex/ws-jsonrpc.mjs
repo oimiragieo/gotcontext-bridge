@@ -96,13 +96,15 @@ export class FrameDecoder {
   #partBytes = 0;
 
   #accept;
+  #source;
 
-  constructor({ upgraded = false, accept = null, clientFrames = false } = {}) {
+  constructor({ upgraded = false, accept = null, clientFrames = false, source = 'Codex daemon' } = {}) {
     // The handshake check fails closed: a decoder that reads the upgrade must know the expected key.
     if (!upgraded && typeof accept !== 'string') throw new Error('A WebSocket accept key is required to read the upgrade response.');
     this.#clientFrames = clientFrames;
     this.#upgraded = upgraded;
     this.#accept = accept;
+    this.#source = source;
   }
 
   reset() {
@@ -158,24 +160,24 @@ export class FrameDecoder {
       const fin = (first & 0x80) !== 0;
       const opcode = first & 0x0f;
       // No extension was negotiated, so every reserved bit must be clear.
-      if (first & 0x70) throw protocolError('Codex daemon sent a frame with reserved bits set.');
+      if (first & 0x70) throw protocolError(`${this.#source} sent a frame with reserved bits set.`);
       const masked = (second & 0x80) !== 0;
-      if (masked !== this.#clientFrames) throw protocolError('Invalid Codex daemon frame masking.');
+      if (masked !== this.#clientFrames) throw protocolError(`Invalid ${this.#source} frame masking.`);
       const short = second & 0x7f;
       if (opcode >= 0x8) {
-        if (!fin || short >= 126 || (opcode === 0x8 && short === 1)) throw protocolError('Codex daemon sent an invalid control frame.');
-        if (opcode !== 0x8 && opcode !== 0x9 && opcode !== 0xa) throw protocolError('Codex daemon sent an unsupported frame type.');
+        if (!fin || short >= 126 || (opcode === 0x8 && short === 1)) throw protocolError(`${this.#source} sent an invalid control frame.`);
+        if (opcode !== 0x8 && opcode !== 0x9 && opcode !== 0xa) throw protocolError(`${this.#source} sent an unsupported frame type.`);
       } else {
-        if (opcode === 0x2) throw protocolError('Codex daemon sent an unsupported binary frame.');
-        if (opcode !== 0x1 && opcode !== 0x0) throw protocolError('Codex daemon sent an unsupported frame type.');
-        if (opcode === 0x0 && this.#parts.length === 0) throw protocolError('Codex daemon sent an unexpected continuation frame.');
-        if (opcode === 0x1 && this.#parts.length > 0) throw protocolError('Codex daemon started a new message before finishing the previous one.');
-        if (this.#parts.length >= MAX_FRAGMENTS) throw protocolError('Codex daemon message exceeds the maximum fragment count.');
+        if (opcode === 0x2) throw protocolError(`${this.#source} sent an unsupported binary frame.`);
+        if (opcode !== 0x1 && opcode !== 0x0) throw protocolError(`${this.#source} sent an unsupported frame type.`);
+        if (opcode === 0x0 && this.#parts.length === 0) throw protocolError(`${this.#source} sent an unexpected continuation frame.`);
+        if (opcode === 0x1 && this.#parts.length > 0) throw protocolError(`${this.#source} started a new message before finishing the previous one.`);
+        if (this.#parts.length >= MAX_FRAGMENTS) throw protocolError(`${this.#source} message exceeds the maximum fragment count.`);
       }
-      const header = readFrameLength(this.#buffer, 'Codex daemon frame exceeds 8 MiB.');
+      const header = readFrameLength(this.#buffer, `${this.#source} frame exceeds 8 MiB.`);
       if (!header) return;
       const { length, offset } = header;
-      if (opcode < 0x8 && this.#partBytes + length > MAX_MESSAGE_BYTES) throw protocolError('Codex daemon message exceeds 8 MiB.');
+      if (opcode < 0x8 && this.#partBytes + length > MAX_MESSAGE_BYTES) throw protocolError(`${this.#source} message exceeds 8 MiB.`);
       const maskLength = masked ? 4 : 0;
       if (this.#buffer.length < offset + maskLength + length) return;
       const payload = Buffer.from(this.#buffer.subarray(offset + maskLength, offset + maskLength + length));
@@ -194,7 +196,7 @@ export class FrameDecoder {
       if (fin) {
         let text;
         try { text = new TextDecoder('utf-8', { fatal: true }).decode(this.#parts.length === 1 ? this.#parts[0] : Buffer.concat(this.#parts)); }
-        catch { throw protocolError('Invalid UTF-8 in a Codex daemon frame.'); }
+        catch { throw protocolError(`Invalid UTF-8 in a ${this.#source} frame.`); }
         events.push({ type: 'text', text });
         this.#parts = []; this.#partBytes = 0;
       }

@@ -7,9 +7,9 @@ import { execFile, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { FrameDecoder, encodeClose, encodePong, encodeText, upgradeRequest } from './ws-jsonrpc.mjs';
-import { readEnv, resolveCodexExecutable } from './binary.mjs';
+import { resolveCodexExecutable } from './binary.mjs';
 import { beforeWrite, isCancelledError, monotonicNow, remainingMs, stopError, throwIfStopped } from '../../call-time.mjs';
-import { scrubChildEnv } from '../../child-env.mjs';
+import { readEnvLast, scrubChildEnv } from '../../child-env.mjs';
 import { classifyStderr, diagSpan, hashRef } from '../../diagnostics.mjs';
 import { hasUnsafeNodeDebug, UNSAFE_NODE_DEBUG_ADVICE } from '../../node-debug.mjs';
 import { failure } from '../../outcome.mjs';
@@ -58,7 +58,7 @@ const isDirectExecutable = executable => /\.exe$/i.test(executable);
 // Accept the usual spellings of "off", so an opt-out is never silently ignored.
 const DISABLED = /^(off|0|false|no|disabled?)$/i;
 const disabledValue = env => {
-  const value = String(readEnv(env, 'GOTCONTEXT_BRIDGE_DAEMON') ?? '').trim();
+  const value = String(readEnvLast(env, 'GOTCONTEXT_BRIDGE_DAEMON') ?? '').trim();
   return DISABLED.test(value) ? value : null;
 };
 
@@ -94,7 +94,7 @@ function resolveExecutable({ effective, rawEnv, command }) {
   }
   const executable = resolveCodexExecutable({ env: effective });
   if (!executable) {
-    if (readEnv(effective, 'GOTCONTEXT_BRIDGE_CODEX_BIN')) throw new DaemonUnavailableError('The configured Codex executable was not found. Correct or unset GOTCONTEXT_BRIDGE_CODEX_BIN.', { terminalUnavailable: true });
+    if (readEnvLast(effective, 'GOTCONTEXT_BRIDGE_CODEX_BIN')) throw new DaemonUnavailableError('The configured Codex executable was not found. Correct or unset GOTCONTEXT_BRIDGE_CODEX_BIN.', { terminalUnavailable: true });
     throw new DaemonUnavailableError('The Codex executable was not found. Install the Codex CLI, or set GOTCONTEXT_BRIDGE_CODEX_BIN to the path of codex.exe.', { terminalUnavailable: true });
   }
   if (!isDirectExecutable(executable)) throw new DaemonUnavailableError(CMD_SHIM_MESSAGE, { terminalUnavailable: true });
