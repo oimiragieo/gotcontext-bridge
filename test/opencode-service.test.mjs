@@ -13,7 +13,6 @@ import { sendOpenCodePrompt } from '../lib/providers/opencode/client.mjs';
 import {
   basicAuthHeader,
   discoverOpenCodeRegistrations,
-  discoverOpenCodeRegistrationsAsync,
   hasLiveOrDamagedRegistration,
   isStopError,
   MAX_SERVICE_FILE_BYTES,
@@ -276,28 +275,26 @@ test('OpenCode discovery retries vanished registrations and honors Windows filen
   for (const name of names) {
     fs.writeFileSync(path.join(stateDir, name), JSON.stringify({ url: 'http://127.0.0.1:4096', pid: process.pid }));
   }
-  for (const discover of [discoverOpenCodeRegistrations, discoverOpenCodeRegistrationsAsync]) {
-    let gap = true;
-    let listGap = true;
-    const fsImpl = Object.create(fs);
-    fsImpl.readdirSync = (...args) => {
-      if (listGap) {
-        listGap = false;
-        throw Object.assign(new Error(), { code: 'ENOENT' });
-      }
-      return fs.readdirSync(...args);
-    };
-    fsImpl.openSync = (...args) => {
-      if (gap) {
-        gap = false;
-        throw Object.assign(new Error(), { code: 'ENOENT' });
-      }
-      return fs.openSync(...args);
-    };
-    const result = await discover({ env: {}, opencode: { stateDir }, fsImpl });
-    assert.deepEqual(result.registrations.map(reg => reg.channel), ['default', 'Beta']);
-    assert.equal(result.issues.length, 0);
-  }
+  let gap = true;
+  let listGap = true;
+  const fsImpl = Object.create(fs);
+  fsImpl.readdirSync = (...args) => {
+    if (listGap) {
+      listGap = false;
+      throw Object.assign(new Error(), { code: 'ENOENT' });
+    }
+    return fs.readdirSync(...args);
+  };
+  fsImpl.openSync = (...args) => {
+    if (gap) {
+      gap = false;
+      throw Object.assign(new Error(), { code: 'ENOENT' });
+    }
+    return fs.openSync(...args);
+  };
+  const result = await discoverOpenCodeRegistrations({ env: {}, opencode: { stateDir }, fsImpl });
+  assert.deepEqual(result.registrations.map(reg => reg.channel), ['default', 'Beta']);
+  assert.equal(result.issues.length, 0);
 });
 
 test('OpenCode out-of-range PIDs are damaged registrations, never evidence of standalone mode', async t => {
@@ -305,7 +302,7 @@ test('OpenCode out-of-range PIDs are damaged registrations, never evidence of st
   const url = 'http://127.0.0.1:4096';
   for (const pid of [2 ** 31, 2 ** 53]) {
     fs.writeFileSync(path.join(stateDir, 'service.json'), JSON.stringify({ url, pid }));
-    const result = await discoverOpenCodeRegistrationsAsync({ env: {}, opencode: { stateDir } });
+    const result = await discoverOpenCodeRegistrations({ env: {}, opencode: { stateDir } });
     assert.equal(result.issues[0]?.reason, 'state_unavailable');
     assert.equal(hasLiveOrDamagedRegistration(result), true);
     const probe = await probeOpenCodeService({
@@ -401,7 +398,7 @@ test('probeOpenCodeService verifies PID/version, classifies v1 404/401/403/503/5
   assert.equal(redirectHit, false, 'redirect target must never be contacted');
 });
 
-test('resolveOpenCodeConfigDir and findOpenCodeBinary isolate Windows/POSIX envs and honor last-key case-insensitive overrides', t => {
+test('resolveOpenCodeConfigDir and findOpenCodeBinary isolate Windows/POSIX envs and honor last-key case-insensitive overrides', async t => {
   const root = makeTempDir(t);
   const customConfig = path.join(root, 'custom-oc-cfg');
   const xdgConfig = path.join(root, 'xdg-cfg');
@@ -487,7 +484,7 @@ test('resolveOpenCodeConfigDir and findOpenCodeBinary isolate Windows/POSIX envs
   );
 
   // discoverOpenCodeRegistrations with isolated empty env returns empty without probing host home.
-  const emptyDiscovery = discoverOpenCodeRegistrations({ env: {} });
+  const emptyDiscovery = await discoverOpenCodeRegistrations({ env: {} });
   assert.deepEqual(emptyDiscovery, { configured: false, registrations: [], issues: [] });
 });
 
@@ -674,7 +671,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
     ['./service.json', 'darwin'],
     ['relative/service.json', 'linux'],
   ]) {
-    const disc = discoverOpenCodeRegistrations({
+    const disc = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: badPath },
       platform,
     });
@@ -686,17 +683,17 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
   // 2. Poisoned non-loopback URL in service.json -> state_unavailable; poisoned env URL -> invalid_argument.
   const poisonedFile = path.join(root, 'poisoned-service.json');
   fs.writeFileSync(poisonedFile, JSON.stringify({ url: 'http://evil.example:4096', pid: process.pid, version: '2.5.0' }));
-  const discPoisonFile = discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: poisonedFile } });
+  const discPoisonFile = await discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: poisonedFile } });
   assert.equal(discPoisonFile.issues[0]?.reason, 'state_unavailable');
 
-  const discPoisonEnv = discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://evil.example:4096' } });
+  const discPoisonEnv = await discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://evil.example:4096' } });
   assert.equal(discPoisonEnv.issues[0]?.reason, 'invalid_argument');
 
   // 3. pid: 0 and negative pid in service.json are rejected with state_unavailable; hasLiveOrDamagedRegistration never treats pid: 0 as live.
   for (const badPid of [0, -1, 1.5]) {
     const badPidFile = path.join(root, `pid-${badPid}.json`);
     fs.writeFileSync(badPidFile, JSON.stringify({ url: 'http://127.0.0.1:4096', pid: badPid, version: '2.5.0' }));
-    const disc = discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: badPidFile } });
+    const disc = await discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: badPidFile } });
     assert.equal(disc.registrations.length, 0);
     assert.equal(disc.issues[0]?.reason, 'state_unavailable');
   }
@@ -722,7 +719,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
       return fs.openSync(...a);
     },
   };
-  const retried = discoverOpenCodeRegistrations({
+  const retried = await discoverOpenCodeRegistrations({
     env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
     fsImpl: flakyFs,
   });
@@ -743,7 +740,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
       return real;
     },
   };
-  const symDisc = discoverOpenCodeRegistrations({
+  const symDisc = await discoverOpenCodeRegistrations({
     env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
     fsImpl: symlinkFs,
   });
@@ -772,7 +769,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
     closeSync: (...a) => fs.closeSync(...a),
     readdirSync: (...a) => fs.readdirSync(...a),
   };
-  const wwDisc = discoverOpenCodeRegistrations({
+  const wwDisc = await discoverOpenCodeRegistrations({
     env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: '/var/state/opencode/service.json' },
     platform: 'linux',
     fsImpl: {
@@ -876,25 +873,25 @@ test('Wave 1C: atomic-rewrite retry recovers transient empty/truncated JSON with
   const rewriteTimer = setTimeout(() => {
     fs.writeFileSync(serviceFile, validPayload);
   }, 45);
-  let asyncRecovered;
+  let afsRecovered;
   try {
-    asyncRecovered = await discoverOpenCodeRegistrationsAsync({
+    afsRecovered = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
     });
   } finally {
     clearInterval(tickInterval);
     clearTimeout(rewriteTimer);
   }
-  assert.equal(asyncRecovered.issues.length, 0);
-  assert.equal(asyncRecovered.registrations.length, 1);
-  assert.equal(asyncRecovered.registrations[0].origin, 'http://127.0.0.1:4096');
+  assert.equal(afsRecovered.issues.length, 0);
+  assert.equal(afsRecovered.registrations.length, 1);
+  assert.equal(afsRecovered.registrations[0].origin, 'http://127.0.0.1:4096');
   assert.ok(timerTicks >= 1, `event loop must stay responsive during async retries (got ${timerTicks} ticks)`);
 
   // 2. Permanently truncated file fails closed with state_unavailable after ~250ms stabilization window.
   const brokenFile = path.join(root, 'broken.json');
   fs.writeFileSync(brokenFile, '{"url":"http://127.0.0.1:');
   const t0 = Date.now();
-  const broken = await discoverOpenCodeRegistrationsAsync({
+  const broken = await discoverOpenCodeRegistrations({
     env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: brokenFile },
   });
   const elapsed = Date.now() - t0;
@@ -923,7 +920,7 @@ test('Wave 1C: atomic-rewrite retry recovers transient empty/truncated JSON with
   const tCancel = Date.now();
   try {
     await assert.rejects(
-      discoverOpenCodeRegistrationsAsync({
+      discoverOpenCodeRegistrations({
         env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
         fsImpl: busyFs,
         signal: ac.signal,
@@ -936,41 +933,41 @@ test('Wave 1C: atomic-rewrite retry recovers transient empty/truncated JSON with
   assert.ok(ebusyAttempts >= 1);
   assert.ok(Date.now() - tCancel < 500, 'async retry must cancel promptly on AbortSignal');
 
-  // 4. Sync discoverOpenCodeRegistrations also retries transient truncated JSON and succeeds cleanly.
-  let syncReadCount = 0;
-  const truncatedSyncFs = {
+  // 4. discoverOpenCodeRegistrations retries transient truncated JSON and succeeds cleanly.
+  let readCount = 0;
+  const truncatedFs = {
     lstatSync: target => {
       const real = fs.lstatSync(target);
       if (path.resolve(target) === path.resolve(serviceFile)) {
-        const len = syncReadCount < 2 ? 0 : Buffer.byteLength(validPayload);
+        const len = readCount < 2 ? 0 : Buffer.byteLength(validPayload);
         return { ...real, size: len, mtimeMs: Date.now(), isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false };
       }
       return real;
     },
     realpathSync: (...a) => fs.realpathSync(...a),
     openSync: (...a) => {
-      syncReadCount++;
+      readCount++;
       return fs.openSync(...a);
     },
     fstatSync: fd => {
       const real = fs.fstatSync(fd);
-      const len = syncReadCount <= 2 ? 0 : Buffer.byteLength(validPayload);
+      const len = readCount <= 2 ? 0 : Buffer.byteLength(validPayload);
       return { ...real, size: len, isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false };
     },
     readSync: (fd, buf, offset, length, position) => {
-      if (syncReadCount <= 2) return 0;
+      if (readCount <= 2) return 0;
       return fs.readSync(fd, buf, offset, length, position);
     },
     closeSync: (...a) => fs.closeSync(...a),
     readdirSync: (...a) => fs.readdirSync(...a),
   };
-  const syncRecovered = discoverOpenCodeRegistrations({
+  const fsRecovered = await discoverOpenCodeRegistrations({
     env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
-    fsImpl: truncatedSyncFs,
+    fsImpl: truncatedFs,
   });
-  assert.equal(syncReadCount, 3);
-  assert.equal(syncRecovered.issues.length, 0);
-  assert.equal(syncRecovered.registrations.length, 1);
+  assert.equal(readCount, 3);
+  assert.equal(fsRecovered.issues.length, 0);
+  assert.equal(fsRecovered.registrations.length, 1);
 });
 
 test('C5-P2#5: parseLoopbackRequestUrl and requestBounded accept explicit loopback port :80 and reject implicit-port URLs', async t => {
@@ -1140,7 +1137,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       closeSync: (...a) => fs.closeSync(...a),
       readdirSync: (...a) => fs.readdirSync(...a),
     };
-    const res = discoverOpenCodeRegistrations({
+    const res = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
       fsImpl: inoRaceFs,
     });
@@ -1175,7 +1172,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       closeSync: (...a) => fs.closeSync(...a),
       readdirSync: (...a) => fs.readdirSync(...a),
     };
-    const res = discoverOpenCodeRegistrations({
+    const res = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
       fsImpl: mutationFs,
     });
@@ -1205,7 +1202,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       closeSync: (...a) => fs.closeSync(...a),
       readdirSync: (...a) => fs.readdirSync(...a),
     };
-    const res = discoverOpenCodeRegistrations({
+    const res = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
       fsImpl: shortReadFs,
     });
@@ -1237,7 +1234,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       closeSync: (...a) => fs.closeSync(...a),
       readdirSync: (...a) => fs.readdirSync(...a),
     };
-    const res = discoverOpenCodeRegistrations({
+    const res = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: '/var/state/opencode/service.json' },
       platform: 'linux',
       fsImpl: wwBigintFs,
@@ -1407,24 +1404,22 @@ test('R10 [C6 P1-1]: sibling registration sorting aligns mixed-case Windows SERV
   // Verify both sync and async discovery sort identically on Windows (case-insensitive primary, code-unit tie-break)
   // and assign distinct sortKey values for service.json ('') vs service-default.json ('service-default.json').
   const win32 = win32StateDirShim(stateDir);
-  for (const discover of [discoverOpenCodeRegistrations, discoverOpenCodeRegistrationsAsync]) {
-    const res = await discover({ env: {}, platform: 'win32', opencode: { stateDir: win32.stateDir, fs: win32.fsImpl } });
-    assert.equal(res.issues.length, 0);
-    assert.deepEqual(
-      res.registrations.map(r => [r.channel, r.sortKey]),
-      [
-        ['default', ''],
-        ['alpha', 'service-alpha.json'],
-        ['Beta', 'service-Beta.json'],
-        ['default', 'service-default.json'],
-        ['dev-1', 'service-dev-1.json'],
-        ['dev', 'service-dev.json'],
-        ['v2.1', 'service-v2.1.json'],
-        ['v2', 'service-v2.json'],
-        ['zeta', 'service-zeta.json'],
-      ],
-    );
-  }
+  const res = await discoverOpenCodeRegistrations({ env: {}, platform: 'win32', opencode: { stateDir: win32.stateDir, fs: win32.fsImpl } });
+  assert.equal(res.issues.length, 0);
+  assert.deepEqual(
+    res.registrations.map(r => [r.channel, r.sortKey]),
+    [
+      ['default', ''],
+      ['alpha', 'service-alpha.json'],
+      ['Beta', 'service-Beta.json'],
+      ['default', 'service-default.json'],
+      ['dev-1', 'service-dev-1.json'],
+      ['dev', 'service-dev.json'],
+      ['v2.1', 'service-v2.1.json'],
+      ['v2', 'service-v2.json'],
+      ['zeta', 'service-zeta.json'],
+    ],
+  );
 });
 
 test('R10 [C7 P1-1]: preDispatchStopError preserves BRIDGE_OUTPUT_BUSY / server_busy without mutating signal.reason in place', async t => {
@@ -1536,68 +1531,64 @@ test('R10 [C7 P1-2]: readServiceRegistrationOnce opens with O_NONBLOCK and fails
 
   const expectedFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
 
-  // 1. Verify exact openSync flags on normal read (both sync and async discovery).
-  for (const discover of [discoverOpenCodeRegistrations, discoverOpenCodeRegistrationsAsync]) {
-    const seenFlags = [];
-    const spyingFs = {
-      lstatSync: (...a) => fs.lstatSync(...a),
-      realpathSync: (...a) => fs.realpathSync(...a),
-      fstatSync: (...a) => fs.fstatSync(...a),
-      readSync: (...a) => fs.readSync(...a),
-      closeSync: (...a) => fs.closeSync(...a),
-      readdirSync: (...a) => fs.readdirSync(...a),
-      openSync: (target, flags, ...rest) => {
-        seenFlags.push(flags);
-        return fs.openSync(target, flags, ...rest);
-      },
-    };
-    const res = await discover({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: spyingFs });
-    assert.equal(res.issues.length, 0);
-    assert.equal(res.registrations.length, 1);
-    assert.deepEqual(seenFlags, [expectedFlags]);
-    if (fs.constants.O_NONBLOCK) {
-      assert.notEqual(seenFlags[0] & fs.constants.O_NONBLOCK, 0, 'O_NONBLOCK bit must be set on POSIX');
-    }
+  // 1. Verify exact openSync flags on normal read.
+  const seenFlags = [];
+  const spyingFs = {
+    lstatSync: (...a) => fs.lstatSync(...a),
+    realpathSync: (...a) => fs.realpathSync(...a),
+    fstatSync: (...a) => fs.fstatSync(...a),
+    readSync: (...a) => fs.readSync(...a),
+    closeSync: (...a) => fs.closeSync(...a),
+    readdirSync: (...a) => fs.readdirSync(...a),
+    openSync: (target, flags, ...rest) => {
+      seenFlags.push(flags);
+      return fs.openSync(target, flags, ...rest);
+    },
+  };
+  const res = await discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: spyingFs });
+  assert.equal(res.issues.length, 0);
+  assert.equal(res.registrations.length, 1);
+  assert.deepEqual(seenFlags, [expectedFlags]);
+  if (fs.constants.O_NONBLOCK) {
+    assert.notEqual(seenFlags[0] & fs.constants.O_NONBLOCK, 0, 'O_NONBLOCK bit must be set on POSIX');
   }
 
   // 2. FIFO swapped between lstatSync and openSync fails closed immediately without hanging or retrying, and closes fd.
-  for (const discover of [discoverOpenCodeRegistrations, discoverOpenCodeRegistrationsAsync]) {
-    let opens = 0;
-    let closes = 0;
-    const fifoFs = {
-      lstatSync: (...a) => fs.lstatSync(...a),
-      realpathSync: (...a) => fs.realpathSync(...a),
-      readdirSync: (...a) => fs.readdirSync(...a),
-      readSync: () => { throw new Error('must never read from a FIFO'); },
-      openSync: (_target, flags) => {
-        opens++;
-        assert.equal(flags, expectedFlags);
-        return 777;
-      },
-      fstatSync: fd => {
-        assert.equal(fd, 777);
-        return {
-          dev: 1n,
-          ino: 99n,
-          size: 0n,
-          mtimeNs: 1n,
-          ctimeNs: 1n,
-          isFile: () => false,
-          isFIFO: () => true,
-          isSymbolicLink: () => false,
-        };
-      },
-      closeSync: fd => {
-        assert.equal(fd, 777);
-        closes++;
-      },
-    };
-    const res = await discover({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: fifoFs });
-    assert.equal(opens, 1, 'FIFO swap must fail closed immediately without retrying');
-    assert.equal(closes, 1, 'opened FIFO descriptor must be closed in finally');
-    assert.equal(res.registrations.length, 0);
-    assert.equal(res.issues[0]?.reason, 'state_unavailable');
-  }
+  let opens = 0;
+  let closes = 0;
+  const fifoFs = {
+    lstatSync: (...a) => fs.lstatSync(...a),
+    realpathSync: (...a) => fs.realpathSync(...a),
+    readdirSync: (...a) => fs.readdirSync(...a),
+    readSync: () => { throw new Error('must never read from a FIFO'); },
+    openSync: (_target, flags) => {
+      opens++;
+      assert.equal(flags, expectedFlags);
+      return 777;
+    },
+    fstatSync: fd => {
+      assert.equal(fd, 777);
+      return {
+        dev: 1n,
+        ino: 99n,
+        size: 0n,
+        mtimeNs: 1n,
+        ctimeNs: 1n,
+        isFile: () => false,
+        isFIFO: () => true,
+        isSymbolicLink: () => false,
+      };
+    },
+    closeSync: fd => {
+      assert.equal(fd, 777);
+      closes++;
+    },
+  };
+  const swapped = await discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: fifoFs });
+  assert.equal(opens, 1, 'FIFO swap must fail closed immediately without retrying');
+  assert.equal(closes, 1, 'opened FIFO descriptor must be closed in finally');
+  assert.equal(swapped.registrations.length, 0);
+  assert.equal(swapped.issues[0]?.reason, 'state_unavailable');
 });
 
 test('R11 [C7 P2-1]: pre-connect aborts/errors/timeouts on mutating requestBounded preserve server_busy/deadline/cancelled with deliveryUnknown=false while post-connect aborts remain delivery_unconfirmed', async t => {
@@ -2121,7 +2112,7 @@ test('R13 [C6 P2-1]: unrelated corrupt sibling service-*.json never hijacks pinn
   fs.writeFileSync(path.join(stateDir, 'service-default.json'), '{corrupt-default-sibling', { mode: 0o600 });
 
   // Verify issue tagging uses a non-enumerable Symbol (zero leakage in keys/JSON).
-  const discovered = discoverOpenCodeRegistrations({ env: {}, opencode: { stateDir } });
+  const discovered = await discoverOpenCodeRegistrations({ env: {}, opencode: { stateDir } });
   assert.equal(discovered.issues.length, 2);
   for (const issue of discovered.issues) {
     assert.deepEqual(Object.keys(issue), ['reason']);

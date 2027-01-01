@@ -256,7 +256,7 @@ test('Claude MCP is plugin-only and forwards nonsecret context with supported en
   assert.doesNotMatch(JSON.stringify(codexVars), /TOKEN|PASSWORD|API_KEY/);
 });
 
-test('Codex projects a custom OpenCode state directory and service file without forwarding passwords', t => {
+test('Codex projects a custom OpenCode state directory and service file without forwarding passwords', async t => {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json')));
   const mcp = JSON.parse(fs.readFileSync(path.join(root, 'mcp.json')));
   const server = compatibilityFiles(manifest, mcp)['.codex-plugin/plugin.json'].mcpServers[PLUGIN_NAME];
@@ -267,17 +267,17 @@ test('Codex projects a custom OpenCode state directory and service file without 
   fs.writeFileSync(file, json({ url: 'http://127.0.0.1:4141', pid: process.pid, password: 'fixture' }));
   const host = { HOME: home, USERPROFILE: home, XDG_STATE_HOME: state,
     GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: 'private-a', OPENCODE_SERVER_PASSWORD: 'private-b' };
-  const discover = () => {
+  const discover = async () => {
     const env = Object.fromEntries(Object.entries(host).filter(([name]) => server.env_vars.includes(name)));
-    return discoverOpenCodeRegistrations({ env: { ...env, ...server.env } }).registrations[0];
+    return (await discoverOpenCodeRegistrations({ env: { ...env, ...server.env } })).registrations[0];
   };
-  assert.equal(discover()?.authHeader, basicAuthHeader('opencode', 'fixture'));
+  assert.equal((await discover())?.authHeader, basicAuthHeader('opencode', 'fixture'));
   delete host.XDG_STATE_HOME;
   host.GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE = file;
-  assert.equal(discover()?.source, 'file');
+  assert.equal((await discover())?.source, 'file');
   host.GOTCONTEXT_BRIDGE_OPENCODE_URL = 'http://127.0.0.1:4242';
-  assert.equal(discover()?.source, 'env');
-  assert.equal(discover()?.authHeader, basicAuthHeader('opencode', ''));
+  assert.equal((await discover())?.source, 'env');
+  assert.equal((await discover())?.authHeader, basicAuthHeader('opencode', ''));
 });
 
 test('publication metadata permits only bundled asset references and reviewed public links', () => {
