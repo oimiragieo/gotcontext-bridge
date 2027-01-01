@@ -1197,7 +1197,9 @@ test('R7-2: panelScanKey isolates NODE_DEBUG/NODE_DEBUG_NATIVE, absent vs empty 
   await runConcurrentPair(baseCtx({ ...baseEnv }), baseCtx({ ...baseEnv, HOME: '' }));
 
   // 3. config.env === process.env vs shallow copy { ...process.env } never coalesce.
-  const envKeys = ['CODEX_APP_TOOLS_PIPE_PATH', 'CLAUDE_CONFIG_DIR', 'GOTCONTEXT_BRIDGE_DAEMON'];
+  // The home folders keep a directly started test away from this machine's real chats.
+  const ownEnv = { ...baseEnv, HOME: fixture.root, USERPROFILE: fixture.root, XDG_STATE_HOME: fixture.root };
+  const envKeys = Object.keys(ownEnv);
   const savedEnv = Object.fromEntries(envKeys.map(k => [k, process.env[k]]));
   t.after(() => {
     for (const k of envKeys) {
@@ -1205,7 +1207,7 @@ test('R7-2: panelScanKey isolates NODE_DEBUG/NODE_DEBUG_NATIVE, absent vs empty 
       else process.env[k] = savedEnv[k];
     }
   });
-  Object.assign(process.env, baseEnv);
+  Object.assign(process.env, ownEnv);
   await runConcurrentPair(
     { stateDir: fixture.stateDir, registryDir: regDir, metadata: { 'x-codex-turn-metadata': { thread_id: owner } } },
     { stateDir: fixture.stateDir, registryDir: regDir, metadata: { 'x-codex-turn-metadata': { thread_id: owner } }, env: { ...process.env } },

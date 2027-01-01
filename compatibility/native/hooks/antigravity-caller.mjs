@@ -37,7 +37,7 @@ import {
   unlinkWithSharingRetry,
 } from '../lib/providers/antigravity/host.mjs';
 
-const MAX_STDIN_BYTES = 2 * 1024 * 1024;
+const MAX_STDIN_BYTES = 8 * 1024 * 1024; // the same limit as the activity hook
 const HOST_SCRIPT_URL = new URL('../scripts/antigravity-host.mjs', import.meta.url);
 const ALLOWED_HOOK_EVENTS = new Set(['SessionStart', 'PreInvocation', 'PreToolUse']);
 const DEAD_HOST_MARKER_RE = /^dead-host-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.notified$/;

@@ -200,6 +200,8 @@ test('the Antigravity caller hook also writes the status board, once per model c
   const ran = run(['--event=PreInvocation'], payload);
   assert.equal(ran.status, 0); assert.doesNotThrow(() => JSON.parse(ran.stdout));
   assert.deepEqual([one().id, one().task, one().state], ['parent', 'Fix the login bug', 'working']);
+  run(['--event=PreInvocation'], { ...payload, lastUserInput: `Second job ${'x'.repeat(2.5 * 1024 * 1024)}` });
+  assert.match(one().task, /^Second job/, 'a long prompt still reaches the board');
   run(['--event=PreInvocation'], { ...payload, conversationId: 'child', lastUserInput: '' });
   assert.deepEqual(one().subagents.map(({ id, state }) => [id, state]), [['child', 'working']]);
   run(['--event=PreInvocation'], { ...payload, conversationId: 'other', rootConversationId: 'other' }, { GOTCONTEXT_BRIDGE_ACTIVITY: 'off' });

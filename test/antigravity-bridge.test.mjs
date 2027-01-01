@@ -1838,7 +1838,7 @@ test('PreToolUse hook emits empty stdout "" across normal, ignored, malformed, o
     '',
   );
   assert.equal(await invokeCallerHook('{not valid json', hookEnv, ['--event=PreToolUse']), '');
-  assert.equal(await invokeCallerHook('x'.repeat(2 * 1024 * 1024 + 64), hookEnv, ['--event=PreToolUse']), '');
+  assert.equal(await invokeCallerHook('x'.repeat(8 * 1024 * 1024 + 64), hookEnv, ['--event=PreToolUse']), '');
   assert.equal(
     await invokeCallerHook({
       hookEventName: 'PreToolUse',
