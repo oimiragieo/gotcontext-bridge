@@ -24,6 +24,7 @@ import {
   resolveOpenCodeStateDir,
   validateLoopbackUrl,
 } from '../lib/providers/opencode/service.mjs';
+import { serveOpenCode } from './opencode-helpers.mjs';
 
 async function startStubServer(t, handler) {
   const sockets = new Set();
@@ -308,24 +309,24 @@ test('OpenCode out-of-range PIDs are damaged registrations, never evidence of st
     assert.equal(result.issues[0]?.reason, 'state_unavailable');
     assert.equal(hasLiveOrDamagedRegistration(result), true);
     const probe = await probeOpenCodeService({
-      env: {}, opencode: { url, fetch: async () => Response.json({ version: '2.6.0', pid }) },
+      env: {}, opencode: await serveOpenCode(t, { url, fetch: async () => Response.json({ version: '2.6.0', pid }) }),
     });
     assert.equal(probe.reason, 'protocol_incompatible');
   }
 });
 
-test('OpenCode info rejects explicit legacy servers and keeps arbitrary version text out of diagnostics', async () => {
-  const options = version => ({
+test('OpenCode info rejects explicit legacy servers and keeps arbitrary version text out of diagnostics', async t => {
+  const options = async version => ({
     env: {},
-    opencode: { url: 'http://127.0.0.1:4096', fetch: async () => Response.json({ version, pid: 123 }) },
+    opencode: await serveOpenCode(t, { url: 'http://127.0.0.1:4096', fetch: async () => Response.json({ version, pid: 123 }) }),
   });
   for (const legacy of ['0.9.4', 'v0.8.2-beta', '1.8.1', 'v1.9.0-beta']) {
-    const probe = await probeOpenCodeService(options(legacy));
+    const probe = await probeOpenCodeService(await options(legacy));
     assert.equal(probe.reason, 'protocol_incompatible');
-    await assert.rejects(resolveLiveOpenCodeService(options(legacy)), error => error.reason === probe.reason);
+    await assert.rejects(resolveLiveOpenCodeService(await options(legacy)), error => error.reason === probe.reason);
   }
   for (const version of ['unknown', 'custom_build_marker', '2.6.0-beta+custom_build_marker']) {
-    const probe = await probeOpenCodeService(options(version));
+    const probe = await probeOpenCodeService(await options(version));
     assert.equal(probe.reachable, true);
     assert.equal(probe.version, version.startsWith('2.') ? '2.6.0' : 'unknown');
     assert.doesNotMatch(JSON.stringify(probe), /custom_build_marker/);
@@ -609,7 +610,7 @@ test('security H1: bypasses HTTP_PROXY/NODE_USE_ENV_PROXY, blocks NODE_DEBUG=htt
   assert.equal(nonStrictProbe.reason, 'route_unverified');
 });
 
-test('security H2 & L10d: stalled 200 OK body aborts promptly on timeoutMs and AbortSignal (both node:http and fetchImpl), and rejects invalid UTF-8', async t => {
+test('security H2 & L10d: stalled 200 OK body aborts promptly on timeoutMs and AbortSignal and rejects invalid UTF-8', async t => {
   let mode = 'stall';
   const stub = await startStubServer(t, (_req, res) => {
     if (mode === 'stall') {
@@ -648,35 +649,13 @@ test('security H2 & L10d: stalled 200 OK body aborts promptly on timeoutMs and A
   );
   assert.ok(Date.now() - t1 < 3000, 'parent AbortSignal must cancel stalled body promptly');
 
-  // 3. Injected fetchImpl with stalled ReadableStream cancels reader and aborts within timeoutMs.
-  let cancelled = false;
-  const stalledFetch = async () => ({
-    status: 200,
-    body: {
-      getReader() {
-        return {
-          read() { return new Promise(() => {}); },
-          async cancel() { cancelled = true; },
-          releaseLock() {},
-        };
-      },
-    },
-  });
-  const t2 = Date.now();
-  await assert.rejects(
-    requestBounded(`${stub.url}/api/info`, { timeoutMs: 100, fetchImpl: stalledFetch }),
-    err => err.code === 'OPENCODE_TIMEOUT',
-  );
-  assert.equal(cancelled, true, 'reader.cancel() must be invoked on timeout');
-  assert.ok(Date.now() - t2 < 3000);
-
-  // 4. Invalid UTF-8 bytes fail closed as protocol_incompatible (fatal TextDecoder).
+  // 3. Invalid UTF-8 bytes fail closed as protocol_incompatible (fatal TextDecoder).
   mode = 'bad_utf8';
   const badUtf8 = await probeOpenCodeService({ opencode: { url: stub.url } });
   assert.equal(badUtf8.reachable, false);
   assert.equal(badUtf8.reason, 'protocol_incompatible');
 
-  // 5. pid: 0 in /api/info is invalid and rejected (L10a).
+  // 4. pid: 0 in /api/info is invalid and rejected (L10a).
   mode = 'pid_zero';
   const pidZero = await probeOpenCodeService({ opencode: { url: stub.url } });
   assert.equal(pidZero.reachable, false);
@@ -1060,18 +1039,13 @@ test('C5-P2#5: parseLoopbackRequestUrl and requestBounded accept explicit loopba
   for (const origin of ['http://127.0.0.1:80', 'http://localhost:80', 'http://[::1]:80']) {
     let seenUrl = null;
     const probed = await probeOpenCodeService({
-      opencode: {
+      opencode: await serveOpenCode(t, {
         url: origin,
         fetch: async url => {
           seenUrl = url;
-          return {
-            status: 200,
-            async arrayBuffer() {
-              return Buffer.from(JSON.stringify({ version: '2.5.0', pid: process.pid }), 'utf8');
-            },
-          };
+          return Response.json({ version: '2.5.0', pid: process.pid });
         },
-      },
+      }),
     });
     assert.equal(probed.reachable, true, origin);
     assert.equal(probed.version, '2.5.0', origin);
@@ -1109,15 +1083,13 @@ test('C5-P2#5: parseLoopbackRequestUrl and requestBounded accept explicit loopba
     httpMock.mock.restore();
   }
 
-  // 5. Implicit-port URL in requestBounded fails before invoking fetchImpl.
-  let fetchCalled = false;
+  // 5. Implicit-port URL in requestBounded fails before any request.
+  const implicitPortMock = t.mock.method(http, 'request');
   await assert.rejects(
-    requestBounded('http://127.0.0.1/api/info', {
-      fetchImpl: async () => { fetchCalled = true; return { status: 200 }; },
-    }),
+    requestBounded('http://127.0.0.1/api/info'),
     err => err.reason === 'invalid_argument' && err.deliveryUnknown === false,
   );
-  assert.equal(fetchCalled, false);
+  assert.equal(implicitPortMock.mock.callCount(), 0);
 });
 
 test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS ino/size/mtimeNs/ctimeNs and bytesRead===opened.size, and preserves BigInt POSIX checks', async t => {
@@ -1310,33 +1282,25 @@ test('R9 [C7 P2-6]: requestBounded tags pre-dispatch abort/budget errors with de
 
   // 3. !(budget >= 1) (timeoutMs <= 0 with healthy signal) attaches deliveryUnknown: false and reason: 'deadline', never touching http.request.
   {
-    let fetchCalled = false;
+    const reqMock = t.mock.method(http, 'request');
     for (const badTimeout of [0, -10, Number.NaN]) {
       await assert.rejects(
         requestBounded('http://127.0.0.1:4096/api/session/ses_1/prompt', {
           method: 'POST',
           body: '{}',
           timeoutMs: badTimeout,
-          fetchImpl: async () => { fetchCalled = true; return { status: 200 }; },
         }),
         err => err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline' && err.deliveryUnknown === false,
         `timeoutMs=${String(badTimeout)} must reject pre-dispatch with deliveryUnknown=false & reason=deadline`,
       );
     }
-    assert.equal(fetchCalled, false);
+    assert.equal(reqMock.mock.callCount(), 0);
+    reqMock.mock.restore();
   }
 
   // 4. sendOpenCodePrompt preserves non-delivery (deliveryUnknown: false, reason: 'deadline') when POST requestBounded fails pre-dispatch budget check.
   {
     let postAttempted = false;
-    const opencode = {
-      url: 'http://127.0.0.1:4351',
-      fetch: async (url, { method }) => {
-        if (url.endsWith('/api/info')) return Response.json({ version: '2.6.0', pid: process.pid });
-        if (method === 'POST') postAttempted = true;
-        return Response.json({});
-      },
-    };
     const stubCall = startCall({ deadlineMs: 10_000 });
     try {
       // Simulate a timeoutMs of 0 reaching POST after /api/info succeeded via mocked timeoutMs:
@@ -1354,16 +1318,17 @@ test('R9 [C7 P2-6]: requestBounded tags pre-dispatch abort/budget errors with de
             messageId: 'msg-budget-pre',
             text: 'Never sent',
             signal: stubCall.signal,
-            opencode: {
-              url: opencode.url,
-              fetch: async (url, opts) => {
+            opencode: await serveOpenCode(t, {
+              url: 'http://127.0.0.1:4351',
+              fetch: async (url, { method }) => {
                 if (url.endsWith('/api/info')) {
                   infoCalls++;
                   return Response.json({ version: '2.6.0', pid: process.pid });
                 }
-                return opencode.fetch(url, opts);
+                if (method === 'POST') postAttempted = true;
+                return Response.json({});
               },
-            },
+            }),
           }),
           err => err.reason === 'deadline' && err.deliveryUnknown === false,
         );
@@ -1856,7 +1821,7 @@ test('R11 [C7 P2-1]: pre-connect aborts/errors/timeouts on mutating requestBound
 });
 
 test('R12 [C6 P1-1]: requestBounded skips competing local timer when call deadline binds, uses Math.ceil for local timeout, and prefers BRIDGE_DEADLINE when remainingMs <= 0', async t => {
-  // 1. When signal call deadline binds (remainingMs <= timeoutMs), no competing local setTimeout is armed (node:http and fetchImpl).
+  // 1. When signal call deadline binds (remainingMs <= timeoutMs), no competing local setTimeout is armed.
   {
     const origSetTimeout = globalThis.setTimeout;
     const makePendingHttpMock = () => t.mock.method(http, 'request', () => {
@@ -1895,39 +1860,6 @@ test('R12 [C6 P1-1]: requestBounded skips competing local timer when call deadli
         reqMock.mock.restore();
       }
     }
-
-    // (b) fetchImpl path
-    {
-      const call = startCall({ deadlineMs: 40 });
-      const keepAlive = origSetTimeout(() => {}, 2_000);
-      let localTimersArmed = 0;
-      const timerMock = t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
-        localTimersArmed++;
-        return origSetTimeout(fn, ms, ...args);
-      });
-      const pendingFetch = (_url, { signal }) => new Promise((_resolve, reject) => {
-        const onAbort = () => reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
-        if (signal?.aborted) onAbort();
-        else signal?.addEventListener('abort', onAbort, { once: true });
-      });
-      try {
-        await assert.rejects(
-          requestBounded('http://127.0.0.1:4372/api/info', {
-            method: 'GET',
-            signal: call.signal,
-            timeoutMs: 5_000,
-            fetchImpl: pendingFetch,
-          }),
-          err => err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline',
-        );
-        assert.equal(localTimersArmed, 0, 'fetchImpl must not arm a competing local timer when call deadline binds');
-        assert.equal(getEventListeners(call.signal, 'abort').length, 0);
-      } finally {
-        timerMock.mock.restore();
-        clearTimeout(keepAlive);
-        call.dispose();
-      }
-    }
   }
 
   // 2. When local timeout binds (!deadlineBinds), setTimeout uses Math.max(1, Math.ceil(timeoutMs)) rather than truncating floats.
@@ -1961,35 +1893,6 @@ test('R12 [C6 P1-1]: requestBounded skips competing local timer when call deadli
         timerMock.mock.restore();
         clearTimeout(keepAlive);
         reqMock.mock.restore();
-      }
-    }
-
-    // (b) fetchImpl path
-    {
-      const armedDelays = [];
-      const keepAlive = origSetTimeout(() => {}, 2_000);
-      const timerMock = t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
-        armedDelays.push(ms);
-        return origSetTimeout(fn, ms, ...args);
-      });
-      const pendingFetch = (_url, { signal }) => new Promise((_resolve, reject) => {
-        const onAbort = () => reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
-        if (signal?.aborted) onAbort();
-        else signal?.addEventListener('abort', onAbort, { once: true });
-      });
-      try {
-        await assert.rejects(
-          requestBounded('http://127.0.0.1:4374/api/info', {
-            method: 'GET',
-            timeoutMs: 25.2,
-            fetchImpl: pendingFetch,
-          }),
-          err => err.code === 'OPENCODE_TIMEOUT',
-        );
-        assert.deepEqual(armedDelays, [26], 'fetchImpl local timeout must ceil fractional timeoutMs');
-      } finally {
-        timerMock.mock.restore();
-        clearTimeout(keepAlive);
       }
     }
   }
@@ -2034,40 +1937,6 @@ test('R12 [C6 P1-1]: requestBounded skips competing local timer when call deadli
         nowMock.mock.restore();
       }
     }
-
-    // (b) fetchImpl GET
-    {
-      let fakeNow = baseNow;
-      const nowMock = t.mock.method(performance, 'now', () => fakeNow);
-      const call = startCall({ deadlineMs: 500, startedAt: fakeNow });
-      const keepAlive = origSetTimeout(() => {}, 2_000);
-      const pendingFetch = (_url, { signal }) => new Promise((_resolve, reject) => {
-        const onAbort = () => reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
-        if (signal?.aborted) onAbort();
-        else signal?.addEventListener('abort', onAbort, { once: true });
-      });
-      const timerMock = t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => origSetTimeout(() => {
-        fakeNow += 600;
-        fn(...args);
-      }, Math.min(ms, 15)));
-      try {
-        await assert.rejects(
-          requestBounded('http://127.0.0.1:4376/api/info', {
-            method: 'GET',
-            signal: call.signal,
-            timeoutMs: 20,
-            fetchImpl: pendingFetch,
-          }),
-          err => err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline',
-        );
-        assert.equal(call.signal.aborted, false, 'fetchImpl deadline classification must win even before signal.aborted flips');
-      } finally {
-        timerMock.mock.restore();
-        clearTimeout(keepAlive);
-        call.dispose();
-        nowMock.mock.restore();
-      }
-    }
   }
 });
 
@@ -2087,7 +1956,7 @@ test('R12 [C6 P2-1]: resolveLiveOpenCodeService fails fast with serviceChanged o
     await assert.rejects(
       resolveLiveOpenCodeService({
         env: {},
-        opencode: {
+        opencode: await serveOpenCode(t, {
           stateDir,
           fetch: async () => {
             fetchCalls++;
@@ -2097,7 +1966,7 @@ test('R12 [C6 P2-1]: resolveLiveOpenCodeService fails fast with serviceChanged o
             isAliveCalls++;
             return restartedAlive;
           },
-        },
+        }),
         expectedService: {
           origin: 'http://127.0.0.1:4391',
           source: 'disk',
@@ -2120,10 +1989,12 @@ test('R12 [C6 P2-1]: resolveLiveOpenCodeService fails fast with serviceChanged o
     await assert.rejects(
       resolveLiveOpenCodeService({
         env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4392' },
-        fetchImpl: async () => {
-          fetchCalls++;
-          return Response.json({ version: '2.6.0', pid: 22222 });
-        },
+        opencode: await serveOpenCode(t, {
+          fetch: async () => {
+            fetchCalls++;
+            return Response.json({ version: '2.6.0', pid: 22222 });
+          },
+        }),
         expectedService: {
           origin: 'http://127.0.0.1:4392',
           source: 'env',
@@ -2174,13 +2045,13 @@ test('R13 [C6 P1-1]: isStopError and sub-millisecond remaining call deadline pro
       assert.equal(call.signal.aborted, false);
 
       let fetchCalls = 0;
-      const opencode = {
+      const opencode = await serveOpenCode(t, {
         stateDir,
         fetch: async () => {
           fetchCalls++;
           return Response.json({ pid: process.pid, version: '2.6.0' });
         },
-      };
+      });
 
       await assert.rejects(
         probeOpenCodeService({ env: {}, signal: call.signal, opencode }),
@@ -2212,13 +2083,13 @@ test('R13 [C6 P1-1]: isStopError and sub-millisecond remaining call deadline pro
         resolveLiveOpenCodeService({
           env: {},
           signal: call.signal,
-          opencode: {
+          opencode: await serveOpenCode(t, {
             stateDir,
             fetch: async url => {
               probedPorts.push(new URL(url).port);
               return Response.json({ pid: process.pid, version: '2.6.0' });
             },
-          },
+          }),
           readSession: async service => {
             fakeNow = baseNow + 499.6;
             assert.ok(remainingMs(call.signal) > 0 && remainingMs(call.signal) < 1);
@@ -2226,7 +2097,6 @@ test('R13 [C6 P1-1]: isStopError and sub-millisecond remaining call deadline pro
             return requestBounded(`${service.origin}/api/session/ses_subms`, {
               method: 'GET',
               signal: call.signal,
-              fetchImpl: async () => Response.json({ data: { id: 'ses_subms' } }),
             });
           },
         }),
@@ -2263,11 +2133,11 @@ test('R13 [C6 P2-1]: unrelated corrupt sibling service-*.json never hijacks pinn
   await assert.rejects(
     resolveLiveOpenCodeService({
       env: {},
-      opencode: {
+      opencode: await serveOpenCode(t, {
         stateDir,
         fetch: async () => Response.json({ pid: 22222, version: '2.6.0' }),
         isAlive: () => true,
-      },
+      }),
       expectedService: {
         origin: 'http://127.0.0.1:4395',
         source: 'disk',
@@ -2284,11 +2154,11 @@ test('R13 [C6 P2-1]: unrelated corrupt sibling service-*.json never hijacks pinn
   await assert.rejects(
     resolveLiveOpenCodeService({
       env: {},
-      opencode: {
+      opencode: await serveOpenCode(t, {
         stateDir,
         fetch: async () => new Response('starting', { status: 503 }),
         isAlive: () => true,
-      },
+      }),
       expectedService: {
         origin: 'http://127.0.0.1:4395',
         source: 'disk',

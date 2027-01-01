@@ -19,6 +19,7 @@ import {
 import { basicAuthHeader } from '../lib/providers/opencode/service.mjs';
 import { listPanelCatalog } from '../lib/providers/opencode/index.mjs';
 import { nativeFixture } from './native-helpers.mjs';
+import { serveOpenCode } from './opencode-helpers.mjs';
 
 async function startOpenCodeStub(t, handler) {
   const sockets = new Set();
@@ -176,7 +177,7 @@ test('OpenCode panel paginates channels separately and never forwards a stale cu
   register(primary, 4111);
   register(path.join(stateDir, 'service-beta.json'), 4112);
   const requests = [];
-  const opencode = {
+  const opencode = await serveOpenCode(t, {
     stateDir,
     fetch: async url => {
       const { port, pathname, searchParams } = new URL(url);
@@ -186,7 +187,7 @@ test('OpenCode panel paginates channels separately and never forwards a stale cu
       requests.push([port, cursor]);
       return Response.json({ data: [{ id: 'ses_' + port }], cursor: { next: port === '4111' && !cursor ? 'opaque' : null } });
     },
-  };
+  });
   const page = cursor => listPanelCatalog({ config: { env: {}, opencode }, cursor });
   const first = await page();
   assert.ok(first.next_cursor);
@@ -204,13 +205,13 @@ test('OpenCode panel paginates channels separately and never forwards a stale cu
   assert.deepEqual(requests, []);
 });
 
-test('OpenCode listing applies the requested limit after filtering even when the service overreturns', async () => {
+test('OpenCode listing applies the requested limit after filtering even when the service overreturns', async t => {
   const data = [{ id: 'ses_child', parentID: 'ses_main' }, { id: 'ses_main' }, { id: 'ses_extra' }];
-  const opencode = {
+  const opencode = await serveOpenCode(t, {
     url: 'http://127.0.0.1:4096',
     fetch: async url => Response.json(url.endsWith('/api/info') ? { version: '2.6.0', pid: 123 }
       : url.endsWith('/active') ? { data: {} } : { data }),
-  };
+  });
   const result = await listOpenCodeSessions({ env: {}, limit: 1, opencode });
   assert.deepEqual(result.conversations.map(row => row.id), ['ses_main']);
 });
@@ -266,16 +267,16 @@ test('getOpenCodeSession identifies root, child/subagent, archived, 404, and 401
   );
 });
 
-test('OpenCode only acknowledges the submitted prompt in its target session', async () => {
+test('OpenCode only acknowledges the submitted prompt in its target session', async t => {
   const sessionId = 'ses_target';
-  const send = patch => sendOpenCodePrompt({
+  const send = async patch => sendOpenCodePrompt({
     env: {}, sessionId, messageId: 'message', text: 'test',
-    opencode: {
+    opencode: await serveOpenCode(t, {
       url: 'http://127.0.0.1:4096',
       fetch: async (url, { body }) => Response.json(url.endsWith('/api/info')
         ? { version: '2.6.0', pid: 123 }
         : { data: { id: JSON.parse(body).id, sessionID: sessionId, ...patch } }),
-    },
+    }),
   });
   for (const patch of [{ id: 'msg_another' }, { sessionID: 'ses_other' }]) {
     await assert.rejects(send(patch), error =>
@@ -537,15 +538,15 @@ test('OpenCode localhost pins the verified address across GET, recheck and POST,
   assert.deepEqual(connections, ['GET', 'GET', 'GET', 'POST', 'GET', 'POST'].map(method => [method, '127.0.0.1']));
 });
 
-test('OpenCode fetch redirect after admitting a POST leaves delivery unconfirmed', async () => {
+test('OpenCode redirect after admitting a POST leaves delivery unconfirmed', async t => {
   const calls = [];
-  const opencode = {
+  const opencode = await serveOpenCode(t, {
     url: 'http://127.0.0.1:4111',
     fetch: async (_url, { method }) => {
       calls.push(method);
       return method === 'POST' ? new Response(null, { status: 303 }) : Response.json({ version: '2.6.0', pid: process.pid });
     },
-  };
+  });
   await assert.rejects(sendOpenCodePrompt({
     env: {}, opencode, sessionId: 'ses_redirect', messageId: 'msg_redirect', text: 'test',
   }), { reason: 'delivery_unconfirmed', deliveryUnknown: true });
@@ -1212,7 +1213,7 @@ test('R9 [C6 P1-1]: fetchSessionsPage bounds /api/session/active below call dead
     let activeCalls = 0;
     let activeTimerMs = null;
     const origSetTimeout = globalThis.setTimeout;
-    const fastOpencode = {
+    const fastOpencode = await serveOpenCode(t, {
       url: 'http://127.0.0.1:4194',
       fetch: url => {
         const { pathname } = new URL(url);
@@ -1223,7 +1224,7 @@ test('R9 [C6 P1-1]: fetchSessionsPage bounds /api/session/active below call dead
         }
         return Promise.resolve(Response.json({ data: [{ id: 'ses_tight_ok', title: 'Tight OK' }], cursor: { next: null } }));
       },
-    };
+    });
 
     // 2a. With 1_600ms call deadline and 8_000ms readTimeoutMs, activeBudget is strictly <= rem - 500 (<= 1_100ms, < 2_500ms).
     const midCall = startCall({ deadlineMs: 1_600 });
@@ -1256,36 +1257,41 @@ test('R9 [C6 P1-1]: fetchSessionsPage bounds /api/session/active below call dead
   // 3. When /api/session returns status !== 200 or rejects, activeController aborts /api/session/active immediately.
   {
     for (const failMode of ['status_500', 'reject_reset']) {
-      let activeAborted = false;
       let activeStarted = false;
-      const opencode = {
+      let onActiveStart;
+      const activeStart = new Promise(resolve => { onActiveStart = resolve; });
+      let onActiveAbort;
+      const activeAbort = new Promise(resolve => { onActiveAbort = resolve; });
+      const opencode = await serveOpenCode(t, {
         url: 'http://127.0.0.1:4195',
-        fetch: (url, { signal }) => {
+        fetch: async (url, { signal }) => {
           const { pathname } = new URL(url);
-          if (pathname === '/api/info') return Promise.resolve(Response.json({ version: '2.6.0', pid: process.pid }));
+          if (pathname === '/api/info') return Response.json({ version: '2.6.0', pid: process.pid });
           if (pathname === '/api/session/active') {
             activeStarted = true;
+            onActiveStart();
             return new Promise((_resolve, reject) => {
               const onAbort = () => {
-                activeAborted = true;
+                onActiveAbort();
                 reject(Object.assign(new Error('aborted'), { name: 'AbortError' }));
               };
               if (signal?.aborted) onAbort();
               else signal?.addEventListener('abort', onAbort, { once: true });
             });
           }
-          if (failMode === 'status_500') return Promise.resolve(new Response('boom', { status: 500 }));
-          return Promise.reject(Object.assign(new Error('reset'), { code: 'ECONNRESET' }));
+          await activeStart;
+          if (failMode === 'status_500') return new Response('boom', { status: 500 });
+          throw Object.assign(new Error('reset'), { code: 'ECONNRESET' });
         },
-      };
+      });
       const t0 = Date.now();
       await assert.rejects(
         listOpenCodeSessions({ env: {}, opencode, timeoutMs: 8_000 }),
         err => err.reason === 'route_unavailable',
       );
+      await activeAbort; // activeController must abort immediately; the elapsed check below bounds this wait.
       const elapsed = Date.now() - t0;
       assert.equal(activeStarted, true, `${failMode}: active probe started`);
-      assert.equal(activeAborted, true, `${failMode}: activeController must abort immediately`);
       assert.ok(elapsed < 500, `${failMode}: must not wait for active timeout (took ${elapsed}ms)`);
     }
   }
@@ -1303,7 +1309,7 @@ test('R9 [C6 P1-4]: getOpenCodeSession refreshes disk discovery once on target_u
 
   const requests = [];
   let spawnBetaOnFirstMiss = true;
-  const opencode = {
+  const opencode = await serveOpenCode(t, {
     stateDir,
     fetch: async url => {
       const { port, pathname } = new URL(url);
@@ -1321,7 +1327,7 @@ test('R9 [C6 P1-4]: getOpenCodeSession refreshes disk discovery once on target_u
       }
       return new Response(null, { status: 404 });
     },
-  };
+  });
 
   // 1. New channel appears on disk after initial discovery -> retries once and finds session.
   const found = await getOpenCodeSession({ env: {}, sessionId: 'ses_newly_registered', opencode });
@@ -1344,7 +1350,7 @@ test('R9 [C6 P1-4]: getOpenCodeSession refreshes disk discovery once on target_u
 
   // 3. Corrupt sibling file appears on disk (issues.length changes 0 -> 1) -> retries once and fails closed with state_unavailable.
   let corruptOnMiss = true;
-  const opencodeCorrupt = {
+  const opencodeCorrupt = await serveOpenCode(t, {
     stateDir,
     fetch: async url => {
       const { port, pathname } = new URL(url);
@@ -1355,7 +1361,7 @@ test('R9 [C6 P1-4]: getOpenCodeSession refreshes disk discovery once on target_u
       }
       return new Response(null, { status: 404 });
     },
-  };
+  });
   await assert.rejects(
     getOpenCodeSession({ env: {}, sessionId: 'ses_missing_corrupt', opencode: opencodeCorrupt }),
     err => err.reason === 'state_unavailable',
@@ -1371,7 +1377,7 @@ test('R9 [C6 P2-1, P2-2, P2-3]: pinned pagination ignores unrelated corrupt sibl
     }), { mode: 0o600 });
 
     let infoMode = 'ok';
-    const opencode = {
+    const opencode = await serveOpenCode(t, {
       stateDir,
       fetch: async (url, { signal }) => {
         const { pathname } = new URL(url);
@@ -1393,7 +1399,7 @@ test('R9 [C6 P2-1, P2-2, P2-3]: pinned pagination ignores unrelated corrupt sibl
         if (pathname === '/api/session/active') return Response.json({});
         return Response.json({ data: [{ id: 'ses_p1' }], cursor: { next: 'cur_p2' } });
       },
-    };
+    });
 
     const page1 = await listOpenCodeSessions({ env: {}, opencode });
     assert.ok(page1.nextCursor);
@@ -1437,7 +1443,7 @@ test('R9 [C6 P2-1, P2-2, P2-3]: pinned pagination ignores unrelated corrupt sibl
     writeCh('service-gamma.json', 4324);
 
     const visitedPorts = [];
-    const opencode = {
+    const opencode = await serveOpenCode(t, {
       stateDir,
       fetch: async url => {
         const { port, pathname, searchParams } = new URL(url);
@@ -1448,7 +1454,7 @@ test('R9 [C6 P2-1, P2-2, P2-3]: pinned pagination ignores unrelated corrupt sibl
         const next = port === '4322' && !searchParams.get('cursor') ? 'alpha_p2' : null;
         return Response.json({ data: [{ id: `ses_${port}_${next ?? 'end'}` }], cursor: { next } });
       },
-    };
+    });
 
     // Page 1: service.json (default) finishes -> transition cursor (!page.cursor).
     const p1 = await listOpenCodeSessions({ env: {}, opencode });
@@ -1503,7 +1509,7 @@ test('R9 [C6 P2-1, P2-2, P2-3]: pinned pagination ignores unrelated corrupt sibl
 
   // 3. [C6 P2-3] Non-advancing upstream cursor is rejected as protocol_incompatible (liveServiceError: true).
   {
-    const opencode = {
+    const opencode = await serveOpenCode(t, {
       url: 'http://127.0.0.1:4331',
       fetch: async url => {
         const { pathname } = new URL(url);
@@ -1511,7 +1517,7 @@ test('R9 [C6 P2-1, P2-2, P2-3]: pinned pagination ignores unrelated corrupt sibl
         if (pathname === '/api/session/active') return Response.json({});
         return Response.json({ data: [{ id: 'ses_loop_1' }], cursor: { next: 'stuck_cursor_token' } });
       },
-    };
+    });
     const p1 = await listOpenCodeSessions({ env: {}, opencode });
     assert.ok(p1.nextCursor);
     await assert.rejects(
@@ -1672,7 +1678,7 @@ test('R10 [C6 P1-1]: vanished channel pagination uses service-${channel}.json so
     writeCh('service-v2.json', 4404);
 
     const visited = [];
-    const opencode = {
+    const opencode = await serveOpenCode(t, {
       stateDir,
       fetch: async url => {
         const { port, pathname } = new URL(url);
@@ -1681,7 +1687,7 @@ test('R10 [C6 P1-1]: vanished channel pagination uses service-${channel}.json so
         visited.push(port);
         return Response.json({ data: [{ id: `ses_${port}` }], cursor: { next: null } });
       },
-    };
+    });
 
     // Page 1 visits dev-1 (first on disk: '-' < '.')
     const p1 = await listOpenCodeSessions({ env: {}, opencode });
@@ -1732,7 +1738,7 @@ test('R10 [C6 P1-1]: vanished channel pagination uses service-${channel}.json so
 
     const win32 = win32StateDirShim(realStateDir);
     const visited = [];
-    const opencode = {
+    const opencode = await serveOpenCode(t, {
       stateDir: win32.stateDir,
       fs: win32.fsImpl,
       fetch: async url => {
@@ -1742,7 +1748,7 @@ test('R10 [C6 P1-1]: vanished channel pagination uses service-${channel}.json so
         visited.push(port);
         return Response.json({ data: [{ id: `ses_${port}` }], cursor: { next: null } });
       },
-    };
+    });
 
     const p1 = await listOpenCodeSessions({ env: {}, opencode, platform: 'win32' });
     assert.deepEqual(p1.conversations.map(c => c.id), ['ses_4411']);
@@ -1785,12 +1791,12 @@ test('R10 [C6 P2-1]: initial paginated listing warns when sibling registrations 
   };
 
   // 1. listOpenCodeSessions warns on initial page (!page && discovered.issues.length > 0), not on page 2.
-  const page1 = await listOpenCodeSessions({ env: {}, opencode: { stateDir: ocDir, fetch } });
+  const page1 = await listOpenCodeSessions({ env: {}, opencode: await serveOpenCode(t, { stateDir: ocDir, fetch }) });
   assert.deepEqual(page1.conversations.map(c => c.id), ['ses_4421']);
   assert.ok(page1.nextCursor);
   assert.deepEqual(page1.warnings, [OPENCODE_REGISTRATION_ISSUES_WARNING]);
 
-  const page2 = await listOpenCodeSessions({ env: {}, opencode: { stateDir: ocDir, fetch }, cursor: page1.nextCursor });
+  const page2 = await listOpenCodeSessions({ env: {}, opencode: await serveOpenCode(t, { stateDir: ocDir, fetch }), cursor: page1.nextCursor });
   assert.deepEqual(page2.conversations.map(c => c.id), ['ses_4422']);
   assert.equal(page2.nextCursor, null);
   assert.deepEqual(page2.warnings, []);
@@ -1798,7 +1804,7 @@ test('R10 [C6 P2-1]: initial paginated listing warns when sibling registrations 
   // 2. listPanelCatalog forwards the allowlisted registration warning into warnings & publicWarnings on page 1,
   //    and strips non-allowlisted raw warnings from custom seams.
   const panelPage1 = await listPanelCatalog({
-    config: { env: {}, opencode: { stateDir: ocDir, fetch } },
+    config: { env: {}, opencode: await serveOpenCode(t, { stateDir: ocDir, fetch }) },
     exchange: { contacts: new Map(), orders: new Map(), warnings: [] },
   });
   assert.deepEqual(panelPage1.sessions.map(s => s.session_id), ['ses_4421']);
@@ -1807,7 +1813,7 @@ test('R10 [C6 P2-1]: initial paginated listing warns when sibling registrations 
   assert.deepEqual(panelPage1.publicWarnings, [OPENCODE_REGISTRATION_ISSUES_WARNING]);
 
   const panelPage2 = await listPanelCatalog({
-    config: { env: {}, opencode: { stateDir: ocDir, fetch } },
+    config: { env: {}, opencode: await serveOpenCode(t, { stateDir: ocDir, fetch }) },
     exchange: { contacts: new Map(), orders: new Map(), warnings: [] },
     cursor: panelPage1.next_cursor,
   });
@@ -1850,7 +1856,7 @@ test('R11 [C6 P1-3]: multi-channel session lookup continues past channel-1 503/4
   ]) {
     let channel2HasSession = true;
     const seen = [];
-    const opencode = {
+    const opencode = await serveOpenCode(t, {
       stateDir,
       fetch: async (url, { signal }) => {
         const { port, pathname } = new URL(url);
@@ -1874,7 +1880,7 @@ test('R11 [C6 P1-3]: multi-channel session lookup continues past channel-1 503/4
         }
         return new Response(null, { status: 404 });
       },
-    };
+    });
 
     // 1. Healthy channel 2 owns the session -> resolves despite channel 1 failing /api/session/:id.
     const found = await getOpenCodeSession({ env: {}, sessionId: 'ses_on_ch2', opencode, timeoutMs: 80 });
@@ -1901,14 +1907,14 @@ test('R11 [C6 P1-3]: multi-channel session lookup continues past channel-1 503/4
   await assert.rejects(
     resolveLiveOpenCodeService({
       env: {},
-      opencode: {
+      opencode: await serveOpenCode(t, {
         stateDir,
         fetch: async url => {
           const { port } = new URL(url);
           probed.push(port);
           return Response.json({ pid: process.pid, version: '2.6.0' });
         },
-      },
+      }),
       readSession: async () => {
         const err = new Error('blocked');
         err.reason = 'access_denied';
@@ -1935,7 +1941,7 @@ test('R11 [C6 P2-1]: primary service.json and sibling service-default.json keep 
     writeCh('service-gamma.json', 4474);
 
     const visited = [];
-    const opencode = {
+    const opencode = await serveOpenCode(t, {
       stateDir,
       fetch: async url => {
         const { port, pathname } = new URL(url);
@@ -1944,7 +1950,7 @@ test('R11 [C6 P2-1]: primary service.json and sibling service-default.json keep 
         visited.push(port);
         return Response.json({ data: [{ id: `ses_${port}` }], cursor: { next: null } });
       },
-    };
+    });
 
     // Page 1: primary service.json (sortKey: '').
     const p1 = await listOpenCodeSessions({ env: {}, opencode });
@@ -1986,7 +1992,7 @@ test('R11 [C6 P2-1]: primary service.json and sibling service-default.json keep 
     writeCh('service-default.json', 4481);
 
     const visited = [];
-    const opencode = {
+    const opencode = await serveOpenCode(t, {
       stateDir,
       fetch: async url => {
         const { port, pathname } = new URL(url);
@@ -1995,7 +2001,7 @@ test('R11 [C6 P2-1]: primary service.json and sibling service-default.json keep 
         visited.push(port);
         return Response.json({ data: [{ id: `ses_${port}` }], cursor: { next: null } });
       },
-    };
+    });
 
     const p1 = await listOpenCodeSessions({ env: {}, opencode });
     assert.deepEqual(p1.conversations.map(c => c.id), ['ses_4481']);
@@ -2033,7 +2039,7 @@ test('R13 [C6 P1-1]: sub-millisecond remaining call deadline propagates BRIDGE_D
           env: {},
           sessionId: 'ses_r13_subms',
           signal: call.signal,
-          opencode: {
+          opencode: await serveOpenCode(t, {
             stateDir,
             fetch: async url => {
               const parsed = new URL(url);
@@ -2045,7 +2051,7 @@ test('R13 [C6 P1-1]: sub-millisecond remaining call deadline propagates BRIDGE_D
               }
               return Response.json({ data: { id: 'ses_r13_subms' } });
             },
-          },
+          }),
         }),
         err => err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline',
       );
@@ -2070,7 +2076,7 @@ test('R13 [C6 P1-1]: sub-millisecond remaining call deadline propagates BRIDGE_D
         listOpenCodeSessions({
           env: {},
           signal: call.signal,
-          opencode: {
+          opencode: await serveOpenCode(t, {
             stateDir,
             fetch: async url => {
               const parsed = new URL(url);
@@ -2081,7 +2087,7 @@ test('R13 [C6 P1-1]: sub-millisecond remaining call deadline propagates BRIDGE_D
               }
               return Response.json({ data: [], cursor: { next: null } });
             },
-          },
+          }),
         }),
         err => err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline',
       );
@@ -2109,7 +2115,7 @@ test('R13 [C6 P1-1]: sub-millisecond remaining call deadline propagates BRIDGE_D
           collectChannels: true,
           paginate: false,
           signal: call.signal,
-          opencode: {
+          opencode: await serveOpenCode(t, {
             stateDir,
             fetch: async url => {
               const parsed = new URL(url);
@@ -2124,7 +2130,7 @@ test('R13 [C6 P1-1]: sub-millisecond remaining call deadline propagates BRIDGE_D
               fakeNow = baseNow + 499.6;
               return Response.json({ data: [{ id: 'ses_ch1_ok', title: 'Ch1' }], cursor: { next: null } });
             },
-          },
+          }),
         }),
         err => err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline',
       );
