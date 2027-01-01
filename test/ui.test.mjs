@@ -1365,7 +1365,7 @@ test('security M7: 12s quiet poll preserves page-2+ live OpenCode sessions while
   assert.match(findRow('opencode', 'ses_p2_live').textContent, /Not open/);
 });
 
-test('Wave 2 pending_cursor_apps: Claude-only next_cursor immediately demotes closed OpenCode sessions, multi-provider cursor preserves page-2 live OpenCode and generalizes Load more copy, and appInfo.version is 3.1.0', async () => {
+test('Wave 2 pending_cursor_apps: Claude-only next_cursor immediately demotes closed OpenCode sessions, multi-provider cursor preserves page-2 live OpenCode and generalizes Load more copy, and appInfo.version is the release version', async () => {
   const { panelProviderDescriptors } = await import('../lib/providers/index.mjs');
   const descriptors = panelProviderDescriptors();
   const publicDescriptors = panelProviderDescriptors({ publicOnly: true });
