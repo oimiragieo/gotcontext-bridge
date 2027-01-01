@@ -33,6 +33,7 @@ import {
   computeLsKey,
   inspectAntigravityHostRegistrySync,
   readAntigravityHostPins,
+  unlinkWithSharingRetry,
 } from '../lib/providers/antigravity/host.mjs';
 
 const MAX_STDIN_BYTES = 2 * 1024 * 1024;
@@ -59,59 +60,15 @@ function resolveHookStateDir(env, getPinned, platform = process.platform) {
   return defaultStateDir({ env: effectiveEnv, platform });
 }
 
-function readBoundedStream(stream, maxBytes) {
-  if (!stream) return Promise.resolve('');
-  if (stream.errored) return Promise.reject(stream.errored);
-  if (stream.destroyed || stream.readableEnded) return Promise.resolve('');
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let total = 0;
-    let done = false;
-    const finish = (error, value) => {
-      if (done) return;
-      done = true;
-      stream.off?.('data', onData);
-      stream.off?.('end', onEnd);
-      stream.off?.('close', onClose);
-      const detachError = setImmediate(() => {
-        stream.off?.('error', onError);
-      });
-      detachError.unref?.();
-      if (error) reject(error);
-      else resolve(value);
-    };
-    const decodeAndFinish = () => {
-      if (done) return;
-      try {
-        const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, total));
-        finish(null, text);
-      } catch (error) {
-        finish(error);
-      }
-    };
-    const onData = chunk => {
-      if (done) return;
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
-      total += buf.length;
-      if (total > maxBytes) {
-        finish(new Error('Hook stdin payload exceeded size limit.'));
-        stream.destroy?.();
-        return;
-      }
-      chunks.push(buf);
-    };
-    const onError = error => finish(error);
-    const onEnd = () => decodeAndFinish();
-    const onClose = () => {
-      if (done) return;
-      if (stream.errored) return finish(stream.errored);
-      decodeAndFinish();
-    };
-    stream.on('data', onData);
-    stream.on('error', onError);
-    stream.on('end', onEnd);
-    stream.once('close', onClose);
-  });
+async function readBoundedStream(stream, maxBytes) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    total += chunk.length;
+    if (total > maxBytes) throw new Error('Hook stdin payload exceeded size limit.');
+    chunks.push(chunk);
+  }
+  return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, total));
 }
 
 function parseArgs(rawArgs) {
@@ -141,23 +98,6 @@ function readMarkerTimestamp(filePath, stat) {
     return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : Number.NaN;
   } catch {
     return Number.NaN;
-  }
-}
-
-function unlinkWithSharingRetry(targetPath, budgetMs = 250) {
-  const until = performance.now() + budgetMs;
-  let attempts = 0;
-  for (;;) {
-    attempts++;
-    try {
-      fs.unlinkSync(targetPath);
-      return;
-    } catch (error) {
-      if (error.code === 'ENOENT') return;
-      const retryUntil = attempts <= 2 ? Math.max(until, performance.now() + 25) : until;
-      if (waitForSharingRetry(error, retryUntil)) continue;
-      throw error;
-    }
   }
 }
 
@@ -624,42 +564,7 @@ export async function runAntigravityCallerHook({
       // Fail open silently: never interfere with Antigravity sessions or permission policies.
     }
   }
-  if (!isPreToolUse) {
-    writeStdoutSafely(stdout, outputText);
-  }
-}
-
-function writeStdoutSafely(stdout, text) {
-  if (!stdout || stdout.destroyed || stdout.writableEnded) return;
-  let detached = false;
-  let detachTimer = null;
-  const scheduleDetach = () => {
-    if (detached || detachTimer) return;
-    // Node's Writable onwriteError invokes write callbacks before emitting 'error'
-    // on process.nextTick; defer detachment to setImmediate so async EPIPE never escapes.
-    detachTimer = setImmediate(() => {
-      detachTimer = null;
-      if (detached) return;
-      detached = true;
-      stdout.off?.('error', ignoreStdoutError);
-    });
-    detachTimer.unref?.();
-  };
-  const ignoreStdoutError = () => {
-    scheduleDetach();
-  };
-  stdout.on?.('error', ignoreStdoutError);
-  let settled = false;
-  const done = () => {
-    if (settled) return;
-    settled = true;
-    scheduleDetach();
-  };
-  try {
-    stdout.write(text, done);
-  } catch {
-    done();
-  }
+  if (!isPreToolUse) stdout.write(outputText);
 }
 
 if (isMainModule(import.meta.url)) {

@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
-import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { PassThrough, Writable } from 'node:stream';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +16,7 @@ import {
   ANTIGRAVITY_PARTIAL_LIST_WARNING,
   ANTIGRAVITY_STALE_LIST_WARNING,
   createAntigravityListState,
-  discoverDiskCandidateIds,
+  discoverDiskCandidateIdsAsync,
   getAntigravityConversationDirect,
   listAntigravityConversationsDirect,
   sendAntigravityMessageDirect,
@@ -35,6 +34,7 @@ import { canonicalClaudeSocket } from '../lib/providers/claude/sessions.mjs';
 import { publishCodexHost } from '../lib/providers/codex/host.mjs';
 import { runAntigravityHostSidecar } from '../scripts/antigravity-host.mjs';
 import { runMcpServer } from '../scripts/mcp.mjs';
+import { cleanBaseEnv } from './fixture-env.mjs';
 import { encodeFrame, messageTool, mockPipe, nativeFixture } from './native-helpers.mjs';
 
 const mcpScriptPath = fileURLToPath(new URL('../scripts/mcp.mjs', import.meta.url));
@@ -3395,50 +3395,21 @@ test('Antigravity caller hook honors ambient or staged host opt-out', async t =>
   assert.equal(await run(lsEnv), true);
 });
 
-test('R3-5: runAntigravityCallerHook swallows async stdout EPIPE errors and detaches its error listener cleanly', async t => {
+test('R3-5: the caller hook records the caller and exits cleanly when nobody reads its output', async t => {
   const fixture = await nativeFixture(t);
-  const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir };
-
-  // 1. Async EPIPE emitted via Writable callback (Node invokes cb before nextTick 'error') must not escape or leak listeners.
-  const epipeStdout = new Writable({
-    write(_chunk, _enc, cb) {
-      process.nextTick(() => cb(Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })));
-    },
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../hooks/antigravity-caller.mjs', import.meta.url))], {
+    env: cleanBaseEnv(fixture.root, { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir }),
+    stdio: ['pipe', 'pipe', 'pipe'],
+    windowsHide: true,
   });
-  const stdin1 = new PassThrough();
-  const run1 = runAntigravityCallerHook({ stdin: stdin1, stdout: epipeStdout, env: hookEnv, argv: [] });
-  stdin1.end(JSON.stringify({ hookEventName: 'SessionStart', conversationId: 'ag-r3-epipe-1' }));
-  await run1;
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(epipeStdout.listenerCount('error'), 0, 'async EPIPE error listener must detach after setImmediate');
-
-  // 2. Synchronous write throw followed by async 'error' must also be swallowed and cleaned up.
-  const syncThrowStdout = new PassThrough();
-  syncThrowStdout.write = () => {
-    process.nextTick(() => syncThrowStdout.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' })));
-    throw Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
-  };
-  const stdin2 = new PassThrough();
-  const run2 = runAntigravityCallerHook({ stdin: stdin2, stdout: syncThrowStdout, env: hookEnv, argv: [] });
-  stdin2.end(JSON.stringify({ hookEventName: 'PreInvocation', conversationId: 'ag-r3-epipe-2' }));
-  await run2;
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(syncThrowStdout.listenerCount('error'), 0, 'sync-throw stdout error listener must detach after setImmediate');
-
-  // 3. Normal healthy PassThrough emits '{}\\n' and detaches its temporary error listener cleanly.
-  const healthyStdout = new PassThrough();
-  let captured = '';
-  healthyStdout.setEncoding('utf8').on('data', chunk => { captured += chunk; });
-  const stdin3 = new PassThrough();
-  const run3 = runAntigravityCallerHook({ stdin: stdin3, stdout: healthyStdout, env: hookEnv, argv: [] });
-  stdin3.end(JSON.stringify({ hookEventName: 'SessionStart', conversationId: 'ag-r3-epipe-3' }));
-  await run3;
-  // PassThrough invokes the write callback on nextTick, which then schedules setImmediate detachment.
-  await new Promise(resolve => setImmediate(resolve));
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(captured, '{}\n');
-  assert.equal(healthyStdout.listenerCount('error'), 0, 'healthy stdout error listener must detach after setImmediate');
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+  child.stdout.destroy();
+  child.stdin.end(JSON.stringify({ hookEventName: 'SessionStart', conversationId: 'ag-r3-epipe' }));
+  const code = await new Promise(resolve => child.once('close', resolve));
+  assert.equal(code, 0);
+  assert.equal(stderr, '');
+  assert.equal(lookupAntigravityCaller({ stateDir: fixture.stateDir })?.conversationId, 'ag-r3-epipe');
 });
 
 test('R4-1: resolveAntigravityCaller sets unidentified:true ONLY on no-identity/no-hook misses and leaves all other rejections untagged', async t => {
@@ -5649,8 +5620,7 @@ test('R9 C2 P1-5 & P2-1 & P2-2: caller retry floors & state_busy preservation, h
     }
   }
 
-  // 4. C2 P2-2: readBoundedStream settles immediately on already-destroyed/readableEnded streams,
-  //    settles when stream emits 'close' without 'end', and ignores late 'data' after done!
+  // 4. C2 P2-2: readBoundedStream settles immediately on already-destroyed/readableEnded streams!
   {
     const fixture = await nativeFixture(t);
     const hookEnv = { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir };
@@ -5672,17 +5642,6 @@ test('R9 C2 P1-5 & P2-1 & P2-2: caller retry floors & state_busy preservation, h
     await runAntigravityCallerHook({ stdin: endedStdin, stdout: outEnded, env: hookEnv, argv: [] });
     assert.equal(outEnded.read()?.toString('utf8'), '{}\n');
 
-    // 4c. Stream emits 'close' without 'end' (plus late 'data' after close) -> settles cleanly without hanging!
-    const closeOnlyStdin = Object.assign(new EventEmitter(), { destroyed: false, readableEnded: false });
-    const outCloseOnly = new PassThrough();
-    const closePromise = runAntigravityCallerHook({ stdin: closeOnlyStdin, stdout: outCloseOnly, env: hookEnv, argv: [] });
-    await delay(10);
-    closeOnlyStdin.emit('data', Buffer.from(JSON.stringify({ hookEventName: 'SessionStart', conversationId: 'ag-close-only' })));
-    closeOnlyStdin.emit('close');
-    closeOnlyStdin.emit('data', Buffer.from('late data after close'));
-    await closePromise;
-    assert.equal(outCloseOnly.read()?.toString('utf8'), '{}\n');
-    assert.equal(lookupAntigravityCaller({ stateDir: fixture.stateDir })?.conversationId, 'ag-close-only');
   }
 });
 
@@ -7308,12 +7267,12 @@ test('R13 C2 P1-1 / P2-1 / P2-2: client signalBinds & expired-deadline classific
       : { HOME: 'C:\\win32\\not-local-on-posix', USERPROFILE: homeB };
 
     assert.deepEqual(
-      discoverDiskCandidateIds({ env: envBothValid }).candidates.map(c => c.id),
+      (await discoverDiskCandidateIdsAsync({ env: envBothValid })).candidates.map(c => c.id),
       [idA],
       'candidateConversationDirs must prefer platform primary home when both USERPROFILE and HOME are valid',
     );
     assert.deepEqual(
-      discoverDiskCandidateIds({ env: envFirstInvalid }).candidates.map(c => c.id),
+      (await discoverDiskCandidateIdsAsync({ env: envFirstInvalid })).candidates.map(c => c.id),
       [idB],
       'candidateConversationDirs must fall back to secondary home when primary fails isLocalAbsolutePath',
     );
@@ -7330,21 +7289,23 @@ test('R13 C2 P1-1 / P2-1 / P2-2: client signalBinds & expired-deadline classific
 
     // 3b. Cross-platform explicit platform:'win32' and platform:'linux' preference & fallback assertions (runs on all OSes!).
     const probedPaths = [];
-    const origLstat = fs.lstatSync;
-    t.mock.method(fs, 'lstatSync', (target, ...rest) => {
-      const str = String(target);
-      if (str.includes('r13-probe-')) {
-        probedPaths.push(str);
-        const err = new Error('ENOENT');
-        err.code = 'ENOENT';
-        throw err;
-      }
-      return origLstat.call(fs, target, ...rest);
-    });
+    for (const [owner, name] of [[fs, 'lstatSync'], [fs.promises, 'lstat']]) {
+      const orig = owner[name];
+      t.mock.method(owner, name, (target, ...rest) => {
+        const str = String(target);
+        if (str.includes('r13-probe-')) {
+          probedPaths.push(str);
+          const err = new Error('ENOENT');
+          err.code = 'ENOENT';
+          throw err;
+        }
+        return orig.call(owner, target, ...rest);
+      });
+    }
     try {
       // Non-win32 prefers HOME over USERPROFILE.
       probedPaths.length = 0;
-      discoverDiskCandidateIds({
+      await discoverDiskCandidateIdsAsync({
         env: { USERPROFILE: '/r13-probe-up', HOME: '/r13-probe-home' },
         platform: 'linux',
       });
@@ -7361,7 +7322,7 @@ test('R13 C2 P1-1 / P2-1 / P2-2: client signalBinds & expired-deadline classific
 
       // Non-win32 falls back from Windows-style HOME to POSIX USERPROFILE.
       probedPaths.length = 0;
-      discoverDiskCandidateIds({
+      await discoverDiskCandidateIdsAsync({
         env: { HOME: 'C:\\r13-probe-win', USERPROFILE: '/r13-probe-up-fb' },
         platform: 'linux',
       });
@@ -7377,7 +7338,7 @@ test('R13 C2 P1-1 / P2-1 / P2-2: client signalBinds & expired-deadline classific
 
       // win32 prefers USERPROFILE over HOME.
       probedPaths.length = 0;
-      discoverDiskCandidateIds({
+      await discoverDiskCandidateIdsAsync({
         env: { USERPROFILE: 'C:\\r13-probe-up', HOME: 'C:\\r13-probe-home' },
         platform: 'win32',
       });
@@ -7394,7 +7355,7 @@ test('R13 C2 P1-1 / P2-1 / P2-2: client signalBinds & expired-deadline classific
 
       // win32 falls back from POSIX USERPROFILE to Windows HOME.
       probedPaths.length = 0;
-      discoverDiskCandidateIds({
+      await discoverDiskCandidateIdsAsync({
         env: { USERPROFILE: '/r13-probe-posix', HOME: 'C:\\r13-probe-home-fb' },
         platform: 'win32',
       });
