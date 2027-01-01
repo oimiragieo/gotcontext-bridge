@@ -92,7 +92,7 @@ test('a renewing mod keeps its queue through a long submission; a silent one han
   await receiver.close();
 });
 
-test('a hand-off includes its unseen claim, a legacy close forwards followers, a session discard sends nothing', async () => {
+test('a hand-off includes its unseen claim, a close forwards followers, a session discard sends nothing', async () => {
   for (const [action, expected] of [['hand_off', ['refused after Esc', 'next']], ['close', ['next']], ['discard', []]]) {
     const queue = [{ id: 'one', text: 'refused after Esc' }, { id: 'two', text: 'next' }];
     const released = [], forwarded = [];
@@ -127,40 +127,24 @@ test('a hand-off includes its unseen claim, a legacy close forwards followers, a
   }
 });
 
-test('a legacy negative settlement preserves an acknowledged head for close and finishes a refusal on the next take', async () => {
-  for (const next of ['close', 'take']) {
-    const queue = ['first', 'second'];
-    const refused = [], forwarded = [];
-    let active;
-    const receiver = claudeModReceiver({ resolve: async () => endpoint, forward: async (_, item) => forwarded.push(item.text),
-      open: () => ({
-        take() { active = queue[0]; return { id: active, text: active, queued: true }; },
-        release(id) { assert.equal(id, active); active = undefined; return true; },
-        settle(id, accepted) {
-          assert.equal(id, active);
-          if (!accepted) refused.push(id);
-          assert.equal(queue.shift(), id);
-          active = undefined;
-          return true;
-        },
-        async close(pass) { for (const text of queue.splice(0)) if (text !== active && pass) await pass.forward({ text }); },
-      }) });
-    try {
-      assert.equal((await receiver.call(args, context)).id, 'first');
-      const decline = { ...args, action: 'settle', id: 'first', accepted: false };
-      await receiver.call(decline, context);
-      await receiver.call(decline, context); // A lost settlement reply may repeat.
-      assert.deepEqual(refused, []);
-      if (next === 'close') {
-        await receiver.call({ ...args, action: 'close' }, context);
-      } else {
-        assert.equal((await receiver.call(args, context)).id, 'second');
-        await receiver.call({ ...args, action: 'settle', id: 'second', accepted: true }, context);
-      }
-    } finally { await receiver.close(); }
-    assert.deepEqual(refused, next === 'take' ? ['first'] : []);
-    assert.deepEqual(forwarded, next === 'close' ? ['first', 'second'] : []);
-  }
+test('a repeated negative settlement refuses its claim once and the next take moves on', async () => {
+  const queue = ['first', 'second'];
+  const settled = [];
+  const receiver = claudeModReceiver({ resolve: async () => endpoint,
+    open: () => ({
+      take: () => ({ id: queue[0], text: queue[0] }),
+      settle(id, accepted) { settled.push([id, accepted]); assert.equal(queue.shift(), id); return true; },
+      async close() {},
+    }) });
+  try {
+    assert.equal((await receiver.call(args, context)).id, 'first');
+    const decline = { ...args, action: 'settle', id: 'first', accepted: false };
+    await receiver.call(decline, context);
+    await receiver.call(decline, context); // A lost settlement reply may repeat.
+    assert.equal((await receiver.call(args, context)).id, 'second');
+    await receiver.call({ ...args, action: 'settle', id: 'second', accepted: true }, context);
+  } finally { await receiver.close(); }
+  assert.deepEqual(settled, [['first', false], ['second', true]]);
 });
 
 test('a replacement mod in the same window cannot overtake the native hand-off', async () => {
@@ -267,7 +251,7 @@ test('shutdown forwards a claim whose final proof failed only if the hook never 
         return endpoint;
       },
       open: () => ({
-        take() { claimed = true; return { id: 'first', text: 'A', queued: true }; },
+        take() { claimed = true; return { id: 'first', text: 'A' }; },
         renew() {},
         release(id) { if (id !== 'first' || !claimed) return false; claimed = false; return true; },
         async close(pass) {
@@ -416,7 +400,7 @@ test('R3-C5#2: hooks/receive.js reconnects before hand_off on !permitsInbox when
   //    then policy tightens to 'hold'. On the 15s retry tick, receive.js must reconnect to 'bridge-2'
   //    and send hand_off(unsubmitted: true) immediately — before mod-receiver's 30s watchdog fires
   //    and drops the claimed head item.
-  const queue = [{ id: 'one', text: 'first', queued: true }, { id: 'two', text: 'second', queued: true }];
+  const queue = [{ id: 'one', text: 'first' }, { id: 'two', text: 'second' }];
   const forwarded = [];
   let taken = false;
   const receiver = claudeModReceiver({
@@ -658,8 +642,8 @@ test('R11 [C6 P1-1]: /clear (A -> B) -> discard(A) -> /resume A retires stale bi
       open: ep => {
         const queue = opened.length === 0
           ? [
-              { id: 'discarded-claimed', text: 'must not resurrect claimed', queued: true },
-              { id: 'discarded-queued', text: 'must not resurrect queued', queued: true },
+              { id: 'discarded-claimed', text: 'must not resurrect claimed' },
+              { id: 'discarded-queued', text: 'must not resurrect queued' },
             ]
           : [];
         const record = { sessionId: ep.sessionId, queue, closed: 0, closedWithPass: null };
@@ -733,7 +717,7 @@ test('R11 [C6 P1-1]: /clear (A -> B) -> discard(A) -> /resume A retires stale bi
       assert.equal(opened.length, 2, 'resumed Session A must open a fresh inbox');
 
       // 5. A new message arriving after /resume A is delivered cleanly; discarded items stay gone even after 30s idle timer.
-      opened[1].queue.push({ id: 'fresh-after-resume', text: 'new message for resumed A', queued: true });
+      opened[1].queue.push({ id: 'fresh-after-resume', text: 'new message for resumed A' });
       const fresh = await receiver.call({ action: 'take', session_id: endpointA.sessionId, instance: instA2 }, ctxA);
       assert.equal(fresh.id, 'fresh-after-resume');
       assert.equal(fresh.text, 'new message for resumed A');

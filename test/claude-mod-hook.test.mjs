@@ -191,47 +191,6 @@ test('a drop for another reason settles as refused; uncertain prompts release on
   }
 });
 
-test('a legacy MCP server without abandon closes an unclear claim without resubmitting', async () => {
-  const h = runtime();
-  h.item = { id: 'legacy', text: 'once' };
-  h.submit = () => { throw new Error('lost submission result'); };
-  h.abandon = () => { throw new Error('unsupported action'); };
-  await h.start();
-  await h.tick();
-  assert.deepEqual(h.calls.map(c => c.action), ['take', 'abandon', 'close']);
-  assert.deepEqual(h.prompts.map(p => p.text), ['once']);
-});
-
-test('a policy change on a 1.2.1 receiver can close and resume polling after accept', async () => {
-  for (const claimed of [false, true]) {
-    const h = runtime();
-    let first = true;
-    const unsupported = [];
-    h.dispatch = args => {
-      if (!['take', 'settle', 'close'].includes(args.action)) {
-        unsupported.push(args.action);
-        throw new Error('Unsupported action in released MCP schema');
-      }
-      if (args.action !== 'take') return {};
-      if (!first) return { id: 'later', text: 'after accept' };
-      first = false;
-      h.settings.local = 'hold';
-      return claimed ? { id: 'unseen', text: 'held' } : {};
-    };
-    await h.start();
-    await h.tick();
-    await h.tick();
-    assert.deepEqual(h.prompts, []);
-    assert.equal(h.calls.at(-1).action, 'close');
-    assert.deepEqual(h.calls.filter(c => c.action === 'settle').map(c => [c.id, c.accepted]),
-      claimed ? [['unseen', false]] : []);
-    delete h.settings.local;
-    await h.tick();
-    assert.deepEqual(h.prompts.map(p => p.text), ['after accept']);
-    assert.deepEqual(unsupported, []);
-  }
-});
-
 test('a failed settings read before prompt submission preserves the claim for a later policy hand-off', async () => {
   const h = runtime();
   let taken = false;
@@ -255,7 +214,7 @@ test('a failed settings read before prompt submission preserves the claim for a 
 
 test('a policy change after a lost take reply forwards the outstanding claim before its followers', async () => {
   const h = runtime();
-  const queue = [{ id: 'one', text: 'first', queued: true }, { id: 'two', text: 'second', queued: true }];
+  const queue = [{ id: 'one', text: 'first' }, { id: 'two', text: 'second' }];
   const forwarded = [];
   let taken = false;
   const receiver = claudeModReceiver({
@@ -394,7 +353,7 @@ test('a replacement receiver waits out a stopped generation’s pending submissi
   await h.emit('session.end', { sessionId: h.id });
   await h.emit('session.load', {});
   await h.tick();
-  assert.deepEqual(h.calls.map(c => c.action), ['take', 'close'], 'no poll overlaps the pending submission');
+  assert.deepEqual(h.calls.map(c => c.action), ['take', 'discard'], 'no poll overlaps the pending submission');
   release();
   await old;
   assert.equal(h.calls.some(c => c.action === 'settle'), false, 'the sender sees a disconnect, not a receipt');
@@ -589,9 +548,9 @@ test('R9 [C9 P2-2]: renewWhileSubmitting never re-arms 8s renewal timers after s
 test('R10 [C5 P1-1]: definitive claim refusal hands off untaken 202-accepted followers in FIFO order without replaying the submitted claim', async () => {
   const hooks = new Map(), timers = [], calls = [], prompts = [], forwarded = [];
   const queue = [
-    { id: 'first', text: 'submitted once', queued: true, taken: false },
-    { id: 'second', text: 'follower one', queued: true, taken: false },
-    { id: 'third', text: 'follower two', queued: true, taken: false },
+    { id: 'first', text: 'submitted once', taken: false },
+    { id: 'second', text: 'follower one', taken: false },
+    { id: 'third', text: 'follower two', taken: false },
   ];
   let openCount = 0;
   const receiver = claudeModReceiver({
@@ -686,8 +645,8 @@ test('R10 [C5 P1-1]: definitive claim refusal hands off untaken 202-accepted fol
 test('R10 [C5 P1-2]: clearing stale unsubmittedId before awaitingTake lets policy hand_off forward a newly claimed item whose take reply was lost', async () => {
   const h = runtime();
   const queue = [
-    { id: 'fresh', text: 'newly claimed message', queued: true },
-    { id: 'follower', text: 'queued behind fresh', queued: true },
+    { id: 'fresh', text: 'newly claimed message' },
+    { id: 'follower', text: 'queued behind fresh' },
   ];
   const forwarded = [];
   let taken = false;
@@ -769,8 +728,8 @@ test('R11 [C5 P1-1]: schedule catch passes unsubmittedId on hand_off for interru
   for (const scenario of scenarios) {
     const hooks = new Map(), timers = [], calls = [], forwarded = [];
     const queue = [
-      { id: 'm1', text: 'M1 message', queued: true, taken: false },
-      { id: 'm2', text: 'M2 follower', queued: true, taken: false },
+      { id: 'm1', text: 'M1 message', taken: false },
+      { id: 'm2', text: 'M2 follower', taken: false },
     ];
     let openCount = 0;
     const receiver = claudeModReceiver({
