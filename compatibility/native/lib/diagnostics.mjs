@@ -6,20 +6,17 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { readEnvLast } from './child-env.mjs';
 import { hasUnsafeNodeDebug } from './node-debug.mjs';
-import { REASONS, reasonOf } from './outcome.mjs';
+import { REASONS, RETRIES, reasonOf } from './outcome.mjs';
 import { resolveStateDirectory } from './state-directory.mjs';
 import { defaultStateDir } from './store.mjs';
 
-export const DIAGNOSTIC_SCHEMA_VERSION = 1;
-export const DIAGNOSTIC_LOG_LEVELS = Object.freeze(['off', 'error', 'warn', 'info', 'debug']);
-export const DEFAULT_MAX_SEGMENT_BYTES = 512 * 1024;
-export const DEFAULT_MAX_SEGMENTS = 4;
-export const DEFAULT_RETENTION_DAYS = 14;
+const DIAGNOSTIC_SCHEMA_VERSION = 1;
 export const MAX_LINE_BYTES = 1024;
-export const MAX_WRITE_CHUNK_BYTES = 4096;
+const MAX_WRITE_CHUNK_BYTES = 4096;
 export const MAX_READ_SEGMENT_BYTES = 544 * 1024;
-export const MAX_BUFFERED_SPANS = 32;
+const MAX_BUFFERED_SPANS = 32;
 const SEGMENT_CACHE_TTL_MS = 2000;
 const MAX_SEGMENT_INDEX = 99;
 const MAX_CACHE_ENTRIES = 64;
@@ -34,46 +31,33 @@ const LEVEL_RANK = Object.freeze({
   off: 100,
 });
 
-export const ALLOWED_COMPONENTS = Object.freeze([
-  'mcp', 'service', 'store', 'ag_host', 'ag_hook', 'claude', 'codex', 'antigravity', 'opencode',
-]);
-export const ALLOWED_LEVELS = Object.freeze(['debug', 'info', 'warn', 'error']);
 export const ALLOWED_OPS = Object.freeze([
   'startup', 'shutdown', 'initialize', 'list_conversations', 'send', 'list_deliveries', 'list_tasks', 'list_activity', 'find_conversations',
   'bridge_doctor', 'bridge_panel', 'panel_history', 'panel_send', 'panel_retry_notice',
   'claude_mod_inbox', 'host_start', 'host_stop', 'host_liveness', 'host_request', 'hook', 'rpc',
 ]);
 export const ALLOWED_APPS = Object.freeze(['claude', 'codex', 'antigravity', 'opencode', 'unknown']);
-export const ALLOWED_CLIENTS = Object.freeze([
+const OP_SET = new Set(ALLOWED_OPS);
+const APP_SET = new Set(ALLOWED_APPS);
+const COMP_SET = new Set(['mcp', 'service', 'store', 'ag_host', 'ag_hook', 'claude', 'codex', 'antigravity', 'opencode']);
+const LVL_SET = new Set(['debug', 'info', 'warn', 'error']);
+const CLIENT_SET = new Set([
   'claude-code', 'claude-desktop', 'claude-desktop-3p', 'cli', 'sdk-cli', 'claude-vscode',
   'codex-desktop', 'codex-terminal', 'antigravity', 'opencode', 'unknown',
 ]);
-export const ALLOWED_TRANSPORTS = Object.freeze([
+const TRANSPORT_SET = new Set([
   'auto', 'desktop', 'terminal', 'ssh', 'daemon', 'queue', 'direct', 'host', 'http', 'native', 'claude_mod',
 ]);
-export const ALLOWED_RETRIES = Object.freeze(['same_id', 'after_fix', 'new_id', 'inspect', 'no']);
-export const ALLOWED_CLI_KINDS = Object.freeze(['agy', 'agentapi', 'codex', 'ssh', 'ps', 'powershell']);
-export const ALLOWED_STDERR_CLASSES = Object.freeze([
+const RETRY_SET = new Set(RETRIES);
+const CLI_KIND_SET = new Set(['agy', 'agentapi', 'codex', 'ssh', 'ps', 'powershell']);
+const STDERR_CLASS_SET = new Set([
   'empty', 'pre_delivery_reject', 'auth', 'not_found', 'host_key', 'missing_bin', 'timeout', 'other',
 ]);
-const COUNT_INT_KEYS = Object.freeze([
+const COUNT_INT_SET = new Set([
   'returned', 'scanned', 'skipped', 'hosts', 'groups', 'live', 'contexts', 'gone', 'stalled',
   'unchecked', 'incompatible', 'waiters', 'warnings', 'issues', 'consecutive_failures', 'consecutive_timeouts',
 ]);
-const COUNT_BOOL_KEYS = Object.freeze(['cache_hit', 'coalesced', 'partial']);
-export const ALLOWED_COUNT_KEYS = Object.freeze([...COUNT_INT_KEYS, ...COUNT_BOOL_KEYS]);
-
-const COMP_SET = new Set(ALLOWED_COMPONENTS);
-const LVL_SET = new Set(ALLOWED_LEVELS);
-const OP_SET = new Set(ALLOWED_OPS);
-const APP_SET = new Set(ALLOWED_APPS);
-const CLIENT_SET = new Set(ALLOWED_CLIENTS);
-const TRANSPORT_SET = new Set(ALLOWED_TRANSPORTS);
-const RETRY_SET = new Set(ALLOWED_RETRIES);
-const CLI_KIND_SET = new Set(ALLOWED_CLI_KINDS);
-const STDERR_CLASS_SET = new Set(ALLOWED_STDERR_CLASSES);
-const COUNT_INT_SET = new Set(COUNT_INT_KEYS);
-const COUNT_BOOL_SET = new Set(COUNT_BOOL_KEYS);
+const COUNT_BOOL_SET = new Set(['cache_hit', 'coalesced', 'partial']);
 
 const LOG_CONFIG_RE = /^(off|error|warn|info|debug)(,stderr)?$/i;
 const ISO_UTC_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?Z$/;
@@ -96,6 +80,12 @@ const DOCTOR_STRIP_KEYS = new Set(['pid', 'host_pid', 'target_ref', 'msg_ref', '
 const diagStorage = new AsyncLocalStorage();
 const segmentCache = new Map();
 const stderrStates = new WeakMap();
+
+// Clocks, file limits and the stderr mirror. Only tests replace them.
+export const testing = {
+  now: () => Date.now(), monoNow: () => performance.now(), stderr: undefined,
+  maxSegmentBytes: 512 * 1024, maxSegments: 4, retentionDays: 14,
+};
 
 export function resetDiagnosticsCache() {
   segmentCache.clear();
@@ -181,21 +171,13 @@ function isUnsafeDebug(env) {
   }
 }
 
-function readEnvValue(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return undefined;
-  if (platform !== 'win32') return Object.hasOwn(env, name) ? env[name] : undefined;
-  const upper = name.toUpperCase();
-  const match = Object.keys(env).findLast(key => key.toUpperCase() === upper);
-  return match !== undefined ? env[match] : undefined;
-}
-
 /**
  * Parse GOTCONTEXT_BRIDGE_LOG matching `^(off|error|warn|info|debug)(,stderr)?$`.
  * Absent or invalid values default to `{ level: 'warn', stderr: false }`.
  */
 export function parseLogConfig(env = process.env, { platform = process.platform } = {}) {
   try {
-    const raw = readEnvValue(env, 'GOTCONTEXT_BRIDGE_LOG', platform);
+    const raw = readEnvLast(env, 'GOTCONTEXT_BRIDGE_LOG', platform);
     if (typeof raw !== 'string') return { level: 'warn', stderr: false };
     const m = LOG_CONFIG_RE.exec(raw.trim());
     if (!m) return { level: 'warn', stderr: false };
@@ -419,37 +401,20 @@ function verifyDiagnosticsDir(realRoot, diagDir) {
   return realDiag;
 }
 
-function ensureDiagnosticsDir(stateDir, env) {
+/** The verified diagnostics folder, or null. `create` adds the folder, but never the state folder above it. */
+function openDiagnosticsDir(stateDir, env, { create = false } = {}) {
   const realRoot = resolveExistingStateRoot(stateDir, env);
   if (!realRoot) return null;
   const diagDir = path.join(realRoot, 'diagnostics');
-  let exists = false;
   try {
-    fs.lstatSync(diagDir);
-    exists = true;
-  } catch (error) {
-    if (error?.code !== 'ENOENT') return null;
-  }
-  if (!exists) {
-    try {
-      // Non-recursive mkdir: NEVER creates stateDir if stateDir is absent or disappears.
-      fs.mkdirSync(diagDir, { mode: 0o700 });
-    } catch (error) {
-      if (error?.code !== 'EEXIST') return null;
+    if (create && !fs.lstatSync(diagDir, { throwIfNoEntry: false })) {
+      try {
+        // Non-recursive mkdir: NEVER creates stateDir if stateDir is absent or disappears.
+        fs.mkdirSync(diagDir, { mode: 0o700 });
+      } catch (error) {
+        if (error?.code !== 'EEXIST') return null;
+      }
     }
-  }
-  try {
-    return verifyDiagnosticsDir(realRoot, diagDir);
-  } catch {
-    return null;
-  }
-}
-
-function openExistingDiagnosticsDir(stateDir, env) {
-  const realRoot = resolveExistingStateRoot(stateDir, env);
-  if (!realRoot) return null;
-  const diagDir = path.join(realRoot, 'diagnostics');
-  try {
     return verifyDiagnosticsDir(realRoot, diagDir);
   } catch {
     return null;
@@ -474,25 +439,24 @@ function setSegmentCacheEntry(key, value) {
   segmentCache.set(key, value);
 }
 
-function pruneSegments(realDiag, nowMs, maxSegments, retentionDays, activeName) {
+/** Whether a segment's day is past retention, or further ahead than a clock correction explains. */
+function outsideRetention(segment, nowMs) {
+  const todayUtcMs = utcDayStartMs(nowMs);
+  return segment.dayUtcMs < todayUtcMs - testing.retentionDays * MS_PER_DAY || segment.dayUtcMs > todayUtcMs + MS_PER_DAY;
+}
+
+function pruneSegments(realDiag, nowMs, activeName) {
+  const unlink = seg => {
+    try { fs.unlinkSync(path.join(realDiag, seg.name)); }
+    catch { /* Best-effort unlink: ignore ENOENT, EBUSY, EPERM, etc. */ }
+  };
   try {
-    const segments = listSegmentsInDir(realDiag);
-    const todayUtcMs = utcDayStartMs(nowMs);
-    const cutoffUtcMs = todayUtcMs - retentionDays * MS_PER_DAY;
-    const futureCutoffUtcMs = todayUtcMs + MS_PER_DAY;
     const kept = [];
-    for (const seg of segments) {
-      if (seg.name !== activeName && (seg.dayUtcMs < cutoffUtcMs || seg.dayUtcMs > futureCutoffUtcMs)) {
-        try {
-          fs.unlinkSync(path.join(realDiag, seg.name));
-        } catch {
-          // Best-effort unlink: ignore ENOENT, EBUSY, EPERM, etc.
-        }
-      } else {
-        kept.push(seg);
-      }
+    for (const seg of listSegmentsInDir(realDiag)) {
+      if (seg.name !== activeName && outsideRetention(seg, nowMs)) unlink(seg);
+      else kept.push(seg);
     }
-    const excess = kept.length - maxSegments;
+    const excess = kept.length - testing.maxSegments;
     if (excess > 0) {
       const toPrune = kept.slice(0, excess).filter(seg => seg.name !== activeName);
       if (toPrune.length < excess) {
@@ -500,19 +464,12 @@ function pruneSegments(realDiag, nowMs, maxSegments, retentionDays, activeName) 
         // during a lagging-writer race (R9 C8-P2-5), while filling any remaining shortfall from
         // future-dated (+1d tolerance) segments so a UTC midnight clock rollback cannot leave
         // maxSegments + 1 segments on disk (R12 C8-P2-4).
-        const futureExtra = kept
+        toPrune.push(...kept
           .slice(excess)
-          .filter(seg => seg.name !== activeName && seg.dayUtcMs > todayUtcMs)
-          .slice(0, excess - toPrune.length);
-        toPrune.push(...futureExtra);
+          .filter(seg => seg.name !== activeName && seg.dayUtcMs > utcDayStartMs(nowMs))
+          .slice(0, excess - toPrune.length));
       }
-      for (const seg of toPrune) {
-        try {
-          fs.unlinkSync(path.join(realDiag, seg.name));
-        } catch {
-          // Best-effort unlink: ignore ENOENT, EBUSY, EPERM, etc.
-        }
-      }
+      toPrune.forEach(unlink);
     }
   } catch {
     // Fail-open pruning.
@@ -544,7 +501,7 @@ function classifyOpenSegmentStat(fdStat) {
   return 'ok';
 }
 
-function tryAppendBuffer(filePath, buf, { create, maxSegmentBytes }) {
+function tryAppendBuffer(filePath, buf, { create }) {
   const precheck = verifySegmentBeforeOpen(filePath, create);
   if (precheck !== 'ok') return { status: precheck };
   const flags = fs.constants.O_WRONLY | fs.constants.O_APPEND |
@@ -561,7 +518,7 @@ function tryAppendBuffer(filePath, buf, { create, maxSegmentBytes }) {
     const st = fs.fstatSync(fd);
     const statStatus = classifyOpenSegmentStat(st);
     if (statStatus !== 'ok') return { status: statStatus };
-    if (st.size > 0 && st.size + buf.length > maxSegmentBytes) {
+    if (st.size > 0 && st.size + buf.length > testing.maxSegmentBytes) {
       return { status: 'full', size: st.size };
     }
     fs.writeSync(fd, buf, 0, buf.length);
@@ -573,221 +530,104 @@ function tryAppendBuffer(filePath, buf, { create, maxSegmentBytes }) {
   }
 }
 
-function appendPayloadToFileSink(buf, {
-  stateDir,
-  env = process.env,
-  maxSegmentBytes = DEFAULT_MAX_SEGMENT_BYTES,
-  maxSegments = DEFAULT_MAX_SEGMENTS,
-  retentionDays = DEFAULT_RETENTION_DAYS,
-  nowMs = Date.now(),
-  monoNowMs = performance.now(),
-}) {
+function segmentMayExist(filePath) {
+  try { return fs.lstatSync(filePath, { throwIfNoEntry: false }) !== undefined; }
+  catch { return true; }
+}
+
+function appendPayloadToFileSink(buf, stateDir, env) {
   try {
-    const segLimit = Number.isSafeInteger(maxSegmentBytes) && maxSegmentBytes > 0
-      ? maxSegmentBytes
-      : DEFAULT_MAX_SEGMENT_BYTES;
-    const countLimit = Number.isSafeInteger(maxSegments) && maxSegments > 0
-      ? maxSegments
-      : DEFAULT_MAX_SEGMENTS;
-    const retDays = Number.isSafeInteger(retentionDays) && retentionDays >= 0
-      ? retentionDays
-      : DEFAULT_RETENTION_DAYS;
+    const realDiag = openDiagnosticsDir(stateDir, env, { create: true });
+    if (!realDiag) return;
 
-    const realDiag = ensureDiagnosticsDir(stateDir, env);
-    if (!realDiag) return false;
-
+    const nowMs = testing.now();
+    const checkedAt = testing.monoNow();
     const day = formatUtcDay(nowMs);
+    const segmentPath = index => path.join(realDiag, segmentFileName(day, index));
     const key = cacheKeyFor(realDiag);
     const cached = segmentCache.get(key);
 
-    if (
-      cached &&
-      cached.day === day &&
-      cached.maxSegmentBytes === segLimit &&
-      cached.maxSegments === countLimit &&
-      (monoNowMs - cached.checkedAt) < SEGMENT_CACHE_TTL_MS
-    ) {
-      if (cached.tripped) return false;
-      if (cached.approxBytes + buf.length <= segLimit) {
-        let nextSegmentExists = false;
-        if (cached.index < MAX_SEGMENT_INDEX) {
-          try {
-            nextSegmentExists = Boolean(
-              fs.lstatSync(path.join(realDiag, segmentFileName(day, cached.index + 1)), { throwIfNoEntry: false }),
-            );
-          } catch {
-            nextSegmentExists = true;
-          }
+    if (cached && cached.day === day && checkedAt - cached.checkedAt < SEGMENT_CACHE_TTL_MS) {
+      if (cached.tripped) return;
+      // A later segment means another process has already rolled over.
+      if (cached.approxBytes + buf.length <= testing.maxSegmentBytes &&
+          !(cached.index < MAX_SEGMENT_INDEX && segmentMayExist(segmentPath(cached.index + 1)))) {
+        const res = tryAppendBuffer(segmentPath(cached.index), buf, { create: false });
+        if (res.status === 'written') {
+          cached.approxBytes = res.size;
+          return;
         }
-        if (nextSegmentExists) {
+        if (res.status === 'unsafe' || res.status === 'error') {
           segmentCache.delete(key);
-        } else {
-          const filePath = path.join(realDiag, segmentFileName(day, cached.index));
-          const res = tryAppendBuffer(filePath, buf, { create: false, maxSegmentBytes: segLimit });
-          if (res.status === 'written') {
-            cached.approxBytes = res.size;
-            return true;
-          }
-          if (res.status === 'unsafe' || res.status === 'error') {
-            segmentCache.delete(key);
-            return false;
-          }
-          // 'missing' or 'full': clear cache and fall through to directory rescan.
-          segmentCache.delete(key);
+          return;
         }
       }
+      segmentCache.delete(key);
     }
 
     // Full scan & zero-lock rollover.
-    const todayUtcMs = utcDayStartMs(nowMs);
-    const cutoffUtcMs = todayUtcMs - retDays * MS_PER_DAY;
-    const futureCutoffUtcMs = todayUtcMs + MS_PER_DAY;
-    let segments = listSegmentsInDir(realDiag);
-    let needsPrune = segments.length > countLimit ||
-      segments.some(s => s.dayUtcMs < cutoffUtcMs || s.dayUtcMs > futureCutoffUtcMs);
-
-    let todaySegments = segments.filter(s => s.dayKey === day);
-    let candidateIndex = todaySegments.length > 0 ? todaySegments[todaySegments.length - 1].index : 0;
-    let existingSet = new Set(todaySegments.map(s => s.index));
+    let needsPrune = false;
+    let existing;
+    let index;
+    const scan = () => {
+      const segments = listSegmentsInDir(realDiag);
+      needsPrune ||= segments.length > testing.maxSegments || segments.some(seg => outsideRetention(seg, nowMs));
+      existing = new Set(segments.filter(seg => seg.dayKey === day).map(seg => seg.index));
+      index = Math.max(0, ...existing);
+    };
+    scan();
     let rescans = 0;
 
-    while (candidateIndex <= MAX_SEGMENT_INDEX) {
-      const name = segmentFileName(day, candidateIndex);
-      const filePath = path.join(realDiag, name);
-      const createdNew = !existingSet.has(candidateIndex);
-      const res = tryAppendBuffer(filePath, buf, { create: createdNew, maxSegmentBytes: segLimit });
-
+    while (index <= MAX_SEGMENT_INDEX) {
+      const createdNew = !existing.has(index);
+      const res = tryAppendBuffer(segmentPath(index), buf, { create: createdNew });
       if (res.status === 'written') {
-        setSegmentCacheEntry(key, {
-          day,
-          index: candidateIndex,
-          approxBytes: res.size,
-          checkedAt: monoNowMs,
-          maxSegmentBytes: segLimit,
-          maxSegments: countLimit,
-          tripped: false,
-        });
-        if (createdNew || needsPrune) {
-          pruneSegments(realDiag, nowMs, countLimit, retDays, name);
-        }
-        return true;
+        setSegmentCacheEntry(key, { day, index, approxBytes: res.size, checkedAt, tripped: false });
+        if (createdNew || needsPrune) pruneSegments(realDiag, nowMs, segmentFileName(day, index));
+        return;
       }
       if (res.status === 'full') {
-        candidateIndex++;
+        index++;
         continue;
       }
-      if (res.status === 'missing') {
-        if (rescans < 2) {
-          rescans++;
-          segments = listSegmentsInDir(realDiag);
-          needsPrune = needsPrune || segments.length > countLimit ||
-            segments.some(s => s.dayUtcMs < cutoffUtcMs || s.dayUtcMs > futureCutoffUtcMs);
-          todaySegments = segments.filter(s => s.dayKey === day);
-          existingSet = new Set(todaySegments.map(s => s.index));
-          candidateIndex = todaySegments.length > 0 ? todaySegments[todaySegments.length - 1].index : 0;
-          continue;
-        }
-        // Fail open after bounded rescans rather than creating candidateIndex + 1, which could
-        // resurrect an already-pruned lower segment behind a burst frontier.
-        segmentCache.delete(key);
-        return false;
+      if (res.status === 'missing' && rescans < 2) {
+        rescans++;
+        scan();
+        continue;
       }
-      // Unsafe or unexpected I/O error: fail-open without throwing.
+      // Unsafe or unexpected I/O error: fail open. So do repeated misses, because creating the next
+      // index could resurrect an already-pruned lower segment behind a burst frontier.
       segmentCache.delete(key);
-      return false;
+      return;
     }
 
     // Circuit breaker: index 99 for today is full.
-    setSegmentCacheEntry(key, {
-      day,
-      index: MAX_SEGMENT_INDEX,
-      approxBytes: segLimit,
-      checkedAt: monoNowMs,
-      maxSegmentBytes: segLimit,
-      maxSegments: countLimit,
-      tripped: true,
-    });
-    if (needsPrune) {
-      pruneSegments(realDiag, nowMs, countLimit, retDays, segmentFileName(day, MAX_SEGMENT_INDEX));
-    }
-    return false;
+    setSegmentCacheEntry(key, { day, index: MAX_SEGMENT_INDEX, approxBytes: testing.maxSegmentBytes, checkedAt, tripped: true });
+    if (needsPrune) pruneSegments(realDiag, nowMs, segmentFileName(day, MAX_SEGMENT_INDEX));
   } catch {
-    return false;
+    // Fail-open.
   }
 }
 
-function flushSerializedEvents(events, {
-  stateDir,
-  env = process.env,
-  stderr = process.stderr,
-  config,
-  maxSegmentBytes = DEFAULT_MAX_SEGMENT_BYTES,
-  maxSegments = DEFAULT_MAX_SEGMENTS,
-  retentionDays = DEFAULT_RETENTION_DAYS,
-  nowMs = Date.now(),
-  monoNowMs = performance.now(),
-}) {
-  try {
-    if (!events || events.length === 0) return;
-    if (isUnsafeDebug(env)) return;
-    const cfg = config ?? parseLogConfig(env);
-    if (cfg.level === 'off') return;
-
-    const lines = [];
-    for (const ev of events) {
-      if (!ev) continue;
-      const line = `${JSON.stringify(ev)}\n`;
-      if (Buffer.byteLength(line, 'utf8') <= MAX_LINE_BYTES) {
-        lines.push(line);
-      }
-    }
-    if (lines.length === 0) return;
-
-    const segLimit = Number.isSafeInteger(maxSegmentBytes) && maxSegmentBytes > 0
-      ? maxSegmentBytes
-      : DEFAULT_MAX_SEGMENT_BYTES;
-    const chunkLimit = Math.min(MAX_WRITE_CHUNK_BYTES, segLimit);
-
-    let chunkParts = [];
-    let chunkBytes = 0;
-
-    const flushChunk = () => {
-      if (chunkParts.length === 0) return;
-      const text = chunkParts.join('');
-      const buf = Buffer.from(text, 'utf8');
-      chunkParts = [];
-      chunkBytes = 0;
-      appendPayloadToFileSink(buf, {
-        stateDir,
-        env,
-        maxSegmentBytes: segLimit,
-        maxSegments,
-        retentionDays,
-        nowMs,
-        monoNowMs,
-      });
-      if (cfg.stderr) {
-        writeStderrSafe(stderr, text);
-      }
-    };
-
-    for (const line of lines) {
-      const lineBytes = Buffer.byteLength(line, 'utf8');
-      if (chunkParts.length > 0 && chunkBytes + lineBytes > chunkLimit) {
-        flushChunk();
-      }
-      chunkParts.push(line);
-      chunkBytes += lineBytes;
-    }
-    flushChunk();
-  } catch {
-    // Logging must never throw into callers.
+function flushEvents(events, { stateDir, env, config }) {
+  const chunkLimit = Math.min(MAX_WRITE_CHUNK_BYTES, testing.maxSegmentBytes);
+  let chunk = '';
+  let chunkBytes = 0;
+  const flushChunk = () => {
+    if (!chunk) return;
+    appendPayloadToFileSink(Buffer.from(chunk, 'utf8'), stateDir, env);
+    if (config.stderr) writeStderrSafe(testing.stderr ?? process.stderr, chunk);
+    chunk = '';
+    chunkBytes = 0;
+  };
+  for (const event of events) {
+    const line = `${JSON.stringify(event)}\n`;
+    const lineBytes = Buffer.byteLength(line, 'utf8');
+    if (chunkBytes + lineBytes > chunkLimit) flushChunk();
+    chunk += line;
+    chunkBytes += lineBytes;
   }
-}
-
-function mintTraceId(incoming) {
-  if (typeof incoming === 'string' && TRACE_RE.test(incoming)) return incoming;
-  return randomBytes(8).toString('hex');
+  flushChunk();
 }
 
 function clampMs(value) {
@@ -796,116 +636,56 @@ function clampMs(value) {
 }
 
 function extractErrCode(error) {
-  const candidates = [error?.code, error?.cause?.code];
-  for (const code of candidates) {
-    if (typeof code === 'string' && ERR_CODE_RE.test(code)) return code;
-  }
-  return undefined;
+  return [error?.code, error?.cause?.code].find(code => typeof code === 'string' && ERR_CODE_RE.test(code));
 }
 
-function buildContextEvent(ctx, fields, { includeFinishMeta = false } = {}) {
-  const nowMs = ctx.now();
-  const base = {
-    v: DIAGNOSTIC_SCHEMA_VERSION,
-    ts: new Date(nowMs).toISOString(),
-    pid: process.pid,
-    trace: ctx.trace,
-  };
+/** Later fields win; counts are merged key by key. */
+function mergeFields(base, fields) {
+  const counts = isPlainObject(base.counts) && isPlainObject(fields.counts)
+    ? { ...base.counts, ...fields.counts }
+    : (fields.counts ?? base.counts);
+  return { ...base, ...fields, ...(counts === undefined ? {} : { counts }) };
+}
+
+function buildContextEvent(ctx, fields) {
+  const base = { v: DIAGNOSTIC_SCHEMA_VERSION, ts: new Date(testing.now()).toISOString(), pid: process.pid, trace: ctx.trace };
   for (const key of CONTEXT_INHERITED_KEYS) {
     if (ctx[key] !== undefined) base[key] = ctx[key];
   }
-  if (includeFinishMeta) {
-    for (const key of FINISH_META_KEYS) {
-      if (ctx.finishMeta[key] !== undefined) base[key] = ctx.finishMeta[key];
-    }
-    if (ctx.finishMeta.counts) {
-      base.counts = { ...ctx.finishMeta.counts };
-    }
-  }
-  if (isPlainObject(fields)) {
-    const mergedCounts = base.counts && isPlainObject(fields.counts)
-      ? { ...base.counts, ...fields.counts }
-      : (fields.counts !== undefined ? fields.counts : base.counts);
-    Object.assign(base, fields);
-    if (mergedCounts !== undefined) base.counts = mergedCounts;
-  }
-  return sanitizeEvent(base);
+  return sanitizeEvent({ ...base, ...fields });
 }
 
-function pushBufferedSpan(ctx, sanitized) {
-  if (!sanitized) return;
-  if (ctx.buffer.length >= MAX_BUFFERED_SPANS) {
-    ctx.buffer.shift();
-  }
-  ctx.buffer.push(sanitized);
+/**
+ * Decide what one event writes: 'all' includes the buffered spans before it, 'one' writes it alone.
+ * `error` and `bad` say what the caller knows beyond the event; `notable` events are written at info level.
+ */
+function flushPolicy(ctx, event, { error = false, bad = false, notable = false }) {
+  if (ctx.config.level === 'debug' || ctx.flushed) return 'all';
+  const isError = error || event.lvl === 'error' || (event.ok === false && event.lvl !== 'warn');
+  if (ctx.config.level === 'error') return isError ? 'all' : undefined;
+  if (isError || bad || event.lvl === 'warn' || event.ok === false) return 'all';
+  return ctx.config.level === 'info' && notable ? 'one' : undefined;
 }
 
-function shouldTriggerFlightRecorder(ctx, sanitized, { isSpan = false, slow = false } = {}) {
-  const level = ctx.config.level;
-  if (level === 'off' || ctx.unsafeDebug) return 'drop';
-  if (level === 'debug') return 'flush_all';
-  if (ctx.flushed) return 'flush_all';
+const recordsNothing = ctx => ctx.unsafeDebug || ctx.config.level === 'off';
 
-  const isError = sanitized.lvl === 'error' || (sanitized.ok === false && sanitized.lvl !== 'warn');
-  const isWarnOrFailure = isError || sanitized.lvl === 'warn' || sanitized.ok === false || slow ||
-    (typeof sanitized.ms === 'number' && sanitized.ms >= ctx.slowPhaseMs);
-
-  if (level === 'error') {
-    return isError ? 'flush_all' : 'buffer';
+function recordInContext(ctx, fields, { isSpan = false, stateDir = ctx.stateDir } = {}) {
+  if (recordsNothing(ctx)) return;
+  const event = buildContextEvent(ctx, fields);
+  if (!event) return;
+  const write = flushPolicy(ctx, event, { bad: event.ms >= ctx.slowPhaseMs, notable: !isSpan && event.lvl === 'info' });
+  if (write === 'one') {
+    flushEvents([event], { ...ctx, stateDir });
+    return;
   }
-  if (level === 'warn') {
-    return isWarnOrFailure ? 'flush_all' : 'buffer';
-  }
-  // level === 'info'
-  if (isWarnOrFailure) return 'flush_all';
-  if (!isSpan && sanitized.lvl === 'info') return 'flush_single';
-  return 'buffer';
-}
-
-function recordInContext(ctx, rawFields, opts = {}) {
-  try {
-    if (!ctx || ctx.unsafeDebug || ctx.config.level === 'off') return;
-    const sanitized = buildContextEvent(ctx, rawFields);
-    if (!sanitized) return;
-
-    const action = shouldTriggerFlightRecorder(ctx, sanitized, opts);
-    if (action === 'drop') return;
-    if (action === 'buffer') {
-      pushBufferedSpan(ctx, sanitized);
-      return;
-    }
-    if (action === 'flush_single') {
-      flushSerializedEvents([sanitized], {
-        stateDir: opts.stateDir ?? ctx.stateDir,
-        env: opts.env ?? ctx.env,
-        stderr: opts.stderr ?? ctx.stderr,
-        config: opts.config ?? ctx.config,
-        maxSegmentBytes: opts.maxSegmentBytes ?? ctx.maxSegmentBytes,
-        maxSegments: opts.maxSegments ?? ctx.maxSegments,
-        retentionDays: opts.retentionDays ?? ctx.retentionDays,
-        nowMs: ctx.now(),
-        monoNowMs: ctx.monoNow(),
-      });
-      return;
-    }
-    // flush_all: flush all buffered prior spans + triggering event in one atomic batch.
-    const batch = ctx.buffer.length > 0 ? [...ctx.buffer, sanitized] : [sanitized];
+  ctx.buffer.push(event);
+  if (write === 'all') {
+    // Flush all buffered prior spans and the triggering event in one batch.
+    const batch = ctx.buffer;
     ctx.buffer = [];
     ctx.flushed = true;
-    flushSerializedEvents(batch, {
-      stateDir: opts.stateDir ?? ctx.stateDir,
-      env: opts.env ?? ctx.env,
-      stderr: opts.stderr ?? ctx.stderr,
-      config: opts.config ?? ctx.config,
-      maxSegmentBytes: opts.maxSegmentBytes ?? ctx.maxSegmentBytes,
-      maxSegments: opts.maxSegments ?? ctx.maxSegments,
-      retentionDays: opts.retentionDays ?? ctx.retentionDays,
-      nowMs: ctx.now(),
-      monoNowMs: ctx.monoNow(),
-    });
-  } catch {
-    // Fail-open.
-  }
+    flushEvents(batch, { ...ctx, stateDir });
+  } else if (ctx.buffer.length > MAX_BUFFERED_SPANS) ctx.buffer.shift();
 }
 
 function diagReasonOf(error) {
@@ -915,109 +695,63 @@ function diagReasonOf(error) {
   return reasonOf(error);
 }
 
-function finalizeContext(ctx, { threw = false, error } = {}) {
+/** What a thrown error says, unless the operation already annotated it. */
+function errorFields(error, known) {
+  return {
+    ok: false,
+    lvl: known.lvl ?? 'error',
+    reason: known.reason ?? diagReasonOf(error),
+    err_code: known.err_code ?? extractErrCode(error),
+    delivered: known.delivered ?? error?.outcome?.delivered ?? (error?.deliveryUnknown === true ? 'unknown' : undefined),
+    retry: known.retry ?? error?.outcome?.retry,
+  };
+}
+
+function finalizeContext(ctx, threw, error) {
   try {
-    if (!ctx || ctx.unsafeDebug || ctx.config.level === 'off') return;
-    const elapsedMs = clampMs(ctx.monoNow() - ctx.startedAt);
-    const overrides = { phase: 'finish', ms: elapsedMs };
-
-    if (threw) {
-      overrides.ok = false;
-      overrides.lvl = ctx.finishMeta.lvl ?? 'error';
-      overrides.reason = ctx.finishMeta.reason ?? diagReasonOf(error);
-      const errCode = ctx.finishMeta.err_code ?? extractErrCode(error);
-      if (errCode) overrides.err_code = errCode;
-      if (ctx.finishMeta.delivered === undefined) {
-        if (error?.outcome?.delivered !== undefined) overrides.delivered = error.outcome.delivered;
-        else if (error?.deliveryUnknown === true) overrides.delivered = 'unknown';
-      }
-      if (ctx.finishMeta.retry === undefined && error?.outcome?.retry !== undefined) {
-        overrides.retry = error.outcome.retry;
-      }
-    } else {
-      const ok = ctx.finishMeta.ok ?? true;
-      overrides.ok = ok;
-      const isSlow = elapsedMs >= ctx.slowCallMs;
-      const isDegraded =
-        ok === false ||
-        ctx.finishMeta.delivered === 'unknown' ||
-        ctx.finishMeta.counts?.partial === true ||
-        (typeof ctx.finishMeta.counts?.issues === 'number' && ctx.finishMeta.counts.issues > 0) ||
-        (typeof ctx.finishMeta.counts?.warnings === 'number' && ctx.finishMeta.counts.warnings > 0);
-      if (ctx.finishMeta.lvl !== undefined) {
-        overrides.lvl = ctx.finishMeta.lvl;
-      } else if (ok === false) {
-        overrides.lvl = 'error';
-      } else if (isDegraded || isSlow) {
-        overrides.lvl = 'warn';
-      } else {
-        overrides.lvl = 'info';
-      }
-    }
-
-    const sanitized = buildContextEvent(ctx, overrides, { includeFinishMeta: true });
-    if (!sanitized) return;
-
-    const level = ctx.config.level;
-    const isSlow = elapsedMs >= ctx.slowCallMs;
-    const isError = threw || sanitized.lvl === 'error' || (sanitized.ok === false && sanitized.lvl !== 'warn');
-    const isDegradedOrSlow = isError || sanitized.lvl === 'warn' || sanitized.ok === false || isSlow ||
-      sanitized.delivered === 'unknown' ||
-      sanitized.counts?.partial === true ||
-      (typeof sanitized.counts?.issues === 'number' && sanitized.counts.issues > 0) ||
-      (typeof sanitized.counts?.warnings === 'number' && sanitized.counts.warnings > 0);
-
-    let shouldFlush = false;
-    let includeBuffer = false;
-
-    if (level === 'debug') {
-      shouldFlush = true;
-      includeBuffer = true;
-    } else if (ctx.flushed) {
-      shouldFlush = true;
-      includeBuffer = true;
-    } else if (level === 'error') {
-      if (isError) {
-        shouldFlush = true;
-        includeBuffer = true;
-      }
-    } else if (level === 'warn') {
-      if (isDegradedOrSlow) {
-        shouldFlush = true;
-        includeBuffer = true;
-      }
-    } else if (level === 'info') {
-      if (isDegradedOrSlow) {
-        shouldFlush = true;
-        includeBuffer = true;
-      } else if (!ctx.quietSuccess) {
-        shouldFlush = true;
-        includeBuffer = false;
-      }
-    }
-
-    if (!shouldFlush) {
-      ctx.buffer = [];
-      return;
-    }
-
-    const batch = includeBuffer && ctx.buffer.length > 0 ? [...ctx.buffer, sanitized] : [sanitized];
+    if (recordsNothing(ctx)) return;
+    const meta = ctx.finishMeta;
+    const ms = clampMs(testing.monoNow() - ctx.startedAt);
+    const bad = ms >= ctx.slowCallMs || meta.delivered === 'unknown' || meta.counts?.partial === true ||
+      meta.counts?.issues > 0 || meta.counts?.warnings > 0;
+    const ok = meta.ok ?? true;
+    const event = buildContextEvent(ctx, { ...meta, phase: 'finish', ms,
+      ...(threw ? errorFields(error, meta) : { ok, lvl: meta.lvl ?? (ok === false ? 'error' : bad ? 'warn' : 'info') }) });
+    if (!event) return;
+    const write = flushPolicy(ctx, event, { error: threw, bad, notable: !ctx.quietSuccess });
+    const batch = write === 'all' ? [...ctx.buffer, event] : [event];
     ctx.buffer = [];
+    if (!write) return;
     ctx.flushed = true;
-    flushSerializedEvents(batch, {
-      stateDir: ctx.stateDir,
-      env: ctx.env,
-      stderr: ctx.stderr,
-      config: ctx.config,
-      maxSegmentBytes: ctx.maxSegmentBytes,
-      maxSegments: ctx.maxSegments,
-      retentionDays: ctx.retentionDays,
-      nowMs: ctx.now(),
-      monoNowMs: ctx.monoNow(),
-    });
+    flushEvents(batch, ctx);
   } catch {
     // Fail-open.
   }
+}
+
+/** Run fn and call done(threw, error) once it returned, resolved or failed. Its result or error is untouched. */
+function observe(fn, done) {
+  let result;
+  try {
+    result = fn();
+  } catch (error) {
+    done(true, error);
+    throw error;
+  }
+  if (typeof result?.then !== 'function') {
+    done(false);
+    return result;
+  }
+  return result.then(
+    value => {
+      done(false);
+      return value;
+    },
+    error => {
+      done(true, error);
+      throw error;
+    },
+  );
 }
 
 /**
@@ -1025,67 +759,24 @@ function finalizeContext(ctx, { threw = false, error } = {}) {
  * On default `warn` level, fast healthy calls perform zero disk writes.
  */
 export function runWithDiagContext(options, fn) {
-  const opts = isPlainObject(options) ? options : {};
   const parent = diagStorage.getStore();
-  const env = opts.env ?? parent?.env ?? process.env;
-  const now = typeof opts.now === 'function' ? opts.now : (parent?.now ?? (() => Date.now()));
-  const monoNow = typeof opts.monoNow === 'function' ? opts.monoNow : (parent?.monoNow ?? (() => performance.now()));
-  const trace = typeof opts.trace === 'string' && TRACE_RE.test(opts.trace)
-    ? opts.trace
-    : (parent?.trace ?? mintTraceId());
-
+  const env = options.env ?? parent?.env ?? process.env;
   const ctx = {
-    trace,
-    stateDir: opts.stateDir ?? parent?.stateDir,
+    trace: TRACE_RE.test(options.trace) ? options.trace : (parent?.trace ?? randomBytes(8).toString('hex')),
+    stateDir: options.stateDir ?? parent?.stateDir,
     env,
-    stderr: opts.stderr ?? parent?.stderr ?? process.stderr,
     config: parseLogConfig(env),
     unsafeDebug: isUnsafeDebug(env),
-    comp: opts.comp ?? parent?.comp,
-    op: opts.op ?? parent?.op,
-    app: opts.app ?? parent?.app,
-    from: opts.from ?? parent?.from,
-    client: opts.client ?? parent?.client,
-    transport: opts.transport ?? parent?.transport,
-    target_ref: opts.target_ref ?? parent?.target_ref,
-    msg_ref: opts.msg_ref ?? parent?.msg_ref,
-    quietSuccess: Boolean(opts.quietSuccess),
-    slowPhaseMs: opts.slowPhaseMs === Infinity || (Number.isFinite(opts.slowPhaseMs) && opts.slowPhaseMs >= 0) ? opts.slowPhaseMs : 2000,
-    slowCallMs: opts.slowCallMs === Infinity || (Number.isFinite(opts.slowCallMs) && opts.slowCallMs >= 0) ? opts.slowCallMs : 3000,
-    maxSegmentBytes: opts.maxSegmentBytes ?? parent?.maxSegmentBytes ?? DEFAULT_MAX_SEGMENT_BYTES,
-    maxSegments: opts.maxSegments ?? parent?.maxSegments ?? DEFAULT_MAX_SEGMENTS,
-    retentionDays: opts.retentionDays ?? parent?.retentionDays ?? DEFAULT_RETENTION_DAYS,
-    now,
-    monoNow,
-    startedAt: monoNow(),
+    quietSuccess: Boolean(options.quietSuccess),
+    slowPhaseMs: options.slowPhaseMs ?? 2000,
+    slowCallMs: options.slowCallMs ?? 3000,
+    startedAt: testing.monoNow(),
     buffer: [],
     flushed: false,
     finishMeta: {},
   };
-
-  return diagStorage.run(ctx, () => {
-    let result;
-    try {
-      result = fn();
-    } catch (error) {
-      finalizeContext(ctx, { threw: true, error });
-      throw error;
-    }
-    if (result && typeof result.then === 'function') {
-      return result.then(
-        value => {
-          finalizeContext(ctx, { threw: false });
-          return value;
-        },
-        error => {
-          finalizeContext(ctx, { threw: true, error });
-          throw error;
-        },
-      );
-    }
-    finalizeContext(ctx, { threw: false });
-    return result;
-  });
+  for (const key of CONTEXT_INHERITED_KEYS) ctx[key] = options[key] ?? parent?.[key];
+  return diagStorage.run(ctx, () => observe(fn, (threw, error) => finalizeContext(ctx, threw, error)));
 }
 
 /** Return the active 16-hex trace ID inside a diagnostic context, or `undefined` outside one. */
@@ -1121,198 +812,54 @@ export function annotateDiag(fields) {
 }
 
 /**
- * Time a synchronous or async phase span with monotonic performance.now(),
+ * Time a synchronous or async phase span with a monotonic clock,
  * allowing `fn` to call `span.annotate(...)` and rethrowing any error untouched.
  */
 export function diagSpan(meta, fn) {
   const ctx = diagStorage.getStore();
-  const baseMeta = typeof meta === 'string' ? { phase: meta } : (isPlainObject(meta) ? meta : {});
-  const monoNow = ctx?.monoNow ?? (() => performance.now());
-  const start = monoNow();
-  const spanFields = {};
-  const span = {
-    trace: ctx?.trace,
-    annotate(fields) {
-      try {
-        if (!isPlainObject(fields)) return;
-        const mergedCounts = spanFields.counts && isPlainObject(fields.counts)
-          ? { ...spanFields.counts, ...fields.counts }
-          : fields.counts;
-        Object.assign(spanFields, fields);
-        if (mergedCounts !== undefined) spanFields.counts = mergedCounts;
-      } catch {
-        // Fail-open.
-      }
-    },
-  };
-
-  const recordSuccess = () => {
+  const start = testing.monoNow();
+  let fields = meta;
+  const span = { annotate(more) { if (isPlainObject(more)) fields = mergeFields(fields, more); } };
+  return observe(() => fn(span), (threw, error) => {
+    if (!ctx) return;
     try {
-      const ms = clampMs(monoNow() - start);
-      const mergedCounts = isPlainObject(baseMeta.counts) && isPlainObject(spanFields.counts)
-        ? { ...baseMeta.counts, ...spanFields.counts }
-        : (spanFields.counts ?? baseMeta.counts);
-      const merged = { ...baseMeta, ...spanFields, ms };
-      if (mergedCounts !== undefined) merged.counts = mergedCounts;
-      if (merged.ok === undefined) merged.ok = true;
-      const slow = ctx ? ms >= ctx.slowPhaseMs : false;
-      if (merged.lvl === undefined) {
-        if (merged.ok === false) merged.lvl = 'error';
-        else if (slow) merged.lvl = 'warn';
-        else merged.lvl = 'debug';
-      }
-      if (ctx) {
-        recordInContext(ctx, merged, { isSpan: true, slow });
-      } else if (baseMeta.stateDir || baseMeta.env) {
-        diagEvent(merged, { stateDir: baseMeta.stateDir, env: baseMeta.env });
-      }
+      const ms = clampMs(testing.monoNow() - start);
+      const ok = fields.ok ?? true;
+      recordInContext(ctx, { ...fields, ms, ...(threw ? errorFields(error, fields)
+        : { ok, lvl: fields.lvl ?? (ok === false ? 'error' : ms >= ctx.slowPhaseMs ? 'warn' : 'debug') }) }, { isSpan: true });
     } catch {
       // Fail-open.
     }
-  };
-
-  const recordError = error => {
-    try {
-      const ms = clampMs(monoNow() - start);
-      const mergedCounts = isPlainObject(baseMeta.counts) && isPlainObject(spanFields.counts)
-        ? { ...baseMeta.counts, ...spanFields.counts }
-        : (spanFields.counts ?? baseMeta.counts);
-      const merged = { ...baseMeta, ...spanFields, ms, ok: false };
-      if (mergedCounts !== undefined) merged.counts = mergedCounts;
-      if (merged.lvl === undefined) merged.lvl = 'error';
-      if (merged.reason === undefined) merged.reason = diagReasonOf(error);
-      if (merged.err_code === undefined) {
-        const code = extractErrCode(error);
-        if (code) merged.err_code = code;
-      }
-      if (merged.delivered === undefined) {
-        if (error?.outcome?.delivered !== undefined) merged.delivered = error.outcome.delivered;
-        else if (error?.deliveryUnknown === true) merged.delivered = 'unknown';
-      }
-      if (merged.retry === undefined && error?.outcome?.retry !== undefined) {
-        merged.retry = error.outcome.retry;
-      }
-      if (ctx) {
-        recordInContext(ctx, merged, { isSpan: true });
-      } else if (baseMeta.stateDir || baseMeta.env) {
-        diagEvent(merged, { stateDir: baseMeta.stateDir, env: baseMeta.env });
-      }
-    } catch {
-      // Fail-open.
-    }
-  };
-
-  let result;
-  try {
-    result = fn(span);
-  } catch (error) {
-    recordError(error);
-    throw error;
-  }
-  if (result && typeof result.then === 'function') {
-    return result.then(
-      value => {
-        recordSuccess();
-        return value;
-      },
-      error => {
-        recordError(error);
-        throw error;
-      },
-    );
-  }
-  recordSuccess();
-  return result;
+  });
 }
 
 /**
  * Emit a diagnostic event inside an active context or standalone.
  * Fail-open: never throws into callers.
  */
-export function diagEvent(fields, {
-  stateDir,
-  env,
-  stderr,
-  maxSegmentBytes,
-  maxSegments,
-  retentionDays,
-  now,
-} = {}) {
+export function diagEvent(fields, { stateDir, env } = {}) {
   try {
     if (!isPlainObject(fields)) return;
     const ctx = diagStorage.getStore();
-    const effectiveEnv = env ?? ctx?.env ?? process.env;
-    if (isUnsafeDebug(effectiveEnv)) return;
-
-    const config = env ? parseLogConfig(env) : (ctx?.config ?? parseLogConfig(effectiveEnv));
-    if (config.level === 'off') return;
-
-    const lvl = typeof fields.lvl === 'string' && LVL_SET.has(fields.lvl)
-      ? fields.lvl
-      : (fields.ok === false ? 'error' : 'info');
-
-    if (ctx) {
-      const eventFields = { ...fields, lvl };
-      if (env && env !== ctx.env) {
-        const sanitized = buildContextEvent(ctx, eventFields);
-        if (!sanitized) return;
-        if (LEVEL_RANK[sanitized.lvl] >= LEVEL_RANK[config.level]) {
-          flushSerializedEvents([sanitized], {
-            stateDir: stateDir ?? ctx.stateDir,
-            env: effectiveEnv,
-            stderr: stderr ?? ctx.stderr,
-            config,
-            maxSegmentBytes: maxSegmentBytes ?? ctx.maxSegmentBytes,
-            maxSegments: maxSegments ?? ctx.maxSegments,
-            retentionDays: retentionDays ?? ctx.retentionDays,
-            nowMs: typeof now === 'function' ? now() : ctx.now(),
-            monoNowMs: ctx.monoNow(),
-          });
-        }
-        return;
-      }
-      recordInContext(ctx, eventFields, {
-        isSpan: false,
-        stateDir: stateDir ?? ctx.stateDir,
-        env: effectiveEnv,
-        stderr: stderr ?? ctx.stderr,
-        config,
-        maxSegmentBytes: maxSegmentBytes ?? ctx.maxSegmentBytes,
-        maxSegments: maxSegments ?? ctx.maxSegments,
-        retentionDays: retentionDays ?? ctx.retentionDays,
-      });
+    const lvl = LVL_SET.has(fields.lvl) ? fields.lvl : (fields.ok === false ? 'error' : 'info');
+    const ownEnv = env && env !== ctx?.env;
+    if (ctx && !ownEnv) {
+      recordInContext(ctx, { ...fields, lvl }, { stateDir });
       return;
     }
-
-    // Standalone event outside any runWithDiagContext.
-    if (LEVEL_RANK[lvl] < LEVEL_RANK[config.level]) return;
-    const nowMs = typeof now === 'function' ? now() : Date.now();
-    const sanitized = sanitizeEvent({
-      v: DIAGNOSTIC_SCHEMA_VERSION,
-      ts: new Date(nowMs).toISOString(),
-      pid: process.pid,
-      ...fields,
-      lvl,
-    });
-    if (!sanitized) return;
-
-    flushSerializedEvents([sanitized], {
-      stateDir,
-      env: effectiveEnv,
-      stderr: stderr ?? process.stderr,
-      config,
-      maxSegmentBytes: maxSegmentBytes ?? DEFAULT_MAX_SEGMENT_BYTES,
-      maxSegments: maxSegments ?? DEFAULT_MAX_SEGMENTS,
-      retentionDays: retentionDays ?? DEFAULT_RETENTION_DAYS,
-      nowMs,
-      monoNowMs: performance.now(),
-    });
+    // Outside a context, or with another environment's log settings, the event stands alone.
+    const effectiveEnv = env ?? process.env;
+    const config = parseLogConfig(effectiveEnv);
+    if (isUnsafeDebug(effectiveEnv) || LEVEL_RANK[lvl] < LEVEL_RANK[config.level]) return;
+    const event = ctx ? buildContextEvent(ctx, { ...fields, lvl })
+      : sanitizeEvent({ ts: new Date(testing.now()).toISOString(), ...fields, lvl });
+    if (event) flushEvents([event], { stateDir: stateDir ?? ctx?.stateDir, env: effectiveEnv, config });
   } catch {
     // Fail-open.
   }
 }
 
-function readSegmentBounded(filePath, maxBytes = MAX_READ_SEGMENT_BYTES) {
+function readSegmentBounded(filePath) {
   let before;
   try {
     before = fs.lstatSync(filePath, { bigint: true });
@@ -1332,10 +879,10 @@ function readSegmentBounded(filePath, maxBytes = MAX_READ_SEGMENT_BYTES) {
     if (!opened.isFile() || opened.nlink !== 1n) return null;
     if (before.ino !== 0n && (before.dev !== opened.dev || before.ino !== opened.ino)) return null;
 
-    const maxBig = BigInt(maxBytes);
+    const maxBig = BigInt(MAX_READ_SEGMENT_BYTES);
     const truncatedHead = opened.size > maxBig;
     const startOffset = truncatedHead ? Number(opened.size - maxBig) : 0;
-    const toRead = truncatedHead ? maxBytes : Number(opened.size);
+    const toRead = truncatedHead ? MAX_READ_SEGMENT_BYTES : Number(opened.size);
     if (toRead <= 0) return { text: '', truncatedHead: false };
     const buf = Buffer.allocUnsafe(toRead);
     let offset = 0;
@@ -1362,7 +909,7 @@ function scanDiagnosticEvents({
     const effectiveLimit = Number.isFinite(limit) && limit >= 0 ? Math.floor(limit) : 50;
     if (effectiveLimit === 0) return [];
 
-    const realDiag = openExistingDiagnosticsDir(stateDir, env);
+    const realDiag = openDiagnosticsDir(stateDir, env);
     if (!realDiag) return [];
 
     const allSegments = listSegmentsInDir(realDiag);
@@ -1376,7 +923,7 @@ function scanDiagnosticEvents({
     for (let index = segments.length - 1; index >= 0; index--) {
       const seg = segments[index];
       const filePath = path.join(realDiag, seg.name);
-      const read = readSegmentBounded(filePath, MAX_READ_SEGMENT_BYTES);
+      const read = readSegmentBounded(filePath);
       if (!read || !read.text) continue;
 
       const rawLines = read.text.split('\n');
@@ -1454,20 +1001,16 @@ export function readDiagnosticEvents({
 }
 
 /**
- * Return up to `limit` recent error/warn/slow events within `windowMs`, excluding `bridge_doctor`,
+ * Return up to `limit` recent error/warn/slow events of the last 30 minutes, excluding `bridge_doctor`,
  * stripped of `pid`, `host_pid`, `target_ref`, `msg_ref`, and `v` for safe model context inclusion.
  */
 export function readRecentDoctorDiagnostics({
   stateDir,
   env = process.env,
   limit = 6,
-  windowMs = 30 * 60_000,
   now = Date.now(),
 } = {}) {
-  const effectiveWindow = typeof windowMs === 'number' && Number.isFinite(windowMs) && windowMs >= 0
-    ? windowMs
-    : 30 * 60_000;
-  const minTs = now - effectiveWindow;
+  const minTs = now - 30 * 60_000;
   const maxTs = now + 5 * 60_000;
 
   const events = scanDiagnosticEvents({
@@ -1498,7 +1041,7 @@ export function readRecentDoctorDiagnostics({
  */
 export function diagnosticStorageSummary({ stateDir, env = process.env } = {}) {
   try {
-    const realDiag = openExistingDiagnosticsDir(stateDir, env);
+    const realDiag = openDiagnosticsDir(stateDir, env);
     if (!realDiag) return { exists: false, segmentCount: 0, totalBytes: 0, segments: [] };
     const segments = listSegmentsInDir(realDiag);
     let totalBytes = 0;

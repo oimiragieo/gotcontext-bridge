@@ -6,7 +6,7 @@ import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
-import { callerSessionId, canonicalClaudeSocket, discoverClaudeSessions, resolveClaudeCaller, resolveClaudeSession } from '../lib/providers/claude/sessions.mjs';
+import { callerSessionId, canonicalClaudeSocket, resolveClaudeCaller, resolveClaudeSession, verifiedClaudeSessions } from '../lib/providers/claude/sessions.mjs';
 import { getCodexHost, getCodexHosts, publishCodexHost } from '../lib/providers/codex/host.mjs';
 import { codexProvider } from '../lib/providers/codex/index.mjs';
 import { mockPipe, nativeFixture } from './native-helpers.mjs';
@@ -20,7 +20,7 @@ async function callerFixture(t, entrypoint = 'claude-desktop') {
   const fixture = await nativeFixture(t);
   const registryDir = path.join(fixture.root, 'claude-registry');
   fs.mkdirSync(registryDir);
-  const socketPath = localEndpoint(`cc-msg-${randomUUID().replaceAll('-', '')}`);
+  const socketPath = (await mockPipe(t)).pipePath;
   const record = { pid: process.pid, sessionId: randomUUID(), entrypoint,
     procStart: processStart, pidDomain: process.platform === 'win32' ? `win32:${os.hostname().toLowerCase()}` : process.platform, messagingSocketPath: socketPath,
     cwd: fixture.cwd, name: 'Exact caller', version: '2.1.280', status: 'idle' };
@@ -49,7 +49,7 @@ test('Claude caller matches the exact direct parent and validates its current pr
 
 test('terminal Claude Code sessions are discoverable and addressable like Desktop sessions', windowsOnly, async t => {
   const setup = await callerFixture(t, 'cli');
-  const sessions = discoverClaudeSessions({ registryDir: setup.registryDir });
+  const { sessions } = await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe });
   assert.deepEqual(sessions.map(session => [session.sessionId, session.entrypoint]), [[setup.record.sessionId, 'cli']]);
   const endpoint = await resolveClaudeSession(setup.record.sessionId, { registryDir: setup.registryDir, probe: setup.probe });
   assert.equal(endpoint.socketPath, canonicalClaudeSocket(setup.socketPath));
@@ -65,7 +65,7 @@ test('a terminal Claude Code caller is identified by its direct parent', windows
 
 test('sessions from other Claude entrypoints are not addressable', windowsOnly, async t => {
   const setup = await callerFixture(t, 'unsupported-cli');
-  assert.deepEqual(discoverClaudeSessions({ registryDir: setup.registryDir }), []);
+  assert.deepEqual((await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe })).sessions, []);
   await assert.rejects(async () => resolveClaudeSession(setup.record.sessionId, { registryDir: setup.registryDir, probe: setup.probe }), /unavailable or has no live inbox/);
   await assert.rejects(async () => resolveClaudeCaller({ registryDir: setup.registryDir, probe: setup.probe, parentPid: process.pid }), /not registered as a supported Claude Code client/);
 });
@@ -252,7 +252,7 @@ test('C5-P1#2: Claude registry reader retries transient sharing violations, open
       return origOpen.call(fs, file, ...rest);
     });
     try {
-      const sessions = discoverClaudeSessions({ registryDir: setup.registryDir });
+      const { sessions } = await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe });
       assert.equal(failedAttempts, 2);
       assert.deepEqual(sessions.map(s => s.sessionId), [setup.record.sessionId]);
     } finally { mock.mock.restore(); }
@@ -272,7 +272,7 @@ test('C5-P1#2: Claude registry reader retries transient sharing violations, open
       return stat;
     });
     try {
-      const sessions = discoverClaudeSessions({ registryDir: setup.registryDir });
+      const { sessions } = await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe });
       assert.equal(mismatched, true);
       assert.deepEqual(sessions.map(s => s.sessionId), [setup.record.sessionId]);
     } finally { mock.mock.restore(); }
@@ -291,7 +291,7 @@ test('C5-P1#2: Claude registry reader retries transient sharing violations, open
       return stat;
     });
     try {
-      const sessions = discoverClaudeSessions({ registryDir: setup.registryDir });
+      const { sessions } = await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe });
       assert.ok(fileLstats >= 4);
       assert.deepEqual(sessions.map(s => s.sessionId), [setup.record.sessionId]);
     } finally { mock.mock.restore(); }
@@ -309,7 +309,7 @@ test('C5-P1#2: Claude registry reader retries transient sharing violations, open
       return origOpen.call(fs, file, ...rest);
     });
     try {
-      const sessions = discoverClaudeSessions({ registryDir: setup.registryDir });
+      const { sessions } = await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe });
       assert.equal(raced, true);
       assert.deepEqual(sessions.map(s => s.sessionId), [setup.record.sessionId]);
     } finally { mock.mock.restore(); }
@@ -331,7 +331,7 @@ test('C5-P1#2: Claude registry reader retries transient sharing violations, open
       return origLstat.call(fs, target, ...rest);
     });
     try {
-      const sessions = discoverClaudeSessions({ registryDir: setup.registryDir });
+      const { sessions } = await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe });
       assert.ok(seenTruncated >= 4, 'must have retried past the truncated JSON read');
       assert.deepEqual(sessions.map(s => s.sessionId), [setup.record.sessionId]);
     } finally {
@@ -353,8 +353,7 @@ test('C5-P1#2: Claude registry reader retries transient sharing violations, open
       return origOpen.call(fs, file, ...rest);
     });
     try {
-      const issues = [];
-      discoverClaudeSessions({ registryDir: setup.registryDir, issues });
+      const { issues } = await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe });
       assert.equal(staleOpens, 1, 'stale corrupt JSON must not retry');
       assert.ok(issues.some(i => i.reason === 'state_unavailable'));
     } finally {
@@ -397,7 +396,7 @@ test('C5-P1#2: resolveClaudeSession does not abort mid-scan on an unrelated EACC
   } finally { mock.mock.restore(); }
 });
 
-test('R2-C5#2: registryStatSnapshot uses bigint lstat and distinguishes 64-bit NTFS inodes and nanosecond timestamps', async t => {
+test('R2-C5#2: statSnapshot uses bigint lstat and distinguishes 64-bit NTFS inodes and nanosecond timestamps', async t => {
   const setup = await callerFixture(t, 'cli');
   const recordFile = path.join(setup.registryDir, `${setup.record.pid}.json`);
   const fullText = fs.readFileSync(recordFile, 'utf8');
@@ -435,7 +434,7 @@ test('R2-C5#2: registryStatSnapshot uses bigint lstat and distinguishes 64-bit N
     }
     return stat;
   });
-  // Per truncated attempt, lstatSync is called 3 times on recordFile: before, after, then registryStatSnapshot.
+  // Per truncated attempt, lstatSync is called 3 times on recordFile: before, after, then statSnapshot.
   let lstatInAttempt = 0;
   const lstatMock = t.mock.method(fs, 'lstatSync', (target, options, ...rest) => {
     const stat = origLstat.call(fs, target, options, ...rest);
@@ -445,7 +444,7 @@ test('R2-C5#2: registryStatSnapshot uses bigint lstat and distinguishes 64-bit N
         lstatInAttempt++;
         const currentStep = attempt;
         if (lstatInAttempt === 3) {
-          // 3rd lstat is registryStatSnapshot after JSON.parse fails; advance attempt for next loop.
+          // 3rd lstat is statSnapshot after JSON.parse fails; advance attempt for next loop.
           lstatInAttempt = 0;
           attempt++;
           if (attempt >= 4) {
@@ -459,8 +458,8 @@ test('R2-C5#2: registryStatSnapshot uses bigint lstat and distinguishes 64-bit N
     return stat;
   });
   try {
-    const sessions = discoverClaudeSessions({ registryDir: setup.registryDir });
-    assert.ok(attempt >= 4, 'must retry across multiple registryStatSnapshot calls');
+    const { sessions } = await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe });
+    assert.ok(attempt >= 4, 'must retry across multiple statSnapshot calls');
     assert.ok(seenBigintOptions.length >= 12);
     assert.ok(seenBigintOptions.every(Boolean), 'all lstatSync calls on registry entries must pass { bigint: true }');
     assert.deepEqual(sessions.map(s => s.sessionId), [setup.record.sessionId]);
@@ -544,8 +543,7 @@ test('R2-C5#3 / R5-P2#3: callerSessionId bounds transient retries cleanly (0ms o
   });
   try {
     const started = performance.now();
-    const issues = [];
-    const sessions = discoverClaudeSessions({ registryDir: setup.registryDir, issues });
+    const { sessions, issues } = await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe });
     const elapsed = performance.now() - started;
     assert.deepEqual(sessions.map(s => s.sessionId), [setup.record.sessionId]);
     assert.ok(issues.some(i => i.reason === 'state_unavailable'));

@@ -1,4 +1,23 @@
+import fs from 'node:fs';
 import path from 'node:path';
+
+/** True for a regular file, or a Windows Store alias, which refuses `stat`. */
+export function isFileOrStoreAlias(candidate, platform = process.platform) {
+  try {
+    return fs.statSync(candidate).isFile();
+  } catch (error) {
+    if (platform === 'win32' && error?.code === 'EACCES' && /\.exe$/i.test(candidate)) {
+      try {
+        const lstat = fs.lstatSync(candidate);
+        if (lstat.isSymbolicLink() && !lstat.isDirectory()) {
+          fs.accessSync(candidate, fs.constants.F_OK);
+          return true;
+        }
+      } catch { return false; }
+    }
+    return false;
+  }
+}
 
 /** Windows variable names ignore case; the last spelling wins, as it does in the process itself. */
 export function readEnvLast(env, name, platform = process.platform) {
@@ -38,7 +57,7 @@ const SECRET_CHILD_ENV_KEYS = new Set([
   'NO_PROXY',
 ]);
 
-function parseNodeOptionSpans(raw) {
+export function parseNodeOptionSpans(raw) {
   const spans = [];
   let i = 0;
   while (i < raw.length) {
@@ -127,13 +146,7 @@ export function sshChildEnv(env = process.env) {
 
 /** Return validated %SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe (never bare PATH lookup). */
 export function pinnedPowerShellPath(env = process.env) {
-  let raw;
-  if (env && typeof env === 'object') {
-    for (const key of Object.keys(env)) {
-      if (key.toUpperCase() === 'SYSTEMROOT') raw = env[key];
-    }
-  }
-  if (raw === undefined) raw = 'C:\\Windows';
+  const raw = readEnvLast(env, 'SystemRoot', 'win32') ?? 'C:\\Windows';
   if (typeof raw !== 'string' || !raw.trim() || /[\r\n\0]/.test(raw)) {
     throw new Error('SystemRoot must be a local Windows drive path.');
   }

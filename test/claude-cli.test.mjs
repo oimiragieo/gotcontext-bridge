@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
 import { CallDeadlineError, remainingMs, startCall } from '../lib/call-time.mjs';
-import { canonicalClaudeSocket, discoverClaudeSessions, resolveClaudeCaller, resolveClaudeSession, sendToClaude } from '../lib/providers/claude/sessions.mjs';
+import { canonicalClaudeSocket, resolveClaudeCaller, resolveClaudeSession, sendToClaude, verifiedClaudeSessions } from '../lib/providers/claude/sessions.mjs';
 import { createClaudeModInbox } from '../lib/providers/claude/mod-inbox.mjs';
 import { mockPipe, nativeFixture } from './native-helpers.mjs';
 
@@ -56,15 +56,16 @@ function onOpen(t, callback) {
   t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
 }
 
-test('Claude discovery includes CLI and SDK CLI alongside Desktop and exposes only session metadata', async t => {
-  const setup = await fixture(t);
+test('Claude discovery includes CLI and SDK CLI alongside Desktop and exposes only session metadata', nativeIdentityOnly, async t => {
+  const setup = await fixture(t, { socketPath: (await mockPipe(t)).pipePath });
   const desktop = { ...setup.record, pid: process.ppid, sessionId: randomUUID(), entrypoint: 'claude-desktop' };
+  setup.starts.set(desktop.pid, processStart);
   fs.writeFileSync(path.join(setup.registryDir, `${desktop.pid}.json`), JSON.stringify(desktop));
   fs.writeFileSync(path.join(setup.registryDir,
     `${desktop.pid}.${createHash('sha256').update(canonicalClaudeSocket(setup.socketPath)).digest('hex')}.key`), JSON.stringify(setup.key));
   for (const entrypoint of ['cli', 'sdk-cli', 'claude-vscode', 'claude-desktop-3p']) {
     setup.rewrite({ entrypoint });
-    const sessions = discoverClaudeSessions({ registryDir: setup.registryDir });
+    const { sessions } = await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe });
     assert.equal(sessions.length, 2);
     assert.deepEqual(new Set(sessions.map(session => session.entrypoint)), new Set([entrypoint, 'claude-desktop']));
     assert.equal(sessions.find(session => session.sessionId === setup.record.sessionId).cwd, setup.cwd);
@@ -77,7 +78,7 @@ test('Claude discovery rejects unknown entrypoints even with a live parent and v
   const setup = await fixture(t);
   for (const entrypoint of ['sdk', 'CLI', 'claude-desktop-other', '', null]) {
     setup.rewrite({ entrypoint });
-    assert.deepEqual(discoverClaudeSessions({ registryDir: setup.registryDir }), []);
+    assert.deepEqual((await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe })).sessions, []);
     await assert.rejects(async () => setup.resolve(), /unavailable/);
     await assert.rejects(async () => setup.caller(), /not registered as a supported Claude Code client/);
   }
@@ -148,7 +149,7 @@ test('a conversation open in two windows takes messages in the one used last, an
   setup.rewrite({ statusUpdatedAt: 2000, updatedAt: 2000 });
   const endpoint = await setup.resolve();
   assert.equal(endpoint.pid, process.pid);
-  assert.deepEqual(discoverClaudeSessions({ registryDir: setup.registryDir }).map(session => session.pid), [process.pid]);
+  assert.deepEqual((await verifiedClaudeSessions({ registryDir: setup.registryDir, probe: setup.probe })).sessions.map(session => session.pid), [process.pid]);
   writeOther({ statusUpdatedAt: 3000 });
   assert.equal((await setup.resolve()).token, '2'.repeat(32));
   // A newer window whose inbox does not accept connections never takes the send from a working one (A09a).

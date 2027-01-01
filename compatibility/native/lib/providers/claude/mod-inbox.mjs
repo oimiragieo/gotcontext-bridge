@@ -6,7 +6,7 @@ import { constants, randomUUID } from 'node:crypto';
 import { beforeWrite, CallDeadlineError, createVerifyScope, deadlineOf, remainingMs, stopError, throwIfStopped } from '../../call-time.mjs';
 import { hasUnsafeNodeDebug, UNSAFE_NODE_DEBUG_ADVICE } from '../../node-debug.mjs';
 import { ensureStateDirectory, resolveStateDirectory } from '../../state-directory.mjs';
-import { readBoundedJson, replaceTextSync, waitForSharingRetry } from '../../state-files.mjs';
+import { readJsonWithRetry, replaceTextSync, waitForSharingRetry } from '../../state-files.mjs';
 import { processAlive, withStateLockAsync } from '../../state-lock.mjs';
 import { errorOutcome, failure } from '../../outcome.mjs';
 
@@ -42,126 +42,21 @@ function directory(stateDir, create) {
   return dir;
 }
 
-const REGISTRY_RETRY_MS = 600;
-const REGISTRY_JSON_RETRY_MS = 200;
-const REGISTRY_JSON_STALE_MTIME_MS = 2_000;
-const REGISTRY_RETRY_STEP_MS = 10;
-const REGISTRY_MAX_ATTEMPTS = 80;
-const REGISTRY_JSON_MAX_ATTEMPTS = 25;
-const retrySleep = new Int32Array(new SharedArrayBuffer(4));
-
-function isTransientRegistrationError(error) {
-  const code = error?.code;
-  if (code === 'EBUSY') return true;
-  return process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES');
-}
-
-const STAT_OPTIONS = Object.freeze({ bigint: true });
-
-function statMtimeMs(stat) {
-  if (typeof stat?.mtimeNs === 'bigint') return Number(stat.mtimeNs / 1_000_000n);
-  if (typeof stat?.mtimeMs === 'bigint') return Number(stat.mtimeMs);
-  return typeof stat?.mtimeMs === 'number' && Number.isFinite(stat.mtimeMs) ? stat.mtimeMs : null;
-}
-
-function statSnapshot(file) {
-  try {
-    const stat = fs.lstatSync(file, STAT_OPTIONS);
-    if (!stat.isFile() || stat.isSymbolicLink()) return { unsafe: true };
-    return {
-      dev: stat.dev,
-      ino: stat.ino,
-      size: stat.size,
-      mtimeNs: stat.mtimeNs ?? null,
-      ctimeNs: stat.ctimeNs ?? null,
-      mtimeMs: statMtimeMs(stat),
-    };
-  } catch (error) {
-    return { error };
-  }
-}
-
-function sameSnapshot(left, right) {
-  return Boolean(
-    left && right &&
-    left.dev === right.dev &&
-    left.ino === right.ino &&
-    left.size === right.size &&
-    left.mtimeNs === right.mtimeNs &&
-    left.ctimeNs === right.ctimeNs &&
-    left.mtimeMs === right.mtimeMs,
-  );
-}
-
-function sleepForRetry(until) {
-  const remaining = until - performance.now();
-  if (remaining <= 0) return false;
-  Atomics.wait(retrySleep, 0, 0, Math.min(REGISTRY_RETRY_STEP_MS, Math.ceil(remaining)));
-  return true;
-}
-
-function registration(dir, pid, { retryJson = true, retryTransient = true, budgetMs = REGISTRY_RETRY_MS, signal } = {}) {
+function registration(dir, pid, options) {
   if (!Number.isSafeInteger(pid) || pid <= 0) throw badState();
-  const file = path.join(dir, `${pid}.json`);
-  const baseBudget = Number.isFinite(budgetMs) ? Math.max(0, budgetMs) : REGISTRY_RETRY_MS;
-  const signalBudget = signal?.aborted ? 0 : Math.max(0, remainingMs(signal));
-  const effectiveBudgetMs = Math.min(baseBudget, signalBudget);
-  const hardUntil = performance.now() + effectiveBudgetMs;
-  let attempts = 0;
-  let jsonStableAttempts = 0;
-  let lastJsonSnapshot = null;
-  let jsonStableSince = 0;
-  for (;;) {
-    attempts++;
-    let observed = false;
-    try {
-      return readBoundedJson(file, 8192, {
-        found: () => { observed = true; },
-        invalid(phase) {
-          const error = badState();
-          if (phase === 'open' || phase === 'read' || phase === 'json') error.retryPhase = phase;
-          return error;
-        },
-        validate(value) {
-          if (!value || value.pid !== pid || !Number.isSafeInteger(value.owner) || value.owner <= 0 ||
-            typeof value.window !== 'string' || typeof value.generation !== 'string' || !uuid.test(value.generation) ||
-            !Number.isInteger(value.port) || value.port < 1 || value.port > 65535) throw badState();
-          return value;
-        },
-      });
-    } catch (error) {
-      if (effectiveBudgetMs > 0 && !signal?.aborted && attempts < REGISTRY_MAX_ATTEMPTS) {
-        if (error?.retryPhase === 'json') {
-          if (retryJson) {
-            const snapshot = statSnapshot(file);
-            if (snapshot.error) {
-              if (((retryTransient && isTransientRegistrationError(snapshot.error)) || snapshot.error.code === 'ENOENT') && sleepForRetry(hardUntil)) {
-                continue;
-              }
-            } else if (!snapshot.unsafe && snapshot.mtimeMs !== null && Math.abs(Date.now() - snapshot.mtimeMs) <= REGISTRY_JSON_STALE_MTIME_MS) {
-              const nowMs = performance.now();
-              if (!sameSnapshot(lastJsonSnapshot, snapshot)) {
-                lastJsonSnapshot = snapshot;
-                jsonStableSince = nowMs;
-                jsonStableAttempts = 0;
-              }
-              jsonStableAttempts++;
-              const jsonUntil = Math.min(hardUntil, jsonStableSince + REGISTRY_JSON_RETRY_MS);
-              if (jsonStableAttempts <= REGISTRY_JSON_MAX_ATTEMPTS && sleepForRetry(jsonUntil)) {
-                continue;
-              }
-            }
-          }
-          throw badState();
-        }
-        const changed = error?.retryPhase === 'open' || error?.retryPhase === 'read' || (error?.code === 'ENOENT' && observed);
-        if (retryTransient && (changed || isTransientRegistrationError(error)) && sleepForRetry(hardUntil)) {
-          continue;
-        }
-      }
-      if (error.code === 'ENOENT') return null;
-      throw badState();
-    }
+  try {
+    return readJsonWithRetry(path.join(dir, `${pid}.json`), 8192, {
+      invalid: badState,
+      validate(value) {
+        if (!value || value.pid !== pid || !Number.isSafeInteger(value.owner) || value.owner <= 0 ||
+          typeof value.window !== 'string' || typeof value.generation !== 'string' || !uuid.test(value.generation) ||
+          !Number.isInteger(value.port) || value.port < 1 || value.port > 65535) throw badState();
+        return value;
+      },
+    }, options);
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw badState();
   }
 }
 
@@ -184,7 +79,7 @@ function publish(dir, record) {
     const pid = Number.parseInt(file, 10);
     if (pid === record.pid) continue;
     try {
-      const old = registration(dir, pid, { retryJson: false, retryTransient: false });
+      const old = registration(dir, pid, { retry: false });
       if (!old) continue;
       if (!processAlive(old.owner) || !processAlive(pid)) {
         fs.unlinkSync(path.join(dir, file));
@@ -277,14 +172,9 @@ export function createClaudeModInbox(stateDir, endpoint) {
   function offer() {
     if (closing) return;
     const first = queue.values().next().value;
-    if (!first) return;
-    if (first.waitingForContinue) {
-      first.waitingForContinue = false;
-      first.legacyResponse.writeContinue();
-    }
-    if (!waiter || first.text === undefined || first.taken) return;
+    if (!first || !waiter || first.text === undefined || first.taken) return;
     first.taken = true;
-    waiter({ id: first.id, text: first.text, ...(first.legacy ? {} : { queued: true }) });
+    waiter({ id: first.id, text: first.text });
   }
 
   function remove(slot) {
@@ -295,13 +185,9 @@ export function createClaudeModInbox(stateDir, endpoint) {
     }
   }
 
-  function finishClaim(id, accepted) {
+  function finishClaim(id) {
     const slot = queue.values().next().value;
     if (!slot?.taken || slot.id !== id) return false;
-    if (slot.legacyResponse && !slot.legacyResponse.destroyed) {
-      if (accepted === undefined) slot.legacyResponse.destroy();
-      else reply(slot.legacyResponse, accepted ? 200 : 403);
-    }
     remove(slot);
     return true;
   }
@@ -310,12 +196,8 @@ export function createClaudeModInbox(stateDir, endpoint) {
   // seen or a native write whose delivery is uncertain.
   async function drain(forward, signal, exposedId) {
     for (let slot; (slot = queue.values().next().value) && !signal?.aborted;) {
-      if (slot.taken && (slot.legacy || exposedId === undefined || exposedId === slot.id)) finishClaim(slot.id);
-      else if (slot.legacy) {
-        // A legacy sender must not fall through to native delivery ahead of this hand-off.
-        if (slot.legacyResponse && !slot.legacyResponse.destroyed) reply(slot.legacyResponse, slot.waitingForContinue ? 429 : 403);
-        remove(slot);
-      } else if (slot.text === undefined) {
+      if (slot.taken && (exposedId === undefined || exposedId === slot.id)) finishClaim(slot.id);
+      else if (slot.text === undefined) {
         await new Promise(resolve => {
           slot.wake = () => { signal?.removeEventListener('abort', slot.wake); resolve(); };
           signal?.addEventListener('abort', slot.wake, { once: true });
@@ -361,10 +243,10 @@ export function createClaudeModInbox(stateDir, endpoint) {
     });
     server.on('checkContinue', (req, res) => {
       if (req.method !== 'POST' || req.url !== '/' || req.headers['x-bridge-window'] !== window) return reply(res, 409);
-      const queuedReceipt = req.headers['x-bridge-receipt'] === 'queued';
+      if (req.headers['x-bridge-receipt'] !== 'queued') return reply(res, 400);
       if (closed || yielded) return reply(res, 404);
       if (closing) {
-        if (!queuedReceipt || !canJoinHandoff?.()) return reply(res, 429);
+        if (!canJoinHandoff?.()) return reply(res, 429);
       } else if (performance.now() > lease) {
         // A 404 selects native delivery, which would bypass even an incomplete reservation.
         return reply(res, queue.size ? 429 : 404);
@@ -372,15 +254,12 @@ export function createClaudeModInbox(stateDir, endpoint) {
       const length = Number(req.headers['content-length']);
       if (!Number.isSafeInteger(length) || length < 1 || length > MAX_BYTES || req.headers['transfer-encoding']) return reply(res, 400);
       if (queue.size >= MAX_QUEUE_ITEMS || queueBytes + length > MAX_QUEUE_BYTES) return reply(res, 429);
-      const slot = { id: randomUUID(), length, taken: false, legacy: !queuedReceipt, waitingForContinue: !queuedReceipt,
-        legacyResponse: queuedReceipt ? undefined : res, from: senderOf(req.headers['x-bridge-from']) };
+      const slot = { id: randomUUID(), length, taken: false, from: senderOf(req.headers['x-bridge-from']) };
       queue.add(slot);
       queueBytes += length;
       res.once('close', () => {
-        // A complete, queue-acknowledged body belongs to this receiver even if its reply was lost.
-        // A taken legacy claim is also still owned by the mod until its settle or abandon.
-        if (slot.taken) slot.legacyResponse = undefined;
-        else if (!queuedReceipt || slot.text === undefined) remove(slot);
+        // A complete body belongs to this receiver even if its reply was lost.
+        if (slot.text === undefined) remove(slot);
       });
       req.on('error', () => res.destroy());
       const chunks = [];
@@ -398,12 +277,11 @@ export function createClaudeModInbox(stateDir, endpoint) {
         catch { remove(slot); return reply(res, 400); }
         if (closing && closeSignal?.aborted) { remove(slot); res.destroy(); return; }
         slot.text = text;
-        if (queuedReceipt) reply(res, 202);
+        reply(res, 202);
         slot.wake?.();
         offer();
       });
-      // Older senders expect to retain the body until their request is at the head of the queue.
-      if (queuedReceipt) res.writeContinue(); else offer();
+      res.writeContinue();
     });
     try {
       await new Promise((resolve, reject) => {
@@ -492,15 +370,13 @@ export function createClaudeModInbox(stateDir, endpoint) {
       });
     },
     settle(id, accepted) {
-      return typeof accepted === 'boolean' && finishClaim(id, accepted);
+      return typeof accepted === 'boolean' && finishClaim(id);
     },
     abandon(id) { return finishClaim(id); },
     // Claude refused the prompt without showing it, as after Esc: the message waits at the head again.
-    // An older sender is still waiting for its reply instead and learns that no turn took it.
     release(id) {
       const slot = queue.values().next().value;
       if (!slot?.taken || slot.id !== id) return false;
-      if (slot.legacy) return finishClaim(id, false);
       slot.taken = false;
       offer();
       return true;
@@ -615,8 +491,6 @@ export async function sendToClaudeMod({ stateDir, endpoint, message, from, signa
     req.on('response', res => {
       res.resume();
       if (writing && res.statusCode === 202) return finish(null, { status: 'queued', method: 'claude_mod', acknowledged: true });
-      if (writing && res.statusCode === 200) return finish(null, { status: 'written', method: 'claude_mod', acknowledged: true });
-      if (res.statusCode === 403) return finish(failure('The Claude mod declined the message; no turn took it.', 'request_rejected'));
       if (writing) return finish(uncertain());
       if (res.statusCode === 404) return finish(null, null);
       if (res.statusCode === 429) return finish(failure('The Claude mod cannot accept another bridge delivery yet.', 'target_busy'));

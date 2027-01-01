@@ -187,3 +187,23 @@ test('an Antigravity conversation shows its request, model, files and subagents 
   seen = one();
   assert.deepEqual([seen.state, seen.subagents[0].state, list().conversations.length], ['idle', 'done', 1]);
 });
+
+test('the Antigravity caller hook also writes the status board, once per model call', t => {
+  const { root, stateDir, cwd, one, list } = board(t);
+  fs.mkdirSync(stateDir, { recursive: true });
+  const callerPath = fileURLToPath(new URL('../hooks/antigravity-caller.mjs', import.meta.url));
+  const run = (args, payload, env = {}) => spawnSync(process.execPath, [callerPath, ...args], { encoding: 'utf8', input: JSON.stringify(payload),
+    env: cleanBaseEnv(root, { GOTCONTEXT_BRIDGE_STATE_DIR: stateDir, GOTCONTEXT_BRIDGE_ANTIGRAVITY_HOST: 'off', ...env }) });
+  const payload = { conversationId: 'parent', rootConversationId: 'parent', workspacePaths: [cwd], lastUserInput: 'Fix the login bug' };
+  run([], payload);
+  assert.equal(list().conversations.length, 0, 'an older hooks.json has its own activity hook');
+  const ran = run(['--event=PreInvocation'], payload);
+  assert.equal(ran.status, 0); assert.doesNotThrow(() => JSON.parse(ran.stdout));
+  assert.deepEqual([one().id, one().task, one().state], ['parent', 'Fix the login bug', 'working']);
+  run(['--event=PreInvocation'], { ...payload, lastUserInput: `Second job ${'x'.repeat(2.5 * 1024 * 1024)}` });
+  assert.match(one().task, /^Second job/, 'a long prompt still reaches the board');
+  run(['--event=PreInvocation'], { ...payload, conversationId: 'child', lastUserInput: '' });
+  assert.deepEqual(one().subagents.map(({ id, state }) => [id, state]), [['child', 'working']]);
+  run(['--event=PreInvocation'], { ...payload, conversationId: 'other', rootConversationId: 'other' }, { GOTCONTEXT_BRIDGE_ACTIVITY: 'off' });
+  assert.equal(list().conversations.length, 1);
+});

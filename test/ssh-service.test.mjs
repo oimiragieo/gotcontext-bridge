@@ -461,13 +461,13 @@ test('R8 C3-P1-2: post-upgrade SSH stdin error fails promptly and ended/destroye
 
 test('R8 C3-P2-4: SSH rejects 2-byte invalid headers with extended length indicators and non-minimal RFC 6455 frame lengths immediately', async () => {
   const cases = [
-    ['2-byte oversize ping (126)', Buffer.from([0x89, 126]), /frame length/],
-    ['2-byte oversize ping (127)', Buffer.from([0x89, 127]), /frame length/],
-    ['2-byte reserved control (126)', Buffer.from([0x8b, 126]), /frame length/],
-    ['2-byte binary (126)', Buffer.from([0x82, 126]), /Unsupported/],
-    ['2-byte binary (127)', Buffer.from([0x82, 127]), /Unsupported/],
-    ['2-byte stray continuation (127)', Buffer.from([0x80, 127]), /Unsupported/],
-    ['2-byte nested text while fragmenting (126)', Buffer.concat([Buffer.from([0x01, 2, 0x7b, 0x22]), Buffer.from([0x81, 126])]), /fragmented message/],
+    ['2-byte oversize ping (126)', Buffer.from([0x89, 126]), /SSH sent an invalid control frame/],
+    ['2-byte oversize ping (127)', Buffer.from([0x89, 127]), /SSH sent an invalid control frame/],
+    ['2-byte reserved control (126)', Buffer.from([0x8b, 126]), /SSH sent an invalid control frame/],
+    ['2-byte binary (126)', Buffer.from([0x82, 126]), /SSH sent an unsupported binary frame/],
+    ['2-byte binary (127)', Buffer.from([0x82, 127]), /SSH sent an unsupported binary frame/],
+    ['2-byte stray continuation (127)', Buffer.from([0x80, 127]), /SSH sent an unexpected continuation frame/],
+    ['2-byte nested text while fragmenting (126)', Buffer.concat([Buffer.from([0x01, 2, 0x7b, 0x22]), Buffer.from([0x81, 126])]), /SSH started a new message before finishing/],
     ['non-minimal 16-bit length (125)', Buffer.from([0x81, 126, 0x00, 125]), /Non-minimal/],
     ['non-minimal 64-bit length (65535)', (() => { const b = Buffer.alloc(10); b[0] = 0x81; b[1] = 127; b.writeBigUInt64BE(65535n, 2); return b; })(), /Non-minimal/],
   ];

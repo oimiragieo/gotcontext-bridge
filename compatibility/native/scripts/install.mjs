@@ -11,7 +11,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { crashingNodeWarning, hasUnsafeNodeDebug, UNSAFE_NODE_DEBUG_ADVICE } from '../lib/node-debug.mjs';
 import { validateSshHostAlias } from '../lib/providers/codex/ssh.mjs';
 import { waitForSharingRetry } from '../lib/state-files.mjs';
-import { isLocalAbsolutePath, pinnedPowerShellPath, scrubChildEnv } from '../lib/child-env.mjs';
+import { isLocalAbsolutePath, pinnedPowerShellPath, readEnvLast, scrubChildEnv } from '../lib/child-env.mjs';
 import { resolveCodexExecutable } from '../lib/providers/codex/binary.mjs';
 import { codexHome } from '../lib/providers/codex/settings.mjs';
 import { readEnv, resolveOpenCodeConfigDir } from '../lib/providers/opencode/binary.mjs';
@@ -86,18 +86,6 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 const realpathCanonical = target => normalizeWindowsDevicePath((fs.realpathSync.native ?? fs.realpathSync)(target));
 const jsonText = value => `${JSON.stringify(value, null, 2)}\n`;
 const timestamp = () => new Date().toISOString().replace(/[-:.TZ]/g, '');
-
-function readEnvPresence(env, name, platform = process.platform) {
-  if (!env || typeof env !== 'object') return { present: false, value: undefined };
-  if (platform === 'win32') {
-    const upper = name.toUpperCase();
-    const key = Object.keys(env).findLast(candidate => candidate.toUpperCase() === upper);
-    if (key === undefined || env[key] === undefined) return { present: false, value: undefined };
-    return { present: true, value: env[key] };
-  }
-  if (!Object.hasOwn(env, name) || env[name] === undefined) return { present: false, value: undefined };
-  return { present: true, value: env[name] };
-}
 
 function readValidatedPathEnv(env, key) {
   const raw = readEnv(env, key, process.platform);
@@ -495,30 +483,6 @@ function snapshotDirectory(sourceDir, backupDir, retryOptions) {
         }
       } catch { /* best-effort cleanup of failed snapshot */ }
     }
-    throw error;
-  }
-}
-
-export function regularFilesEqual(leftPath, rightPath) {
-  const leftStat = fs.lstatSync(leftPath);
-  if (leftStat.isSymbolicLink() || !leftStat.isFile()) {
-    throw new InstallerError('Refusing to process symbolic link or non-regular file.');
-  }
-  let rightStat;
-  try {
-    rightStat = fs.lstatSync(rightPath);
-  } catch (error) {
-    if (error.code === 'ENOENT') return false;
-    throw error;
-  }
-  if (rightStat.isSymbolicLink() || !rightStat.isFile()) {
-    throw new InstallerError('Refusing to replace symbolic link or non-regular file.');
-  }
-  if (leftStat.size !== rightStat.size) return false;
-  try {
-    return fs.readFileSync(leftPath).equals(fs.readFileSync(rightPath));
-  } catch (error) {
-    if (error.code === 'ENOENT' && !fs.existsSync(rightPath)) return false;
     throw error;
   }
 }
@@ -3148,18 +3112,17 @@ function prepareAntigravityStage({ root, bundle, homeDir, stateDir, baseEnv, bui
   };
 }
 
-function resolveInstallEnv({ bundle, homeDir, env, log = () => {} }) {
+function resolveInstallEnv({ bundle, homeDir, env }) {
   let sshAlias;
-  const sshEntry = readEnvPresence(env, 'GOTCONTEXT_BRIDGE_SSH_HOST', process.platform);
-  if (sshEntry.present) {
-    try { sshAlias = validateSshHostAlias(sshEntry.value); }
+  const sshEntry = readEnvLast(env, 'GOTCONTEXT_BRIDGE_SSH_HOST');
+  if (sshEntry !== undefined) {
+    try { sshAlias = validateSshHostAlias(sshEntry); }
     catch { throw new InstallerError('GOTCONTEXT_BRIDGE_SSH_HOST must be an SSH host alias without options or shell characters.'); }
   }
   const supplied = bundle.mcp.mcpServers[PLUGIN_NAME].env;
   // Installer output carries the previous profile's pins. Do not transplant them into a second profile.
-  const rawSourceConfig = bundle.native && supplied?.GOTCONTEXT_BRIDGE_INSTALL_ROOT ? {} : { ...(supplied ?? {}) };
-  delete rawSourceConfig.GOTCONTEXT_BRIDGE_CLIENT;
-  const sourceConfig = rawSourceConfig;
+  const sourceConfig = bundle.native && supplied?.GOTCONTEXT_BRIDGE_INSTALL_ROOT ? {} : { ...(supplied ?? {}) };
+  delete sourceConfig.GOTCONTEXT_BRIDGE_CLIENT;
   const stateEnv = { ...sourceConfig, ...env };
   const configuredStateDir = readValidatedPathEnv(stateEnv, 'GOTCONTEXT_BRIDGE_STATE_DIR');
   if (process.platform === 'win32') {
@@ -3170,7 +3133,7 @@ function resolveInstallEnv({ bundle, homeDir, env, log = () => {} }) {
     delete stateEnv.GOTCONTEXT_BRIDGE_STATE_DIR;
   }
   if (configuredStateDir) stateEnv.GOTCONTEXT_BRIDGE_STATE_DIR = configuredStateDir;
-  const stateDir = path.resolve(defaultStateDir({ homeDir, env: stateEnv, log }));
+  const stateDir = path.resolve(defaultStateDir({ homeDir, env: stateEnv }));
   const baseEnv = { ...sourceConfig, GOTCONTEXT_BRIDGE_STATE_DIR: stateDir };
   if (sshAlias !== undefined) baseEnv.GOTCONTEXT_BRIDGE_SSH_HOST = sshAlias;
   if (baseEnv.GOTCONTEXT_BRIDGE_SSH_HOST !== undefined) {
@@ -3235,7 +3198,7 @@ export function prepareInstallation({ sourceRoot = projectRoot, homeDir = os.hom
   if (!codex && !claude && !antigravity && !opencode) throw new InstallerError('Select Claude, Codex, Antigravity, OpenCode, or --all.');
   const root = realpathCanonical(sourceRoot);
   const bundle = checkManifests(root, { checkNative: false, allowConfiguredSource: true });
-  const { stateDir, baseEnv } = resolveInstallEnv({ bundle, homeDir, env, log });
+  const { stateDir, baseEnv } = resolveInstallEnv({ bundle, homeDir, env });
   const publisherName = bundle.manifest.author?.name;
   if (typeof publisherName !== 'string' || !publisherName.trim()) {
     throw new InstallerError('The plugin manifest must declare the actual publisher name before installation.');
@@ -3534,7 +3497,7 @@ function run(command, args, { cwd, env = process.env } = {}) {
     cwd, env: scrubChildEnv(env), shell: false, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 120000, maxBuffer: 4 * 1024 * 1024,
   });
-  if (result.error) throw new InstallerError(`Could not run ${command}. Check that the CLI is installed and available on PATH.`);
+  if (result.error) throw new InstallerError(`Could not run ${command}. Check that the CLI is installed and available on PATH.${executable === 'claude.exe' ? ' The installer needs the native claude.exe; a claude.cmd from npm does not count.' : ''}`);
   if (result.status !== 0) {
     throw new InstallerError(`${clientOperation(command, args)} failed (${result.status ?? result.signal}). Check the client configuration and authentication before retrying.`);
   }
@@ -3832,7 +3795,6 @@ async function install(args, { homeDir = os.homedir(), env = process.env,
     bundle: preflightBundle,
     homeDir,
     env,
-    log: () => {},
   });
   const selectedBinary = preflightBaseEnv.GOTCONTEXT_BRIDGE_CODEX_BIN;
   invoke ??= clientRunner(selectedBinary ? { ...env, GOTCONTEXT_BRIDGE_CODEX_BIN: selectedBinary } : env);
@@ -3987,9 +3949,9 @@ function installSelected(args, { homeDir, env, execute, log, selection, liveUpgr
   let prior = {};
   // Refuse an invalid source or route before changing a working install.
   checkManifests(projectRoot, { checkNative: false, allowConfiguredSource: true });
-  const sshHostEnv = readEnvPresence(env, 'GOTCONTEXT_BRIDGE_SSH_HOST', process.platform);
-  if (sshHostEnv.present) {
-    try { validateSshHostAlias(sshHostEnv.value); }
+  const sshHostEnv = readEnvLast(env, 'GOTCONTEXT_BRIDGE_SSH_HOST');
+  if (sshHostEnv !== undefined) {
+    try { validateSshHostAlias(sshHostEnv); }
     catch { throw new InstallerError('GOTCONTEXT_BRIDGE_SSH_HOST must be an SSH host alias without options or shell characters.'); }
   }
   const implicitAll = !args.some(arg => ['--claude', '--codex', '--antigravity', '--opencode'].includes(arg));

@@ -40,7 +40,6 @@ test('authenticated queue receipts precede polling and a renewing busy mod can o
   assert.deepEqual(first, { status: 'queued', method: 'claude_mod', acknowledged: true });
   assert.equal(inbox.hasPending(), true);
   const item = await inbox.take();
-  assert.equal(item.queued, true);
   assert.equal(verified, 1);
   assert.equal(item.text, 'A new message\nwith Unicode Ж');
   now += 90_000;
@@ -322,22 +321,9 @@ test('server shutdown stops admission even when a policy hand-off is already in 
   }
 });
 
-test('a hand-off drops a claim Claude may have seen; a released claim tells an older sender no turn took it', async t => {
+test('a hand-off drops a claim Claude may have seen', async t => {
   const f = fixture(t), inbox = f.open();
   await inbox.ready();
-  const request = https.request;
-  let legacy = true;
-  t.mock.method(https, 'request', (options, ...args) => {
-    const headers = { ...options.headers };
-    if (legacy) delete headers['X-Bridge-Receipt'];
-    return request({ ...options, headers }, ...args);
-  });
-  const old = f.send({ message: 'older sender' });
-  const claim = await inbox.take();
-  assert.equal(claim.queued, undefined);
-  assert.equal(inbox.release(claim.id), true);
-  await assert.rejects(old, { reason: 'request_rejected' });
-  legacy = false;
   await f.send({ message: 'possibly seen' });
   assert.equal((await inbox.take()).text, 'possibly seen');
   const forwarded = [];
@@ -354,38 +340,6 @@ test('a queue head taken by the transport can still be forwarded until its ID wa
     await inbox.close({ forward: async item => { forwarded.push(item.text); }, exposedId: exposed ? offered.id : null });
     assert.deepEqual(forwarded, exposed ? ['B'] : ['A', 'B']);
   }
-});
-
-test('a legacy sender disconnecting after take preserves the claim and queued followers', async t => {
-  const f = fixture(t), inbox = f.open();
-  await inbox.ready();
-  // A 1.2.1 sender omits queue negotiation and keeps waiting for prompt submission.
-  const request = https.request;
-  const legacy = t.mock.method(https, 'request', (options, ...args) => {
-    const headers = { ...options.headers };
-    delete headers['X-Bridge-Receipt'];
-    return request({ ...options, headers }, ...args);
-  });
-  let closed;
-  const disconnected = new Promise(resolve => { closed = resolve; });
-  const writeContinue = ServerResponse.prototype.writeContinue;
-  const observe = t.mock.method(ServerResponse.prototype, 'writeContinue', function (...args) {
-    this.once('close', closed);
-    return writeContinue.apply(this, args);
-  });
-  const controller = new AbortController();
-  const oldSend = assert.rejects(f.send({ signal: controller.signal }), { reason: 'delivery_unconfirmed' });
-  const first = await inbox.take();
-  legacy.mock.restore();
-  observe.mock.restore();
-  assert.equal((await f.send({ message: 'queued follower' })).status, 'queued');
-  controller.abort();
-  await Promise.all([oldSend, disconnected]);
-  assert.equal(inbox.settle(first.id, true), true);
-  const follower = await inbox.take();
-  assert.equal(follower.text, 'queued follower');
-  assert.equal(inbox.settle(follower.id, true), true);
-  assert.equal(inbox.hasPending(), false);
 });
 
 test('a lost queue acknowledgement is uncertain and leaves the accepted body only in its original window', async t => {
@@ -445,7 +399,7 @@ test('independent listeners preserve the old generation until its native hand-of
       delete headers['X-Bridge-Receipt'];
       return request({ ...options, headers }, ...args);
     });
-    await assert.rejects(f.send({ message: 'legacy', verify: () => assert.fail('Unexpected legacy admission') }), { reason: 'target_busy' });
+    await assert.rejects(f.send({ message: 'no receipt header', verify: () => assert.fail('Unexpected admission') }), { reason: 'target_unverified' });
   } finally { release(); await closing; }
   await replacement.ready();
   assert.deepEqual(forwarded, ['A', 'B', 'C']);
@@ -668,8 +622,8 @@ test('R2-C5#2 & #3: mod-inbox statSnapshot uses bigint lstat and publish() skips
   }
 });
 
-test('R7#2: 400-rejected legacy and queued slots are removed immediately and reply() guards writableEnded during close({ forward })', async t => {
-  // 1. Legacy sender sends invalid UTF-8 while a 202-acknowledged follower is queued; calling close({ forward })
+test('R7#2: 400-rejected queued slots are removed immediately and reply() guards writableEnded during close({ forward })', async t => {
+  // 1. The head sender sends invalid UTF-8 while a 202-acknowledged follower is queued; calling close({ forward })
   //    immediately after res.end() (before socket close) must not crash with ERR_HTTP_HEADERS_SENT and must forward the follower.
   {
     const f = fixture(t), inbox = f.open();
@@ -680,7 +634,7 @@ test('R7#2: 400-rejected legacy and queued slots are removed immediately and rep
 
     let releaseContinue;
     const gotContinue = new Promise(resolve => { releaseContinue = resolve; });
-    const legacyReq = https.request({
+    const badReq = https.request({
       minVersion: 'TLSv1.2',
       maxVersion: 'TLSv1.2',
       ciphers: 'PSK-AES128-GCM-SHA256',
@@ -695,17 +649,18 @@ test('R7#2: 400-rejected legacy and queued slots are removed immediately and rep
         Expect: '100-continue',
         'Content-Length': 2,
         'X-Bridge-Window': windowHeader,
+        'X-Bridge-Receipt': 'queued',
       },
     });
-    const legacyStatus = new Promise((resolve, reject) => {
-      legacyReq.once('error', reject);
-      legacyReq.once('response', res => { res.resume(); resolve(res.statusCode); });
+    const badStatus = new Promise((resolve, reject) => {
+      badReq.once('error', reject);
+      badReq.once('response', res => { res.resume(); resolve(res.statusCode); });
     });
-    legacyReq.once('continue', releaseContinue);
-    legacyReq.flushHeaders();
+    badReq.once('continue', releaseContinue);
+    badReq.flushHeaders();
     await gotContinue;
 
-    // Queue a 202-acknowledged follower behind the in-flight legacy upload.
+    // Queue a 202-acknowledged follower behind the in-flight upload.
     assert.deepEqual(await f.send({ message: 'queued follower after 400' }), {
       status: 'queued',
       method: 'claude_mod',
@@ -724,8 +679,8 @@ test('R7#2: 400-rejected legacy and queued slots are removed immediately and rep
       return result;
     });
     try {
-      legacyReq.end(Buffer.from([0xff, 0xfe]));
-      assert.equal(await legacyStatus, 400);
+      badReq.end(Buffer.from([0xff, 0xfe]));
+      assert.equal(await badStatus, 400);
       assert.ok(closing, 'expected 400 response end hook to trigger close({ forward })');
       await closing;
       assert.deepEqual(forwarded, ['queued follower after 400']);

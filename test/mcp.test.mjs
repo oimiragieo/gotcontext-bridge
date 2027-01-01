@@ -226,9 +226,9 @@ function assertSchema(value, specification, label = 'result') {
   if (specification.enum) assert.ok(specification.enum.includes(value), `${label} must have a declared enum value`);
   if (specification.pattern) assert.match(value, new RegExp(specification.pattern), label);
   if (specification.type === 'object') {
-    for (const key of specification.required) assert.ok(Object.hasOwn(value, key), `${label}.${key} is required`);
+    for (const key of specification.required ?? []) assert.ok(Object.hasOwn(value, key), `${label}.${key} is required`);
     for (const [key, item] of Object.entries(value)) {
-      if (Object.hasOwn(specification.properties, key)) assertSchema(item, specification.properties[key], `${label}.${key}`);
+      if (Object.hasOwn(specification.properties ?? {}, key)) assertSchema(item, specification.properties[key], `${label}.${key}`);
       else assert.notEqual(specification.additionalProperties, false, `${label}.${key} is not declared`);
     }
   }
@@ -1051,8 +1051,11 @@ test('a v0.1.0 pairing record cannot constrain direct sends or leak into new sta
   const threadId = 'legacy-codex-chat';
   const ledger = createSession({ stateDir: setup.stateDir, threadId, cwd: setup.cwd });
   const legacyDesktop = { threadId, pairId: 'legacy-pair', claudeSessionId: 'legacy-claude-session' };
-  updateSession(ledger, state => { state.desktop = legacyDesktop; });
-  recordMessage(ledger, { id: 'old-message', pairId: 'legacy-pair', direction: 'to_claude', message: 'Old private delivery.' });
+  const { message: old } = recordMessage(ledger, { id: 'old-message', direction: 'to_claude', message: 'Old private delivery.' });
+  updateSession(ledger, state => {
+    state.desktop = legacyDesktop;
+    state.messages = { 'legacy-pair:old-message': { ...old, pairId: 'legacy-pair' } };
+  });
 
   toolValue(await callTool(setup.client, 'send', {
     app: 'claude', target_id: setup.sessionId, target_hint: 'Claude MCP test', message: 'New direct delivery.', message_id: 'new-message',
@@ -1451,20 +1454,14 @@ test('queued Antigravity send preserves receivedAt across MCP send queue delay p
   );
 });
 
-test('bridge_doctor outputSchema exposes optional strict recent_diagnostics and MCP logs initialize at info level', async t => {
+test('bridge_doctor outputSchema exposes optional recent_diagnostics and MCP logs initialize at info level', async t => {
   const fixture = await nativeFixture(t);
   t.after(() => resetDiagnosticsCache());
   fs.mkdirSync(fixture.stateDir, { recursive: true, mode: 0o700 });
 
   const doctorTool = TOOLS.find(item => item.name === 'bridge_doctor');
   assert.equal(doctorTool.outputSchema.required.includes('recent_diagnostics'), false, 'recent_diagnostics must remain optional');
-  const recentSchema = doctorTool.outputSchema.properties.recent_diagnostics;
-  assert.equal(recentSchema.type, 'array');
-  assert.equal(recentSchema.items.additionalProperties, false);
-  assert.equal(recentSchema.items.properties.counts.additionalProperties, false);
-  for (const stripped of ['pid', 'host_pid', 'target_ref', 'msg_ref', 'v']) {
-    assert.equal(Object.hasOwn(recentSchema.items.properties, stripped), false, `schema must not expose stripped field ${stripped}`);
-  }
+  assert.equal(doctorTool.outputSchema.properties.recent_diagnostics.type, 'array');
 
   const client = startMcp(t, { GOTCONTEXT_BRIDGE_STATE_DIR: fixture.stateDir, GOTCONTEXT_BRIDGE_LOG: 'info' });
   await initialize(client);
@@ -1479,7 +1476,7 @@ test('bridge_doctor outputSchema exposes optional strict recent_diagnostics and 
   const cleanDoctor = toolValue(await callTool(client, 'bridge_doctor'));
   assert.equal(Object.hasOwn(cleanDoctor, 'recent_diagnostics'), false);
 
-  // Write a failed non-doctor event: bridge_doctor includes redacted recent_diagnostics matching strict outputSchema
+  // Write a failed non-doctor event: bridge_doctor includes redacted recent_diagnostics matching outputSchema
   diagEvent({
     comp: 'service',
     lvl: 'error',

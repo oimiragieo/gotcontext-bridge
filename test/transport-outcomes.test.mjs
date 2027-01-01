@@ -9,7 +9,7 @@ import path from 'node:path';
 import { executeBridgeTool } from '../lib/bridge-service.mjs';
 import { canonicalClaudeSocket } from '../lib/providers/claude/sessions.mjs';
 import { publishCodexHost } from '../lib/providers/codex/host.mjs';
-import { manualSend, readManualRecords, retryManualNotice } from '../lib/manual-service.mjs';
+import { manualSend, readManualCatalog, retryManualNotice } from '../lib/manual-service.mjs';
 import { fakeDaemon, fakeQueue } from './codex-daemon-helpers.mjs';
 import { encodeFrame, messageTool, mockPipe, nativeFixture } from './native-helpers.mjs';
 import { sshFixture } from './ssh-helpers.mjs';
@@ -218,7 +218,7 @@ test('Q01: null Desktop content cannot make a written owner notice retryable', n
   const ids = { session_id: caller.sessionId, message_id: 'owner-notice' };
   const result = await manualSend({ ...ids, message: 'Manual transport fixture' }, context);
   assert.equal(result.delivery.status, 'submitted');
-  const [notice] = readManualRecords({ stateDir: context.stateDir, threadId: owner });
+  const { records: [notice] } = await readManualCatalog({ stateDir: context.stateDir, threadId: owner });
   assert.equal(notice.notice_status, 'uncertain');
   assert.equal(notice.notice_retryable, false);
   assert.match(notice.notice_error, /could not confirm delivery.*may (?:already )?have arrived/i);

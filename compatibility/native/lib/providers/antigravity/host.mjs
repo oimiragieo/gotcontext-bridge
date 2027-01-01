@@ -21,10 +21,15 @@ import { resolveAntigravityExecutable } from './binary.mjs';
 import {
   backfillAntigravityDiskIndex,
   createAntigravityListState,
+  formatElapsedSeconds,
   getAntigravityConversationDirect,
   getAntigravityConversationRecord,
   listAntigravityConversationsDirect,
+  parseUpdatedAtMs,
   probeAntigravityLsHealth,
+  readJsonObject,
+  safeErrCode,
+  safeTargetStatusSuffix,
   sendAntigravityMessageDirect,
   validateCsrfToken,
   validateLoopbackAddress,
@@ -128,25 +133,7 @@ function isTlsError(error) {
 const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
 const NO_LIVE_HOST_MESSAGE = 'No live Antigravity host is registered in this bridge’s state directory. In Antigravity App, enable gotcontext-bridge-host under "sidecars" in ~/.gemini/config/config.json and restart; in Antigravity IDE, App, or CLI, start node ~/.gemini/config/plugins/gotcontext-bridge/scripts/antigravity-host.mjs as a background daemon from an Antigravity chat shell.';
 const hasReason = reason => typeof reason === 'string' && Object.hasOwn(REASONS, reason);
-const SAFE_ERR_CODE_RE = /^[A-Z][A-Z0-9_]{1,39}$/;
 const SAFE_ENDPOINTS = new Set(['/health', '/list', '/get', '/send']);
-const VALID_TARGET_STATUSES = new Set(['idle', 'running', 'cancelling', 'unknown']);
-
-function formatElapsedSeconds(ms) {
-  const sec = Math.max(0, Number.isFinite(ms) ? ms / 1000 : 0);
-  return `${sec.toFixed(1)} s`;
-}
-
-function safeErrCode(error) {
-  const code = typeof error?.code === 'string' ? error.code : '';
-  return SAFE_ERR_CODE_RE.test(code) ? code : '';
-}
-
-function safeTargetStatusSuffix(targetStatus) {
-  return typeof targetStatus === 'string' && VALID_TARGET_STATUSES.has(targetStatus)
-    ? ` (target status: ${targetStatus})`
-    : '';
-}
 
 function formatNoLiveHostMessage(deadCount = 0) {
   if (Number.isInteger(deadCount) && deadCount > 0) {
@@ -174,14 +161,6 @@ function groupHostsByLsKey(hosts) {
   }
   // An older sidecar can still be alive after an in-place upgrade of the same LS.
   return [...groups.values()].map(group => group.sort((a, b) => Number(!!b.callerRoles) - Number(!!a.callerRoles)));
-}
-
-function parseUpdatedAtMs(value) {
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value !== 'string' || !value.trim()) return Number.NaN;
-  const numeric = Number(value);
-  if (Number.isFinite(numeric)) return numeric;
-  return Date.parse(value);
 }
 
 function preferConversation(conv, existing) {
@@ -261,7 +240,7 @@ function writeLsExitedMarker(stateDir, now = Date.now()) {
   replaceTextSync(file, `${JSON.stringify({ schemaVersion: 1, exitedAt, reason: 'ls_unreachable' })}\n`);
 }
 
-function unlinkWithSharingRetry(targetPath, budgetMs) {
+export function unlinkWithSharingRetry(targetPath, budgetMs) {
   const until = performance.now() + budgetMs;
   let attempts = 0;
   for (;;) {
@@ -1184,7 +1163,7 @@ export async function startAntigravityHostServer({
             targetStatus: target.status,
             platform,
           });
-          if (!target.isSubagent) listState.recordKnownRoot(target.conversation_id);
+          listState.recordKnownRoot(target.conversation_id);
           annotateDiag({ http_status: 200, ok: true, delivered: true });
           return sendJson(res, 200, { ok: true, result: { ...sent, targetStatus: target.status } });
         } finally {
@@ -1466,11 +1445,8 @@ function requestAntigravityHost(host, endpointPath, body, { signal, deadlineSign
       res.on('end', () => {
         if (settled) return;
         const elapsedText = formatElapsedSeconds(performance.now() - startedAt);
-        let parsed;
-        try {
-          const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, total));
-          parsed = JSON.parse(text);
-        } catch {
+        const { value: parsed, problem } = readJsonObject(Buffer.concat(chunks, total));
+        if (problem) {
           if (!wrote && statusCode === 408) {
             span.annotate({ detail: 'host_http_timeout' });
             return finish(failure(
@@ -1483,23 +1459,7 @@ function requestAntigravityHost(host, endpointPath, body, { signal, deadlineSign
           return finish(
             wrote
               ? failure(`Antigravity host returned an unreadable confirmation for ${safeEndpoint} (HTTP ${statusCode}, ${elapsedText})${statusNote}; delivery is unconfirmed.`, 'delivery_unconfirmed', { deliveryUnknown: true })
-              : failure(`Antigravity host returned invalid JSON for ${safeEndpoint} (HTTP ${statusCode}, ${elapsedText}).`, 'protocol_incompatible'),
-          );
-        }
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          if (!wrote && statusCode === 408) {
-            span.annotate({ detail: 'host_http_timeout' });
-            return finish(failure(
-              `Antigravity host timed out before completing ${safeEndpoint} (HTTP 408, ${elapsedText}).`,
-              'route_unverified',
-              { deliveryUnknown: false },
-            ));
-          }
-          span.annotate({ detail: 'host_invalid_json' });
-          return finish(
-            wrote
-              ? failure(`Antigravity host returned an unexpected confirmation shape for ${safeEndpoint} (HTTP ${statusCode}, ${elapsedText})${statusNote}; delivery is unconfirmed.`, 'delivery_unconfirmed', { deliveryUnknown: true })
-              : failure(`Antigravity host returned an unexpected response shape for ${safeEndpoint} (HTTP ${statusCode}, ${elapsedText}).`, 'protocol_incompatible'),
+              : failure(`Antigravity host returned ${problem} for ${safeEndpoint} (HTTP ${statusCode}, ${elapsedText}).`, 'protocol_incompatible'),
           );
         }
         if (mutating && !wrote && parsed.ok === true) {
@@ -1541,7 +1501,7 @@ function requestAntigravityHost(host, endpointPath, body, { signal, deadlineSign
     });
 
     const abortFrom = source => {
-      const deadline = source?.reason?.code === 'BRIDGE_DEADLINE';
+      const deadline = source?.reason?.code === 'BRIDGE_DEADLINE' || (!source?.aborted && remainingMs(source) <= 0);
       if (deadline) span.annotate({ detail: 'host_http_timeout' });
       if (wrote) {
         const elapsedText = formatElapsedSeconds(performance.now() - startedAt);
@@ -1551,33 +1511,16 @@ function requestAntigravityHost(host, endpointPath, body, { signal, deadlineSign
             : failure(`The Antigravity send (${safeEndpoint}) was cancelled after ${elapsedText}${statusNote}; delivery is unconfirmed.`, 'delivery_unconfirmed', { deliveryUnknown: true, name: 'AbortError', code: 'ABORT_ERR' }),
         );
       } else {
-        finish(stopError(source));
+        try { throwIfStopped(source); } catch (error) { finish(error); }
       }
     };
     const onAbort = () => abortFrom(signal);
     const onDeadlineAbort = () => abortFrom(budgetSignal);
 
     const timer = signalBinds ? null : setTimeout(() => {
+      if (remainingMs(budgetSignal) <= 0) return abortFrom(budgetSignal);
       span.annotate({ detail: 'host_http_timeout' });
       const elapsedText = formatElapsedSeconds(performance.now() - startedAt);
-      if (signal?.aborted || budgetSignal?.aborted || remainingMs(budgetSignal) <= 0) {
-        if (wrote) {
-          const deadline = signal?.reason?.code === 'BRIDGE_DEADLINE'
-            || budgetSignal?.reason?.code === 'BRIDGE_DEADLINE'
-            || remainingMs(budgetSignal) <= 0;
-          finish(
-            deadline
-              ? failure(`The Antigravity send (${safeEndpoint}) reached its time limit after ${elapsedText}${statusNote}; delivery is unconfirmed.`, 'delivery_unconfirmed', { deliveryUnknown: true, code: 'BRIDGE_DEADLINE' })
-              : failure(`The Antigravity send (${safeEndpoint}) was cancelled after ${elapsedText}${statusNote}; delivery is unconfirmed.`, 'delivery_unconfirmed', { deliveryUnknown: true, name: 'AbortError', code: 'ABORT_ERR' }),
-          );
-        } else {
-          const stopSource = budgetSignal?.aborted || remainingMs(budgetSignal) <= 0 ? budgetSignal : signal;
-          let stopped;
-          try { throwIfStopped(stopSource); } catch (err) { stopped = err; }
-          finish(stopped ?? stopError(stopSource));
-        }
-        return;
-      }
       if (wrote) {
         finish(failure(`Antigravity host did not confirm ${safeEndpoint} within ${elapsedText}${statusNote}; delivery is unconfirmed.`, 'delivery_unconfirmed', { deliveryUnknown: true }));
       } else {
@@ -2169,6 +2112,32 @@ function probeErrorDetail(error, fallback) {
   return error?.message ?? fallback;
 }
 
+function matchedHostProbe(health) {
+  const binaryAvailable = Boolean(health.binaryAvailable);
+  return {
+    configured: true,
+    reachable: true,
+    mode: 'host',
+    hostVersion: validVersion(health.version),
+    binaryAvailable,
+    detail: binaryAvailable
+      ? 'A registered Antigravity host is reachable and its CLI executable is available.'
+      : 'A registered Antigravity host reached the Language Server, but the agy/agentapi executable was not found.',
+    reason: binaryAvailable ? undefined : 'route_unavailable',
+  };
+}
+
+// What a live host said about its Language Server: host state, reason, and the end of the sentence for the user.
+const LS_PROBLEMS = {
+  __proto__: null, // the key comes from the host's answer
+  route_unverified: ['timeout', 'route_unverified', 'did not answer the health probe in time'],
+  access_denied: ['access_denied', 'access_denied', 'denied access'],
+  protocol_incompatible: ['protocol_incompatible', 'protocol_incompatible', 'returned an incompatible response'],
+};
+
+/** The host state to report when no answer came back; any other reason keeps the caller's own word for it. */
+const unansweredState = (error, reason, other) => (error?.code === 'ANTIGRAVITY_NON_LOOPBACK' ? 'non_loopback' : LS_PROBLEMS[reason]?.[0] ?? other);
+
 export async function probeAntigravityHost({ stateDir, env = process.env, signal, antigravity, binary, platform = process.platform } = {}) {
   throwIfStopped(signal);
   if (antigravity?.probe) {
@@ -2225,18 +2194,7 @@ export async function probeAntigravityHost({ stateDir, env = process.env, signal
             isMatch: health => Boolean(health?.lsReachable),
           });
           if (matched) {
-            const { health } = matched;
-            return {
-              configured: true,
-              reachable: true,
-              mode: 'host',
-              hostVersion: validVersion(health.version),
-              binaryAvailable: Boolean(health.binaryAvailable),
-              detail: health.binaryAvailable
-                ? 'A registered Antigravity host is reachable and its CLI executable is available.'
-                : 'A registered Antigravity host reached the Language Server, but the agy/agentapi executable was not found.',
-              reason: health.binaryAvailable ? undefined : 'route_unavailable',
-            };
+            return matchedHostProbe(matched.health);
           }
         }
       }
@@ -2245,17 +2203,7 @@ export async function probeAntigravityHost({ stateDir, env = process.env, signal
         configured: true,
         reachable: false,
         mode: 'direct',
-        hostState: error?.code === 'ANTIGRAVITY_NON_LOOPBACK'
-          ? 'non_loopback'
-          : directReason === 'invalid_argument'
-            ? 'invalid_config'
-            : directReason === 'route_unverified'
-              ? 'timeout'
-              : directReason === 'protocol_incompatible'
-                ? 'protocol_incompatible'
-                : directReason === 'access_denied'
-                  ? 'access_denied'
-                  : 'direct_unreachable',
+        hostState: unansweredState(error, directReason, directReason === 'invalid_argument' ? 'invalid_config' : 'direct_unreachable'),
         binaryAvailable,
         detail: probeErrorDetail(error, 'Antigravity Language Server is not reachable.'),
         reason: directReason,
@@ -2313,79 +2261,21 @@ export async function probeAntigravityHost({ stateDir, env = process.env, signal
     timeoutMs: 6500,
     isMatch: health => Boolean(health?.lsReachable),
   });
-  if (matched) {
-    const { health } = matched;
-    return {
-      configured: true,
-      reachable: true,
-      mode: 'host',
-      hostVersion: validVersion(health.version),
-      binaryAvailable: Boolean(health.binaryAvailable),
-      detail: health.binaryAvailable
-        ? 'A registered Antigravity host is reachable and its CLI executable is available.'
-        : 'A registered Antigravity host reached the Language Server, but the agy/agentapi executable was not found.',
-      reason: health.binaryAvailable ? undefined : 'route_unavailable',
-    };
-  }
+  if (matched) return matchedHostProbe(matched.health);
 
   if (fallbackHealth) {
-    if (fallbackHealth.lsErrorCode === 'ANTIGRAVITY_NON_LOOPBACK') {
-      return {
-        configured: true,
-        reachable: false,
-        mode: 'host',
-        hostState: 'non_loopback',
-        hostAlive: true,
-        binaryAvailable: Boolean(fallbackHealth.binaryAvailable),
-        detail: 'A registered Antigravity host is alive, but its Language Server localhost address resolved to a non-loopback address.',
-        reason: 'route_unverified',
-      };
-    }
-    if (fallbackHealth.lsReason === 'route_unverified') {
-      return {
-        configured: true,
-        reachable: false,
-        mode: 'host',
-        hostState: 'timeout',
-        hostAlive: true,
-        binaryAvailable: Boolean(fallbackHealth.binaryAvailable),
-        detail: 'A registered Antigravity host is alive, but its Language Server did not answer the health probe in time.',
-        reason: 'route_unverified',
-      };
-    }
-    if (fallbackHealth.lsReason === 'access_denied') {
-      return {
-        configured: true,
-        reachable: false,
-        mode: 'host',
-        hostState: 'access_denied',
-        hostAlive: true,
-        binaryAvailable: Boolean(fallbackHealth.binaryAvailable),
-        detail: 'A registered Antigravity host is alive, but its Language Server denied access.',
-        reason: 'access_denied',
-      };
-    }
-    if (fallbackHealth.lsReason === 'protocol_incompatible') {
-      return {
-        configured: true,
-        reachable: false,
-        mode: 'host',
-        hostState: 'protocol_incompatible',
-        hostAlive: true,
-        binaryAvailable: Boolean(fallbackHealth.binaryAvailable),
-        detail: 'A registered Antigravity host is alive, but its Language Server returned an incompatible response.',
-        reason: 'protocol_incompatible',
-      };
-    }
+    const [hostState, reason, problem] = fallbackHealth.lsErrorCode === 'ANTIGRAVITY_NON_LOOPBACK'
+      ? ['non_loopback', 'route_unverified', 'localhost address resolved to a non-loopback address']
+      : LS_PROBLEMS[fallbackHealth.lsReason] ?? ['ls_unreachable', 'route_unavailable', 'is not reachable'];
     return {
       configured: true,
       reachable: false,
       mode: 'host',
-      hostState: 'ls_unreachable',
+      hostState,
       hostAlive: true,
       binaryAvailable: Boolean(fallbackHealth.binaryAvailable),
-      detail: 'A registered Antigravity host is alive, but its Language Server is not reachable.',
-      reason: 'route_unavailable',
+      detail: `A registered Antigravity host is alive, but its Language Server ${problem}.`,
+      reason,
     };
   }
   const finalReason = lastError?.reason ?? 'route_unavailable';
@@ -2393,15 +2283,7 @@ export async function probeAntigravityHost({ stateDir, env = process.env, signal
     configured: true,
     reachable: false,
     mode: 'host',
-    hostState: lastError?.code === 'ANTIGRAVITY_NON_LOOPBACK'
-      ? 'non_loopback'
-      : finalReason === 'route_unverified'
-        ? 'timeout'
-        : finalReason === 'protocol_incompatible'
-          ? 'protocol_incompatible'
-          : finalReason === 'access_denied'
-            ? 'access_denied'
-            : 'unreachable',
+    hostState: unansweredState(lastError, finalReason, 'unreachable'),
     binaryAvailable: Boolean(binary ?? resolveAntigravityExecutable({ env, platform })),
     detail: probeErrorDetail(lastError, 'Registered Antigravity host endpoints did not answer.'),
     reason: finalReason,

@@ -8,7 +8,7 @@ import { PassThrough, Writable } from 'node:stream';
 import test from 'node:test';
 import { crashingNodeWarning } from '../lib/node-debug.mjs';
 import { executeBridgeTool } from '../lib/bridge-service.mjs';
-import { diagEvent, diagSpan, MAX_READ_SEGMENT_BYTES, parseLogConfig, readDiagnosticEvents, resetDiagnosticsCache, runWithDiagContext } from '../lib/diagnostics.mjs';
+import { diagEvent, diagSpan, MAX_READ_SEGMENT_BYTES, parseLogConfig, readDiagnosticEvents, resetDiagnosticsCache, runWithDiagContext, testing as diagTesting } from '../lib/diagnostics.mjs';
 import { CallDeadlineError, callPhaseOf, inquire, startCall } from '../lib/call-time.mjs';
 import { errorOutcome, failure, sendErrorText } from '../lib/outcome.mjs';
 import { withStateLockAsync } from '../lib/state-lock.mjs';
@@ -19,6 +19,7 @@ import { listCodexTools, sendToCodex } from '../lib/providers/codex/desktop.mjs'
 import { openDaemon } from '../lib/providers/codex/daemon.mjs';
 import { getMessages, getSession } from '../lib/store.mjs';
 import { getCodexHosts, publishCodexHost } from '../lib/providers/codex/host.mjs';
+import { serveOpenCode } from './opencode-helpers.mjs';
 import { fakeDaemon, fakeQueue } from './codex-daemon-helpers.mjs';
 import { encodeFrame, mockPipe, nativeFixture, messageTool } from './native-helpers.mjs';
 import { runMcpServer } from '../scripts/mcp.mjs';
@@ -2313,8 +2314,8 @@ test('R2-4: call phase transitions cover list_conversations caller hooks, termin
         metadata: { 'ai.opencode/sessionID': 'ses_phase_oc_1' },
         env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
         signal: ocCall.signal,
-        opencode: {
-          url: 'http://127.0.0.1:49222',
+        opencode: await serveOpenCode(t, {
+          url: 'http://127.0.0.1:4922',
           fetch(_url, opts) {
             observedPhase = callPhaseOf(ocCall.signal);
             return new Promise((_resolve, reject) => {
@@ -2325,7 +2326,7 @@ test('R2-4: call phase transitions cover list_conversations caller hooks, termin
               }, { once: true });
             });
           },
-        },
+        }),
       }),
       err => err.code === 'BRIDGE_DEADLINE' && err.phase === 'caller' && /during caller verification/.test(err.message),
     );
@@ -3078,7 +3079,8 @@ test('R7-8: diagnostics logs delivery_unconfirmed on deliveryUnknown, rescans on
     fs.mkdirSync(fixture.stateDir, { recursive: true, mode: 0o700 });
     resetDiagnosticsCache();
     const fixedNow = Date.UTC(2026, 11, 20, 12, 0, 0);
-    const opts = { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, now: () => fixedNow };
+    const opts = { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' } };
+    t.mock.method(diagTesting, 'now', () => fixedNow);
     diagEvent({ comp: 'mcp', lvl: 'info', op: 'rpc', detail: 'before_rollover' }, opts);
 
     const diagDir = path.join(fixture.stateDir, 'diagnostics');
@@ -3098,7 +3100,8 @@ test('R7-8: diagnostics logs delivery_unconfirmed on deliveryUnknown, rescans on
     fs.mkdirSync(fixture.stateDir, { recursive: true, mode: 0o700 });
     resetDiagnosticsCache();
     const fixedNow = Date.UTC(2026, 11, 20, 13, 0, 0);
-    const opts = { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, now: () => fixedNow };
+    const opts = { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' } };
+    t.mock.method(diagTesting, 'now', () => fixedNow);
     diagEvent({ comp: 'mcp', lvl: 'info', op: 'rpc', detail: 'seed_nlink0' }, opts);
 
     const diagDir = path.join(fixture.stateDir, 'diagnostics');

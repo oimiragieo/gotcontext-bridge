@@ -12,6 +12,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { performance } from 'node:perf_hooks';
 import { executeBridgeTool } from '../lib/bridge-service.mjs';
 import { manualSend } from '../lib/manual-service.mjs';
+import { createClaudeModInbox } from '../lib/providers/claude/mod-inbox.mjs';
 import { canonicalClaudeSocket } from '../lib/providers/claude/sessions.mjs';
 import { deadlineOf, startCall } from '../lib/call-time.mjs';
 import { readHook, recordActivity } from '../lib/activity.mjs';
@@ -592,4 +593,15 @@ test('a recipient that cannot be checked is refused, not trusted', nativeOnly, a
     }
   }
   assert.equal(setup.userFrames().length, 0);
+});
+
+test('a message queued in a Claude chat says that it is lost if the chat is closed or cleared', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  setup.writeRecord({ entrypoint: 'cli' });
+  const mod = createClaudeModInbox(setup.stateDir, { pid: process.pid, sessionId: setup.record.sessionId, procStart: START, pidDomain: DOMAIN, token: 'a'.repeat(32) });
+  t.after(() => mod.close());
+  await mod.ready();
+  const sent = await setup.send({ message_id: 'held-in-memory' });
+  assert.equal(sent.delivery.accepted_into_queue, true);
+  assert.match(sent.summary, /lost if that chat is closed or cleared first/);
 });

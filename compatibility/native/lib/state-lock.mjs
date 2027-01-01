@@ -29,13 +29,12 @@ const sharing = e => process.platform === 'win32' && ['EPERM', 'EBUSY', 'EACCES'
 const macStart = /^\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4}$/;
 const validDate = s => typeof s === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.000Z$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(Date.parse(s)).toISOString() === s;
 const iso = raw => macStart.test(raw) && Number.isFinite(Date.parse(`${raw} UTC`)) ? new Date(Date.parse(`${raw} UTC`)).toISOString() : null;
-const winMs = ft => Number((BigInt(ft) - 116444736000000000n) / 10000n);
 const isFt = s => typeof s === 'string' && /^\d{1,20}$/.test(s);
 const OWN_START_WARMUP_MS = 10_000;
 const OWN_START_RETRY_BACKOFF_MS = 5_000;
 const FOREIGN_PROBE_INTERVAL_MS = 500;
 const MAX_PID = 0x7fffffff;
-const ownerIdentityKey = value => `${value.pid}\0${typeof value.token === 'string' ? value.token : ''}\0${value.procStartFt ?? ''}\0${value.procStartUtc ?? ''}\0${value.procStartMs ?? ''}`;
+const ownerIdentityKey = value => `${value.pid}\0${typeof value.token === 'string' ? value.token : ''}\0${value.procStartFt ?? ''}\0${value.procStartUtc ?? ''}`;
 let ownStart;
 let ownStartWarmup = null;
 let ownStartRetryAfter = 0;
@@ -51,12 +50,6 @@ export function readMacProcessStart(pid, { spawnImpl = spawnSync } = {}) {
     return !r.error && r.status === 0 && typeof r.stdout === 'string' ? iso(r.stdout.trim()) : null;
   } catch { return null; }
 }
-export function macLockOwnerAlive(owner, { isAlive = processAlive, readStart = readMacProcessStart } = {}) {
-  if (!Number.isSafeInteger(owner?.pid) || owner.pid <= 0 || owner.pid > MAX_PID || !isAlive(owner.pid)) return false;
-  if (!validDate(owner.procStartUtc)) return true; // Civil time cannot disprove a tokenless live owner.
-  try { const actual = readStart(owner.pid); return !validDate(actual) || actual === owner.procStartUtc; } catch { return true; }
-}
-
 function syncStart(pid, remaining = Infinity) {
   if (remaining <= 0) return null;
   if (process.platform === 'darwin') return readMacProcessStart(pid);
@@ -340,7 +333,7 @@ export async function inspectStateLocks(directory, { signal, probe = pid => asyn
 
 function* alive(owner, io) {
   if (!processAlive(owner.pid)) return false;
-  if (owner.pid === process.pid && !owner.procStartFt && !owner.procStartUtc && !Number.isSafeInteger(owner.procStartMs)) return true;
+  if (owner.pid === process.pid && !owner.procStartFt && !owner.procStartUtc) return true;
   if (process.platform === 'darwin' && validDate(owner.procStartUtc)) {
     const actual = (io.useOwnStartCache && owner.pid === process.pid && validDate(ownStart))
       ? ownStart
@@ -350,14 +343,12 @@ function* alive(owner, io) {
     if (matched) io.onVerified?.();
     return matched;
   }
-  if (process.platform === 'win32' && (isFt(owner.procStartFt) || Number.isSafeInteger(owner.procStartMs))) {
+  if (process.platform === 'win32' && isFt(owner.procStartFt)) {
     const actual = (io.useOwnStartCache && owner.pid === process.pid && isFt(ownStart))
       ? ownStart
       : yield io.start(owner.pid);
     if (!isFt(actual)) return true;
-    const matched = isFt(owner.procStartFt)
-      ? actual === owner.procStartFt
-      : Math.abs(winMs(actual) - owner.procStartMs) <= 5000;
+    const matched = actual === owner.procStartFt;
     if (matched) io.onVerified?.();
     return matched;
   }
@@ -396,7 +387,7 @@ function* release(file, token, io) {
 // only a civil timestamp. Never invite a legacy clock comparison when our start probe failed.
 function publisherIdentity(platform, start) {
   if (platform === 'darwin') return { procStartUtc: validDate(start) ? start : null };
-  return platform === 'win32' && isFt(start) ? { procStartFt: start, procStartMs: winMs(start) } : {};
+  return platform === 'win32' && isFt(start) ? { procStartFt: start } : {};
 }
 function* transaction(directory, callback, io) {
   const startedAt = io.now();

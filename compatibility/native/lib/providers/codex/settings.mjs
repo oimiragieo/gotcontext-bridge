@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readEnv } from './binary.mjs';
+import { readEnvLast } from '../../child-env.mjs';
 
 /**
  * Whether some Codex process has the thread open: each holds an exclusive lock on this file while it does.
@@ -19,7 +19,7 @@ export function threadIsOpen(threadId, { platform = process.platform, ...options
 }
 
 export function codexHome({ env = process.env, homeDir = os.homedir(), platform = process.platform } = {}) {
-  const raw = readEnv(env, 'CODEX_HOME', { caseInsensitive: platform === 'win32' });
+  const raw = readEnvLast(env, 'CODEX_HOME', platform);
   const configured = typeof raw === 'string' && raw.trim();
   return path.resolve(configured || path.join(homeDir, '.codex'));
 }

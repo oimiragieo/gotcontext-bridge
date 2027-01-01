@@ -14,6 +14,7 @@ import {
 import { opencodeProvider } from '../lib/providers/opencode/index.mjs';
 import { getOpenCodeSession } from '../lib/providers/opencode/client.mjs';
 import { basicAuthHeader } from '../lib/providers/opencode/service.mjs';
+import { serveOpenCode } from './opencode-helpers.mjs';
 
 async function startSessionStub(t, { password = 'CALLER_PW', sessions = new Map() } = {}) {
   const sockets = new Set();
@@ -371,12 +372,12 @@ test('OpenCode partial 404 preserves live or damaged sibling failures and ignore
   fs.writeFileSync(path.join(stateDir, 'service.json'), JSON.stringify({ url: 'http://127.0.0.1:4096', pid: 101 }));
   fs.writeFileSync(beta, JSON.stringify({ url: 'http://127.0.0.1:4097', pid: 102 }));
   let live = true;
-  const opencode = {
+  const opencode = await serveOpenCode(t, {
     stateDir,
     isAlive: pid => pid === 101 || live,
     fetch: async url => url.endsWith(':4096/api/info') ? Response.json({ pid: 101, version: '2.6.0' })
       : new Response(null, { status: url.endsWith('/api/info') ? 401 : 404 }),
-  };
+  });
   const sessionId = 'ses_beta';
   const get = () => getOpenCodeSession({ env: {}, sessionId, opencode });
   const caller = () => resolveOpenCodeCaller({
@@ -406,11 +407,11 @@ test('OpenCode exact session lookup continues past channel-1 errors to healthy c
   let defaultStatus = 404;
   let betaMissing = false;
   let child = false;
-  const opencode = {
+  const opencode = await serveOpenCode(t, {
     stateDir,
     async fetch(url, { method, headers, body }) {
       const { port, pathname } = new URL(url);
-      if (headers.Authorization !== basicAuthHeader('opencode', port)) return new Response(null, { status: 401 });
+      if (headers.authorization !== basicAuthHeader('opencode', port)) return new Response(null, { status: 401 });
       if (pathname === '/api/info') return Response.json({ pid: process.pid, version: '2.6.0' });
       requests.push(method + ' ' + port);
       if (method === 'POST') return Response.json({ id: JSON.parse(body).id, sessionID: sessionId });
@@ -418,7 +419,7 @@ test('OpenCode exact session lookup continues past channel-1 errors to healthy c
       if (betaMissing) return new Response(null, { status: 404 });
       return Response.json({ id: sessionId, ...(child ? { parentID: 'ses_main' } : {}) });
     },
-  };
+  });
   const route = { from: { kind: 'claude', id: 'sender' }, to: { kind: 'opencode', id: sessionId } };
   const deliver = commit => opencodeProvider.deliver({
     route, messageId: 'message', message: 'test', who: route.from, config: { env: {}, opencode }, commit,

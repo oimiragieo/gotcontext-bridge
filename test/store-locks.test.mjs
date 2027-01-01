@@ -5,7 +5,7 @@ import path from 'node:path';
 import childProcess, { spawn } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import test from 'node:test';
-import { createSession, processAlive, readSession, updateSession, readMacProcessStart, macLockOwnerAlive, withStateLock, withStateLockAsync } from '../lib/store.mjs';
+import { createSession, processAlive, readSession, updateSession, readMacProcessStart, withStateLock, withStateLockAsync } from '../lib/store.mjs';
 import { inspectStateLocks } from '../lib/state-lock.mjs';
 import { readProcessStart, stopProcessProbe } from '../lib/providers/claude/process.mjs';
 import { CallDeadlineError, cancelledError, deadlineOf, startCall } from '../lib/call-time.mjs';
@@ -164,7 +164,7 @@ test('a reused live PID does not keep a lock owned by an earlier process',
     const session = createSession({ ...setup, threadId: 'reused-pid' });
     const lock = path.join(session.dir, 'state.lock');
     fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, token: 'earlier-process',
-      createdAt: Date.now() - 2000, procStartMs: 1 }));
+      createdAt: Date.now() - 2000, procStartFt: '1' }));
     updateSession(session, state => { state.recovered = true; });
     assert.equal(readSession(session).recovered, true);
     assert.equal(fs.existsSync(lock), false);
@@ -198,34 +198,26 @@ test('macOS process creation probes use a fixed executable, locale, timezone, an
   }
 });
 
-test('macOS lock identity distinguishes PID reuse and conservatively retains an unverified live owner', () => {
-  const oldStart = '2026-10-14T07:08:09.000Z';
-  const newStart = '2026-10-15T07:08:09.000Z';
-  const owner = { pid: 123, procStartUtc: oldStart, createdAt: Date.parse(oldStart) + 10000 };
-  const options = { isAlive: () => true, readStart: () => oldStart };
-  assert.equal(macLockOwnerAlive(owner, options), true);
-  assert.equal(macLockOwnerAlive(owner, { ...options, readStart: () => newStart }), false);
-  for (const actual of [null, undefined, '', 'unknown', '2026-02-31T07:08:09.000Z']) {
-    assert.equal(macLockOwnerAlive(owner, { ...options, readStart: () => actual }), true);
+test('macOS lock identity distinguishes PID reuse and conservatively retains an unverified live owner', async t => {
+  const setup = await fixture(t);
+  const started = '2026-10-14T07:08:09.000Z';
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  t.after(() => Object.defineProperty(process, 'platform', platform));
+  const acquire = (name, owner, actual) => {
+    const dir = path.join(setup.root, name);
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'state.lock'), JSON.stringify({ pid: process.pid, token: 'earlier', ...owner }));
+    Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+    try { return withStateLock(dir, () => 'acquired', { probe: () => actual, waitMs: 60 }); }
+    finally { Object.defineProperty(process, 'platform', platform); }
+  };
+  assert.equal(acquire('reused', { procStartUtc: started }, '2026-10-15T07:08:09.000Z'), 'acquired');
+  for (const [index, actual] of [started, null, undefined, '', 'unknown', '2026-02-31T07:08:09.000Z'].entries()) {
+    assert.throws(() => acquire(`kept-${index}`, { procStartUtc: started }, actual), { reason: 'state_busy' });
   }
-  assert.equal(macLockOwnerAlive(owner, { ...options, readStart: () => { throw new Error('Cannot inspect process'); } }), true);
-  assert.equal(macLockOwnerAlive({ ...owner, procStartUtc: 'malformed' }, { ...options, readStart: () => newStart }), true);
-  assert.equal(macLockOwnerAlive(owner, { isAlive: () => false, readStart: () => assert.fail('Dead PID needs no probe') }), false);
-  assert.equal(macLockOwnerAlive({ pid: 0 }, { isAlive: () => assert.fail('Invalid PID needs no probe') }), false);
-  let probes = 0;
-  const changing = { ...options, readStart: () => ++probes === 1 ? oldStart : newStart };
-  assert.equal(macLockOwnerAlive(owner, changing), true);
-  assert.equal(macLockOwnerAlive(owner, changing), false, 'foreign PID identity must be reprobed before stale recovery');
-});
-
-test('legacy macOS locks never disprove a live PID with a wall timestamp alone', () => {
-  const started = '2026-10-15T07:08:09.000Z';
-  const startMs = Date.parse(started);
-  const options = { isAlive: () => true, readStart: () => started };
-  for (const createdAt of [startMs - 3_600_000, startMs - 6000, startMs, startMs + 3_600_000, undefined, null, 'earlier', -1]) {
-    assert.equal(macLockOwnerAlive({ pid: 123, createdAt }, options), true, `createdAt: ${createdAt}`);
+  for (const [index, owner] of [{ procStartUtc: 'malformed' }, { createdAt: 1 }].entries()) {
+    assert.throws(() => acquire(`civil-${index}`, owner, '2026-10-15T07:08:09.000Z'), { reason: 'state_busy' });
   }
-  assert.equal(macLockOwnerAlive({ pid: 123, createdAt: startMs + 3_600_000 }, { ...options, isAlive: () => false }), false);
 });
 
 test('macOS locks persist actual creation identity and recover a prior incarnation of a live PID',
@@ -1752,30 +1744,7 @@ test('R10 C7-P2-1 & C7-P2-2: state-lock enforces MAX_PID = 0x7fffffff and conver
     '2026-10-15T07:08:09.000Z',
   );
 
-  // 3. macLockOwnerAlive rejects > MAX_PID without probing isAlive/readStart, while MAX_PID invokes isAlive.
-  for (const pid of outOfRangePids) {
-    assert.equal(
-      macLockOwnerAlive(
-        { pid, procStartUtc: '2026-10-15T07:08:09.000Z' },
-        {
-          isAlive: () => assert.fail(`out-of-range PID ${pid} must not call isAlive`),
-          readStart: () => assert.fail(`out-of-range PID ${pid} must not call readStart`),
-        },
-      ),
-      false,
-    );
-  }
-  let probedMaxPid = false;
-  assert.equal(
-    macLockOwnerAlive(
-      { pid: MAX_PID },
-      { isAlive: pid => { probedMaxPid = pid === MAX_PID; return false; } },
-    ),
-    false,
-  );
-  assert.equal(probedMaxPid, true);
-
-  // 4. Damaged state.lock or state.lock.recovery with pid > MAX_PID throws LOCK_INCOMPLETE (never treated as dead owner).
+  // 3. Damaged state.lock or state.lock.recovery with pid > MAX_PID throws LOCK_INCOMPLETE (never treated as dead owner).
   for (const target of ['main', 'recovery']) {
     for (const badPid of [MAX_PID + 1, 0x100000000 + process.pid]) {
       const setup = await fixture(t);

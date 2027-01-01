@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { getBridgeConversation, historyWarnings, listAllBridgeContacts } from './bridge-history.mjs';
+import { readEnvLast } from './child-env.mjs';
 import { CALL_DEADLINE_MS, remainingMs, setCallPhase, startCall, stopError, throwIfStopped } from './call-time.mjs';
 import { annotateDiag, runWithDiagContext } from './diagnostics.mjs';
 import { manualSend, retryManualNotice } from './manual-service.mjs';
@@ -49,16 +50,6 @@ function panelAdapterKey(value) {
   return `o:${id}`;
 }
 
-function readPanelEnvValue(env, key, platform) {
-  if (!env || typeof env !== 'object') return null;
-  if (platform === 'win32') {
-    const upper = key.toUpperCase();
-    const matched = Object.keys(env).findLast(k => k.toUpperCase() === upper);
-    return matched !== undefined && env[matched] != null ? String(env[matched]) : null;
-  }
-  return Object.hasOwn(env, key) && env[key] != null ? String(env[key]) : null;
-}
-
 function panelScanKey({ config, context, ownerThreadId }) {
   const platform = config.platform ?? process.platform;
   const resolvedState = path.resolve(config.stateDir);
@@ -72,7 +63,7 @@ function panelScanKey({ config, context, ownerThreadId }) {
     normRegistry,
     ownerThreadId,
     config.env === process.env,
-    ...PANEL_SCAN_ENV_KEYS.map(key => readPanelEnvValue(env, key, platform)),
+    ...PANEL_SCAN_ENV_KEYS.map(key => readEnvLast(env, key, platform)),
     panelAdapterKey(config.antigravity),
     panelAdapterKey(config.opencode),
     panelAdapterKey(context?.processProbe),

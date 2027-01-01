@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { activityOff, readHook, recordActivity } from '../lib/activity.mjs';
 import { isLocalAbsolutePath, scrubChildEnv, readEnvLast } from '../lib/child-env.mjs';
 import { diagEvent } from '../lib/diagnostics.mjs';
 import { isMainModule, releaseOwnCwd } from '../lib/entry-point.mjs';
@@ -33,9 +34,10 @@ import {
   computeLsKey,
   inspectAntigravityHostRegistrySync,
   readAntigravityHostPins,
+  unlinkWithSharingRetry,
 } from '../lib/providers/antigravity/host.mjs';
 
-const MAX_STDIN_BYTES = 2 * 1024 * 1024;
+const MAX_STDIN_BYTES = 8 * 1024 * 1024; // the same limit as the activity hook
 const HOST_SCRIPT_URL = new URL('../scripts/antigravity-host.mjs', import.meta.url);
 const ALLOWED_HOOK_EVENTS = new Set(['SessionStart', 'PreInvocation', 'PreToolUse']);
 const DEAD_HOST_MARKER_RE = /^dead-host-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.notified$/;
@@ -59,59 +61,15 @@ function resolveHookStateDir(env, getPinned, platform = process.platform) {
   return defaultStateDir({ env: effectiveEnv, platform });
 }
 
-function readBoundedStream(stream, maxBytes) {
-  if (!stream) return Promise.resolve('');
-  if (stream.errored) return Promise.reject(stream.errored);
-  if (stream.destroyed || stream.readableEnded) return Promise.resolve('');
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let total = 0;
-    let done = false;
-    const finish = (error, value) => {
-      if (done) return;
-      done = true;
-      stream.off?.('data', onData);
-      stream.off?.('end', onEnd);
-      stream.off?.('close', onClose);
-      const detachError = setImmediate(() => {
-        stream.off?.('error', onError);
-      });
-      detachError.unref?.();
-      if (error) reject(error);
-      else resolve(value);
-    };
-    const decodeAndFinish = () => {
-      if (done) return;
-      try {
-        const text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, total));
-        finish(null, text);
-      } catch (error) {
-        finish(error);
-      }
-    };
-    const onData = chunk => {
-      if (done) return;
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
-      total += buf.length;
-      if (total > maxBytes) {
-        finish(new Error('Hook stdin payload exceeded size limit.'));
-        stream.destroy?.();
-        return;
-      }
-      chunks.push(buf);
-    };
-    const onError = error => finish(error);
-    const onEnd = () => decodeAndFinish();
-    const onClose = () => {
-      if (done) return;
-      if (stream.errored) return finish(stream.errored);
-      decodeAndFinish();
-    };
-    stream.on('data', onData);
-    stream.on('error', onError);
-    stream.on('end', onEnd);
-    stream.once('close', onClose);
-  });
+async function readBoundedStream(stream, maxBytes) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of stream) {
+    total += chunk.length;
+    if (total > maxBytes) throw new Error('Hook stdin payload exceeded size limit.');
+    chunks.push(chunk);
+  }
+  return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, total));
 }
 
 function parseArgs(rawArgs) {
@@ -141,23 +99,6 @@ function readMarkerTimestamp(filePath, stat) {
     return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : Number.NaN;
   } catch {
     return Number.NaN;
-  }
-}
-
-function unlinkWithSharingRetry(targetPath, budgetMs = 250) {
-  const until = performance.now() + budgetMs;
-  let attempts = 0;
-  for (;;) {
-    attempts++;
-    try {
-      fs.unlinkSync(targetPath);
-      return;
-    } catch (error) {
-      if (error.code === 'ENOENT') return;
-      const retryUntil = attempts <= 2 ? Math.max(until, performance.now() + 25) : until;
-      if (waitForSharingRetry(error, retryUntil)) continue;
-      throw error;
-    }
   }
 }
 
@@ -469,6 +410,7 @@ export async function runAntigravityCallerHook({
   let isSubagentPayload = false;
   let observedEvent = null;
   let hookStateDir;
+  let board;
   let pinned;
   const getPinned = () => pinned ??= readAntigravityHostPins(configUrl);
   let stage = 'stdin_read';
@@ -479,6 +421,7 @@ export async function runAntigravityCallerHook({
       if (raw.trim()) {
         stage = 'json_parse';
         const payload = JSON.parse(raw);
+        if (argv.includes('--event=PreInvocation') && !activityOff(env)) board = readHook('antigravity', payload);
         if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
           const fallbackEvent = isPreToolUse ? 'PreToolUse' : 'PreInvocation';
           const rawEvent = payload.hookEventName ?? payload.hook_event_name ?? payload.event ?? fallbackEvent;
@@ -624,42 +567,11 @@ export async function runAntigravityCallerHook({
       // Fail open silently: never interfere with Antigravity sessions or permission policies.
     }
   }
-  if (!isPreToolUse) {
-    writeStdoutSafely(stdout, outputText);
-  }
-}
-
-function writeStdoutSafely(stdout, text) {
-  if (!stdout || stdout.destroyed || stdout.writableEnded) return;
-  let detached = false;
-  let detachTimer = null;
-  const scheduleDetach = () => {
-    if (detached || detachTimer) return;
-    // Node's Writable onwriteError invokes write callbacks before emitting 'error'
-    // on process.nextTick; defer detachment to setImmediate so async EPIPE never escapes.
-    detachTimer = setImmediate(() => {
-      detachTimer = null;
-      if (detached) return;
-      detached = true;
-      stdout.off?.('error', ignoreStdoutError);
-    });
-    detachTimer.unref?.();
-  };
-  const ignoreStdoutError = () => {
-    scheduleDetach();
-  };
-  stdout.on?.('error', ignoreStdoutError);
-  let settled = false;
-  const done = () => {
-    if (settled) return;
-    settled = true;
-    scheduleDetach();
-  };
+  if (!isPreToolUse) stdout.write(outputText);
+  // The status board shares this process: a second program before every model call would cost its start-up time again.
   try {
-    stdout.write(text, done);
-  } catch {
-    done();
-  }
+    if (board) recordActivity(resolveHookStateDir(env, getPinned, platform), { ...board, event: board.event ?? 'PreInvocation' });
+  } catch { /* observe only */ }
 }
 
 if (isMainModule(import.meta.url)) {

@@ -74,9 +74,9 @@ function unzipStored(buffer) {
 test('canonical Agent Plugins metadata generates the checked-in native adapters and exact runtime subtree', () => {
   const bundle = checkManifests(root);
   assert.equal(bundle.manifest.name, 'gotcontext-bridge');
-  assert.equal(bundle.manifest.version, '3.1.1');
+  assert.equal(bundle.manifest.version, '3.2.0');
   assert.equal(bundle.packageJson.name, 'gotcontext-bridge');
-  assert.equal(bundle.packageJson.version, '3.1.1');
+  assert.equal(bundle.packageJson.version, '3.2.0');
   assert.equal(bundle.manifest.$schema, PLUGIN_SCHEMA);
   assert.equal(bundle.mcp.$schema, MCP_SCHEMA);
   assert.equal(bundle.files['.codex-plugin/plugin.json'].name, bundle.manifest.name);
@@ -256,7 +256,7 @@ test('Claude MCP is plugin-only and forwards nonsecret context with supported en
   assert.doesNotMatch(JSON.stringify(codexVars), /TOKEN|PASSWORD|API_KEY/);
 });
 
-test('Codex projects a custom OpenCode state directory and service file without forwarding passwords', t => {
+test('Codex projects a custom OpenCode state directory and service file without forwarding passwords', async t => {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json')));
   const mcp = JSON.parse(fs.readFileSync(path.join(root, 'mcp.json')));
   const server = compatibilityFiles(manifest, mcp)['.codex-plugin/plugin.json'].mcpServers[PLUGIN_NAME];
@@ -267,17 +267,17 @@ test('Codex projects a custom OpenCode state directory and service file without 
   fs.writeFileSync(file, json({ url: 'http://127.0.0.1:4141', pid: process.pid, password: 'fixture' }));
   const host = { HOME: home, USERPROFILE: home, XDG_STATE_HOME: state,
     GOTCONTEXT_BRIDGE_OPENCODE_PASSWORD: 'private-a', OPENCODE_SERVER_PASSWORD: 'private-b' };
-  const discover = () => {
+  const discover = async () => {
     const env = Object.fromEntries(Object.entries(host).filter(([name]) => server.env_vars.includes(name)));
-    return discoverOpenCodeRegistrations({ env: { ...env, ...server.env } }).registrations[0];
+    return (await discoverOpenCodeRegistrations({ env: { ...env, ...server.env } })).registrations[0];
   };
-  assert.equal(discover()?.authHeader, basicAuthHeader('opencode', 'fixture'));
+  assert.equal((await discover())?.authHeader, basicAuthHeader('opencode', 'fixture'));
   delete host.XDG_STATE_HOME;
   host.GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE = file;
-  assert.equal(discover()?.source, 'file');
+  assert.equal((await discover())?.source, 'file');
   host.GOTCONTEXT_BRIDGE_OPENCODE_URL = 'http://127.0.0.1:4242';
-  assert.equal(discover()?.source, 'env');
-  assert.equal(discover()?.authHeader, basicAuthHeader('opencode', ''));
+  assert.equal((await discover())?.source, 'env');
+  assert.equal((await discover())?.authHeader, basicAuthHeader('opencode', ''));
 });
 
 test('publication metadata permits only bundled asset references and reviewed public links', () => {
@@ -687,7 +687,7 @@ test('the native archive installer stages an Antigravity plugin and sidecar whos
 
   const agHooks = JSON.parse(fs.readFileSync(path.join(agPluginDir, 'hooks.json'), 'utf8'));
   assert.equal(agHooks['gotcontext-bridge-caller'].SessionStart[0].command, 'node ./hooks/antigravity-caller.mjs');
-  assert.equal(agHooks['gotcontext-bridge-caller'].PreInvocation[0].command, 'node ./hooks/antigravity-caller.mjs');
+  assert.equal(agHooks['gotcontext-bridge-caller'].PreInvocation[0].command, 'node ./hooks/antigravity-caller.mjs --event=PreInvocation');
   assert.equal(agHooks['gotcontext-bridge-caller'].PreToolUse[0].matcher, 'call_mcp_tool');
   assert.equal(agHooks['gotcontext-bridge-caller'].PreToolUse[0].hooks[0].command, 'node ./hooks/antigravity-caller.mjs --event=PreToolUse');
 
@@ -1187,6 +1187,7 @@ test('R9 C10 P1-4 & P2-5: CI integration jobs serialize with --test-concurrency=
   fs.mkdirSync(tmpBase, { recursive: true });
   fs.copyFileSync(path.join(root, 'scripts/test.mjs'), path.join(miniRoot, 'scripts/test.mjs'));
   fs.copyFileSync(path.join(root, 'lib/node-debug.mjs'), path.join(miniRoot, 'lib/node-debug.mjs'));
+  fs.copyFileSync(path.join(root, 'lib/child-env.mjs'), path.join(miniRoot, 'lib/child-env.mjs'));
   fs.copyFileSync(path.join(root, 'test/fixture-env.mjs'), path.join(miniRoot, 'test/fixture-env.mjs'));
   fs.writeFileSync(path.join(miniRoot, 'test/smoke.test.mjs'), "import test from 'node:test';\ntest('smoke', () => {});\n");
 

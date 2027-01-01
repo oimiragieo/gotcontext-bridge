@@ -31,38 +31,18 @@ async function callInbox($, run, args) {
   return reply.structuredContent ?? JSON.parse(reply.content.find(part => part.type === "text").text);
 }
 
-async function closeLegacy($, binding, unseenId) {
-  if (unseenId) {
-    try { await callInbox($, binding, { action: "settle", id: unseenId, accepted: false }); }
-    catch { /* This older receiver may already have expired the claim. */ }
-  }
-  await callInbox($, binding, { action: "close" });
-}
-
 // Keep the same close intent and instance across a lost reply. A later binding gets a new instance.
-async function closeInbox($, run, args) {
+async function closeInbox($, run, args = { action: "discard" }) {
   if (!run?.server) return;
-  args ??= { action: run.nativeHandoff === false ? "close" : "discard" };
   const binding = { server: run.server, sessionId: run.sessionId, instance: run.instance };
   run.closePending = args;
   run.server = null;
   run.disposition = null;
-  run.legacyClaim = false;
   try {
-    if (args.action === "hand_off" && run.nativeHandoff === false) await closeLegacy($, binding, args.id);
-    else {
-      try { await callInbox($, binding, args); }
-      catch (error) {
-        // A restart can replace a capable MCP server with a released one. Only a
-        // definitive protocol refusal permits the older close sequence.
-        if (error.reason !== "invalid_argument" || args.action === "close") throw error;
-        await closeLegacy($, binding, args.id);
-      }
-    }
+    await callInbox($, binding, args);
     run.closePending = null;
     run.unsubmittedId = null;
     run.awaitingTake = false;
-    run.nativeHandoff = undefined;
     run.instance = crypto.randomUUID();
   } catch { /* A live run retries before taking another item. */ }
 }
@@ -84,13 +64,11 @@ async function finishClaim($, run) {
   await callInbox($, run, run.disposition);
   run.disposition = null;
   run.unsubmittedId = null;
-  run.legacyClaim = false;
 }
 
 // A working chat can hold a submission until its next step, for minutes. Renewing shows
 // the receiver that this mod is alive, so it keeps the queue and keeps accepting senders.
 function renewWhileSubmitting($, run) {
-  if (!run.nativeHandoff) return () => {};
   let timer, renewing = Promise.resolve();
   const arm = () => {
     timer = $.clock.after(RENEW_MS, () => {
@@ -130,10 +108,8 @@ async function receive($, run, state) {
   run.awaitingTake = true;
   const item = await callInbox($, run, { action: "take" });
   run.awaitingTake = false;
-  run.nativeHandoff = item.nativeHandoff === true;
   if (!item.id) return 500;
   run.unsubmittedId = item.id;
-  run.legacyClaim = item.recoverable !== true;
   if (typeof item.text !== "string" || !item.text) throw new Error("Invalid bridge inbox item");
   if (run.stopped) return RETRY_MS;
   const allowed = await permitsInbox($);
@@ -164,7 +140,7 @@ async function receive($, run, state) {
   const dropped = typeof result?.drop === "string" && result.text === undefined;
   if (run.stopped || !run.server) return RETRY_MS;
   // An interrupted chat gets the message again once the user writes; until then it keeps its place.
-  const interrupted = run.nativeHandoff && dropped && INTERRUPTED.test(result.drop);
+  const interrupted = dropped && INTERRUPTED.test(result.drop);
   if (interrupted) run.unsubmittedId = item.id;
   run.disposition = interrupted ? { action: "release", id: item.id }
     : entered || dropped ? { action: "settle", id: item.id, accepted: entered }
@@ -179,7 +155,7 @@ function schedule($, run, state, delay) {
     let wait = RETRY_MS;
     try { wait = await receive($, run, state); }
     catch (error) {
-      if (run.legacyClaim || (run.disposition && ["invalid_argument", "delivery_unconfirmed", "access_denied"].includes(error?.reason))) {
+      if (run.disposition && ["invalid_argument", "delivery_unconfirmed", "access_denied"].includes(error?.reason)) {
         await closeInbox($, run, run.unsubmittedId ? { action: "hand_off", id: run.unsubmittedId } : { action: "hand_off" });
       } else run.reconnect = true;
     }
