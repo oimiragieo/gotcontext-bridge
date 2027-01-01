@@ -8,7 +8,7 @@ import { PassThrough, Writable } from 'node:stream';
 import test from 'node:test';
 import { crashingNodeWarning } from '../lib/node-debug.mjs';
 import { executeBridgeTool } from '../lib/bridge-service.mjs';
-import { diagEvent, diagSpan, MAX_READ_SEGMENT_BYTES, parseLogConfig, readDiagnosticEvents, resetDiagnosticsCache, runWithDiagContext } from '../lib/diagnostics.mjs';
+import { diagEvent, diagSpan, MAX_READ_SEGMENT_BYTES, parseLogConfig, readDiagnosticEvents, resetDiagnosticsCache, runWithDiagContext, testing as diagTesting } from '../lib/diagnostics.mjs';
 import { CallDeadlineError, callPhaseOf, inquire, startCall } from '../lib/call-time.mjs';
 import { errorOutcome, failure, sendErrorText } from '../lib/outcome.mjs';
 import { withStateLockAsync } from '../lib/state-lock.mjs';
@@ -3078,7 +3078,8 @@ test('R7-8: diagnostics logs delivery_unconfirmed on deliveryUnknown, rescans on
     fs.mkdirSync(fixture.stateDir, { recursive: true, mode: 0o700 });
     resetDiagnosticsCache();
     const fixedNow = Date.UTC(2026, 11, 20, 12, 0, 0);
-    const opts = { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, now: () => fixedNow };
+    const opts = { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' } };
+    t.mock.method(diagTesting, 'now', () => fixedNow);
     diagEvent({ comp: 'mcp', lvl: 'info', op: 'rpc', detail: 'before_rollover' }, opts);
 
     const diagDir = path.join(fixture.stateDir, 'diagnostics');
@@ -3098,7 +3099,8 @@ test('R7-8: diagnostics logs delivery_unconfirmed on deliveryUnknown, rescans on
     fs.mkdirSync(fixture.stateDir, { recursive: true, mode: 0o700 });
     resetDiagnosticsCache();
     const fixedNow = Date.UTC(2026, 11, 20, 13, 0, 0);
-    const opts = { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' }, now: () => fixedNow };
+    const opts = { stateDir: fixture.stateDir, env: { GOTCONTEXT_BRIDGE_LOG: 'debug' } };
+    t.mock.method(diagTesting, 'now', () => fixedNow);
     diagEvent({ comp: 'mcp', lvl: 'info', op: 'rpc', detail: 'seed_nlink0' }, opts);
 
     const diagDir = path.join(fixture.stateDir, 'diagnostics');
