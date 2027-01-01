@@ -1187,6 +1187,7 @@ test('R9 C10 P1-4 & P2-5: CI integration jobs serialize with --test-concurrency=
   fs.mkdirSync(tmpBase, { recursive: true });
   fs.copyFileSync(path.join(root, 'scripts/test.mjs'), path.join(miniRoot, 'scripts/test.mjs'));
   fs.copyFileSync(path.join(root, 'lib/node-debug.mjs'), path.join(miniRoot, 'lib/node-debug.mjs'));
+  fs.copyFileSync(path.join(root, 'lib/child-env.mjs'), path.join(miniRoot, 'lib/child-env.mjs'));
   fs.copyFileSync(path.join(root, 'test/fixture-env.mjs'), path.join(miniRoot, 'test/fixture-env.mjs'));
   fs.writeFileSync(path.join(miniRoot, 'test/smoke.test.mjs'), "import test from 'node:test';\ntest('smoke', () => {});\n");
 
