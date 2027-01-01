@@ -9,7 +9,7 @@ import { executeBridgeTool, usesClaudeIdentity } from '../lib/bridge-service.mjs
 import { decodePanelCursor, encodePanelCursor, MAX_PANEL_CURSOR_LENGTH, PANEL_CATALOG } from '../lib/panel.mjs';
 import { CallDeadlineError, startCall } from '../lib/call-time.mjs';
 import { diagSpan, readDiagnosticEvents, resetDiagnosticsCache } from '../lib/diagnostics.mjs';
-import { readManualRecords } from '../lib/manual-service.mjs';
+import { readManualCatalog } from '../lib/manual-service.mjs';
 import { failure } from '../lib/outcome.mjs';
 import { canonicalClaudeSocket } from '../lib/providers/claude/sessions.mjs';
 import { OPENCODE_META_KEY } from '../lib/providers/opencode/caller.mjs';
@@ -17,6 +17,9 @@ import { deterministicPromptId } from '../lib/providers/opencode/client.mjs';
 import { createSession, finishMessage, recordMessage } from '../lib/store.mjs';
 import { performance } from 'node:perf_hooks';
 import { encodeFrame, messageTool, mockPipe, nativeFixture } from './native-helpers.mjs';
+
+// Tests read saved receipts the way the panel catalog does.
+const readManualRecords = async options => (await readManualCatalog(options)).records;
 
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 
@@ -343,13 +346,13 @@ test('panel calls from a stale launcher cannot read, reserve or dispatch under a
   const panel = await executeBridgeTool('bridge_panel', {}, f.context);
   const stale = { ...peer, expected_owner_thread_id: panel.owner_thread_id };
   const records = threadId => readManualRecords({ stateDir: f.stateDir, threadId, app: peer.app });
-  const before = records(other);
+  const before = await records(other);
   await assert.rejects(executeBridgeTool('panel_history', stale, switched), { reason: 'caller_changed' });
   await assert.rejects(executeBridgeTool('panel_send', { ...stale, message: 'Draft', message_id: 'draft' }, switched),
     { reason: 'caller_changed', outcome: { delivered: false, reason: 'caller_changed', retry: 'after_fix' } });
   await assert.rejects(executeBridgeTool('panel_retry_notice', { ...stale, message_id: original.message_id }, switched), { reason: 'caller_changed' });
-  assert.deepEqual(records(other), before);
-  assert.deepEqual(records(f.owner), []);
+  assert.deepEqual(await records(other), before);
+  assert.deepEqual(await records(f.owner), []);
   assert.deepEqual([f.agSent.length, f.notices.length], [1, 0]);
   assert.deepEqual((await executeBridgeTool('panel_history', stale, f.context)).messages, []);
   const current = { ...original, expected_owner_thread_id: other };
@@ -370,13 +373,13 @@ test('a different primary message cannot authorize the detached manual notice', 
   Object.values(primary.messages).find(row => row.id === original.message_id).message = 'Edited';
   fs.writeFileSync(file, JSON.stringify(primary));
   const records = () => readManualRecords({ stateDir: f.stateDir, threadId: f.owner, app: peer.app });
-  const before = records();
+  const before = await records();
   assert.equal(before[0].message, 'Original');
   const page = await executeBridgeTool('panel_history', peer, f.context);
   assert.equal(page.messages[0].message, 'Edited');
   assert.notEqual(page.messages[0].notice_retryable, true);
   await assert.rejects(executeBridgeTool('panel_retry_notice', original, f.context), /confirmed submitted manual message/);
-  assert.deepEqual(records(), before);
+  assert.deepEqual(await records(), before);
   assert.deepEqual([f.agSent.length, f.notices.length], [1, 0]);
 });
 
@@ -556,9 +559,9 @@ test('manual ledger partitions isolate identical session_id UUID and message_id 
   assert.equal(agLedger.records[agKey].app, 'antigravity');
 
   // readManualRecords isolates by app and combines on owner scan.
-  const clRecords = readManualRecords({ stateDir: f.stateDir, threadId: f.owner, app: 'claude' });
-  const agRecords = readManualRecords({ stateDir: f.stateDir, threadId: f.owner, app: 'antigravity' });
-  const allRecords = readManualRecords({ stateDir: f.stateDir, threadId: f.owner });
+  const clRecords = await readManualRecords({ stateDir: f.stateDir, threadId: f.owner, app: 'claude' });
+  const agRecords = await readManualRecords({ stateDir: f.stateDir, threadId: f.owner, app: 'antigravity' });
+  const allRecords = await readManualRecords({ stateDir: f.stateDir, threadId: f.owner });
   assert.deepEqual(clRecords.map(r => r.message), ['Message intended for Claude only']);
   assert.deepEqual(agRecords.map(r => r.message), ['Message intended for Antigravity only']);
   assert.equal(allRecords.length, 2);
@@ -677,10 +680,10 @@ test('bridge_panel supports OpenCode cursor pagination, manual/<owner>/opencode/
   const ocManualLedger = JSON.parse(fs.readFileSync(ocManualPath, 'utf8'));
   assert.equal(ocManualLedger.app, 'opencode');
   assert.deepEqual(
-    readManualRecords({ stateDir: f.stateDir, threadId: f.owner, app: 'opencode' }).map(r => r.message),
+    (await readManualRecords({ stateDir: f.stateDir, threadId: f.owner, app: 'opencode' })).map(r => r.message),
     ['Manual hello to OpenCode'],
   );
-  assert.deepEqual(readManualRecords({ stateDir: f.stateDir, threadId: f.owner, app: 'claude' }), []);
+  assert.deepEqual(await readManualRecords({ stateDir: f.stateDir, threadId: f.owner, app: 'claude' }), []);
 
   // panel_history joins both Codex <-> OpenCode directions cleanly with zero warnings.
   const hist = await executeBridgeTool('panel_history', { app: 'opencode', target_id: 'ses_page2_b' }, f.context);
