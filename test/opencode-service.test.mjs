@@ -13,7 +13,6 @@ import { sendOpenCodePrompt } from '../lib/providers/opencode/client.mjs';
 import {
   basicAuthHeader,
   discoverOpenCodeRegistrations,
-  discoverOpenCodeRegistrationsAsync,
   hasLiveOrDamagedRegistration,
   isStopError,
   MAX_SERVICE_FILE_BYTES,
@@ -24,6 +23,7 @@ import {
   resolveOpenCodeStateDir,
   validateLoopbackUrl,
 } from '../lib/providers/opencode/service.mjs';
+import { serveOpenCode } from './opencode-helpers.mjs';
 
 async function startStubServer(t, handler) {
   const sockets = new Set();
@@ -275,28 +275,26 @@ test('OpenCode discovery retries vanished registrations and honors Windows filen
   for (const name of names) {
     fs.writeFileSync(path.join(stateDir, name), JSON.stringify({ url: 'http://127.0.0.1:4096', pid: process.pid }));
   }
-  for (const discover of [discoverOpenCodeRegistrations, discoverOpenCodeRegistrationsAsync]) {
-    let gap = true;
-    let listGap = true;
-    const fsImpl = Object.create(fs);
-    fsImpl.readdirSync = (...args) => {
-      if (listGap) {
-        listGap = false;
-        throw Object.assign(new Error(), { code: 'ENOENT' });
-      }
-      return fs.readdirSync(...args);
-    };
-    fsImpl.openSync = (...args) => {
-      if (gap) {
-        gap = false;
-        throw Object.assign(new Error(), { code: 'ENOENT' });
-      }
-      return fs.openSync(...args);
-    };
-    const result = await discover({ env: {}, opencode: { stateDir }, fsImpl });
-    assert.deepEqual(result.registrations.map(reg => reg.channel), ['default', 'Beta']);
-    assert.equal(result.issues.length, 0);
-  }
+  let gap = true;
+  let listGap = true;
+  const fsImpl = Object.create(fs);
+  fsImpl.readdirSync = (...args) => {
+    if (listGap) {
+      listGap = false;
+      throw Object.assign(new Error(), { code: 'ENOENT' });
+    }
+    return fs.readdirSync(...args);
+  };
+  fsImpl.openSync = (...args) => {
+    if (gap) {
+      gap = false;
+      throw Object.assign(new Error(), { code: 'ENOENT' });
+    }
+    return fs.openSync(...args);
+  };
+  const result = await discoverOpenCodeRegistrations({ env: {}, opencode: { stateDir }, fsImpl });
+  assert.deepEqual(result.registrations.map(reg => reg.channel), ['default', 'Beta']);
+  assert.equal(result.issues.length, 0);
 });
 
 test('OpenCode out-of-range PIDs are damaged registrations, never evidence of standalone mode', async t => {
@@ -304,28 +302,28 @@ test('OpenCode out-of-range PIDs are damaged registrations, never evidence of st
   const url = 'http://127.0.0.1:4096';
   for (const pid of [2 ** 31, 2 ** 53]) {
     fs.writeFileSync(path.join(stateDir, 'service.json'), JSON.stringify({ url, pid }));
-    const result = await discoverOpenCodeRegistrationsAsync({ env: {}, opencode: { stateDir } });
+    const result = await discoverOpenCodeRegistrations({ env: {}, opencode: { stateDir } });
     assert.equal(result.issues[0]?.reason, 'state_unavailable');
     assert.equal(hasLiveOrDamagedRegistration(result), true);
     const probe = await probeOpenCodeService({
-      env: {}, opencode: { url, fetch: async () => Response.json({ version: '2.6.0', pid }) },
+      env: {}, opencode: await serveOpenCode(t, { url, fetch: async () => Response.json({ version: '2.6.0', pid }) }),
     });
     assert.equal(probe.reason, 'protocol_incompatible');
   }
 });
 
-test('OpenCode info rejects explicit legacy servers and keeps arbitrary version text out of diagnostics', async () => {
-  const options = version => ({
+test('OpenCode info rejects explicit legacy servers and keeps arbitrary version text out of diagnostics', async t => {
+  const options = async version => ({
     env: {},
-    opencode: { url: 'http://127.0.0.1:4096', fetch: async () => Response.json({ version, pid: 123 }) },
+    opencode: await serveOpenCode(t, { url: 'http://127.0.0.1:4096', fetch: async () => Response.json({ version, pid: 123 }) }),
   });
   for (const legacy of ['0.9.4', 'v0.8.2-beta', '1.8.1', 'v1.9.0-beta']) {
-    const probe = await probeOpenCodeService(options(legacy));
+    const probe = await probeOpenCodeService(await options(legacy));
     assert.equal(probe.reason, 'protocol_incompatible');
-    await assert.rejects(resolveLiveOpenCodeService(options(legacy)), error => error.reason === probe.reason);
+    await assert.rejects(resolveLiveOpenCodeService(await options(legacy)), error => error.reason === probe.reason);
   }
   for (const version of ['unknown', 'custom_build_marker', '2.6.0-beta+custom_build_marker']) {
-    const probe = await probeOpenCodeService(options(version));
+    const probe = await probeOpenCodeService(await options(version));
     assert.equal(probe.reachable, true);
     assert.equal(probe.version, version.startsWith('2.') ? '2.6.0' : 'unknown');
     assert.doesNotMatch(JSON.stringify(probe), /custom_build_marker/);
@@ -400,7 +398,7 @@ test('probeOpenCodeService verifies PID/version, classifies v1 404/401/403/503/5
   assert.equal(redirectHit, false, 'redirect target must never be contacted');
 });
 
-test('resolveOpenCodeConfigDir and findOpenCodeBinary isolate Windows/POSIX envs and honor last-key case-insensitive overrides', t => {
+test('resolveOpenCodeConfigDir and findOpenCodeBinary isolate Windows/POSIX envs and honor last-key case-insensitive overrides', async t => {
   const root = makeTempDir(t);
   const customConfig = path.join(root, 'custom-oc-cfg');
   const xdgConfig = path.join(root, 'xdg-cfg');
@@ -486,7 +484,7 @@ test('resolveOpenCodeConfigDir and findOpenCodeBinary isolate Windows/POSIX envs
   );
 
   // discoverOpenCodeRegistrations with isolated empty env returns empty without probing host home.
-  const emptyDiscovery = discoverOpenCodeRegistrations({ env: {} });
+  const emptyDiscovery = await discoverOpenCodeRegistrations({ env: {} });
   assert.deepEqual(emptyDiscovery, { configured: false, registrations: [], issues: [] });
 });
 
@@ -609,7 +607,7 @@ test('security H1: bypasses HTTP_PROXY/NODE_USE_ENV_PROXY, blocks NODE_DEBUG=htt
   assert.equal(nonStrictProbe.reason, 'route_unverified');
 });
 
-test('security H2 & L10d: stalled 200 OK body aborts promptly on timeoutMs and AbortSignal (both node:http and fetchImpl), and rejects invalid UTF-8', async t => {
+test('security H2 & L10d: stalled 200 OK body aborts promptly on timeoutMs and AbortSignal and rejects invalid UTF-8', async t => {
   let mode = 'stall';
   const stub = await startStubServer(t, (_req, res) => {
     if (mode === 'stall') {
@@ -648,35 +646,13 @@ test('security H2 & L10d: stalled 200 OK body aborts promptly on timeoutMs and A
   );
   assert.ok(Date.now() - t1 < 3000, 'parent AbortSignal must cancel stalled body promptly');
 
-  // 3. Injected fetchImpl with stalled ReadableStream cancels reader and aborts within timeoutMs.
-  let cancelled = false;
-  const stalledFetch = async () => ({
-    status: 200,
-    body: {
-      getReader() {
-        return {
-          read() { return new Promise(() => {}); },
-          async cancel() { cancelled = true; },
-          releaseLock() {},
-        };
-      },
-    },
-  });
-  const t2 = Date.now();
-  await assert.rejects(
-    requestBounded(`${stub.url}/api/info`, { timeoutMs: 100, fetchImpl: stalledFetch }),
-    err => err.code === 'OPENCODE_TIMEOUT',
-  );
-  assert.equal(cancelled, true, 'reader.cancel() must be invoked on timeout');
-  assert.ok(Date.now() - t2 < 3000);
-
-  // 4. Invalid UTF-8 bytes fail closed as protocol_incompatible (fatal TextDecoder).
+  // 3. Invalid UTF-8 bytes fail closed as protocol_incompatible (fatal TextDecoder).
   mode = 'bad_utf8';
   const badUtf8 = await probeOpenCodeService({ opencode: { url: stub.url } });
   assert.equal(badUtf8.reachable, false);
   assert.equal(badUtf8.reason, 'protocol_incompatible');
 
-  // 5. pid: 0 in /api/info is invalid and rejected (L10a).
+  // 4. pid: 0 in /api/info is invalid and rejected (L10a).
   mode = 'pid_zero';
   const pidZero = await probeOpenCodeService({ opencode: { url: stub.url } });
   assert.equal(pidZero.reachable, false);
@@ -695,7 +671,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
     ['./service.json', 'darwin'],
     ['relative/service.json', 'linux'],
   ]) {
-    const disc = discoverOpenCodeRegistrations({
+    const disc = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: badPath },
       platform,
     });
@@ -707,17 +683,17 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
   // 2. Poisoned non-loopback URL in service.json -> state_unavailable; poisoned env URL -> invalid_argument.
   const poisonedFile = path.join(root, 'poisoned-service.json');
   fs.writeFileSync(poisonedFile, JSON.stringify({ url: 'http://evil.example:4096', pid: process.pid, version: '2.5.0' }));
-  const discPoisonFile = discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: poisonedFile } });
+  const discPoisonFile = await discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: poisonedFile } });
   assert.equal(discPoisonFile.issues[0]?.reason, 'state_unavailable');
 
-  const discPoisonEnv = discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://evil.example:4096' } });
+  const discPoisonEnv = await discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://evil.example:4096' } });
   assert.equal(discPoisonEnv.issues[0]?.reason, 'invalid_argument');
 
   // 3. pid: 0 and negative pid in service.json are rejected with state_unavailable; hasLiveOrDamagedRegistration never treats pid: 0 as live.
   for (const badPid of [0, -1, 1.5]) {
     const badPidFile = path.join(root, `pid-${badPid}.json`);
     fs.writeFileSync(badPidFile, JSON.stringify({ url: 'http://127.0.0.1:4096', pid: badPid, version: '2.5.0' }));
-    const disc = discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: badPidFile } });
+    const disc = await discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: badPidFile } });
     assert.equal(disc.registrations.length, 0);
     assert.equal(disc.issues[0]?.reason, 'state_unavailable');
   }
@@ -743,7 +719,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
       return fs.openSync(...a);
     },
   };
-  const retried = discoverOpenCodeRegistrations({
+  const retried = await discoverOpenCodeRegistrations({
     env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
     fsImpl: flakyFs,
   });
@@ -764,7 +740,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
       return real;
     },
   };
-  const symDisc = discoverOpenCodeRegistrations({
+  const symDisc = await discoverOpenCodeRegistrations({
     env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
     fsImpl: symlinkFs,
   });
@@ -793,7 +769,7 @@ test('security M8 & L10a: rejects UNC/relative service files, pid <= 0, symlinks
     closeSync: (...a) => fs.closeSync(...a),
     readdirSync: (...a) => fs.readdirSync(...a),
   };
-  const wwDisc = discoverOpenCodeRegistrations({
+  const wwDisc = await discoverOpenCodeRegistrations({
     env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: '/var/state/opencode/service.json' },
     platform: 'linux',
     fsImpl: {
@@ -897,25 +873,25 @@ test('Wave 1C: atomic-rewrite retry recovers transient empty/truncated JSON with
   const rewriteTimer = setTimeout(() => {
     fs.writeFileSync(serviceFile, validPayload);
   }, 45);
-  let asyncRecovered;
+  let afsRecovered;
   try {
-    asyncRecovered = await discoverOpenCodeRegistrationsAsync({
+    afsRecovered = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
     });
   } finally {
     clearInterval(tickInterval);
     clearTimeout(rewriteTimer);
   }
-  assert.equal(asyncRecovered.issues.length, 0);
-  assert.equal(asyncRecovered.registrations.length, 1);
-  assert.equal(asyncRecovered.registrations[0].origin, 'http://127.0.0.1:4096');
+  assert.equal(afsRecovered.issues.length, 0);
+  assert.equal(afsRecovered.registrations.length, 1);
+  assert.equal(afsRecovered.registrations[0].origin, 'http://127.0.0.1:4096');
   assert.ok(timerTicks >= 1, `event loop must stay responsive during async retries (got ${timerTicks} ticks)`);
 
   // 2. Permanently truncated file fails closed with state_unavailable after ~250ms stabilization window.
   const brokenFile = path.join(root, 'broken.json');
   fs.writeFileSync(brokenFile, '{"url":"http://127.0.0.1:');
   const t0 = Date.now();
-  const broken = await discoverOpenCodeRegistrationsAsync({
+  const broken = await discoverOpenCodeRegistrations({
     env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: brokenFile },
   });
   const elapsed = Date.now() - t0;
@@ -944,7 +920,7 @@ test('Wave 1C: atomic-rewrite retry recovers transient empty/truncated JSON with
   const tCancel = Date.now();
   try {
     await assert.rejects(
-      discoverOpenCodeRegistrationsAsync({
+      discoverOpenCodeRegistrations({
         env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
         fsImpl: busyFs,
         signal: ac.signal,
@@ -957,41 +933,41 @@ test('Wave 1C: atomic-rewrite retry recovers transient empty/truncated JSON with
   assert.ok(ebusyAttempts >= 1);
   assert.ok(Date.now() - tCancel < 500, 'async retry must cancel promptly on AbortSignal');
 
-  // 4. Sync discoverOpenCodeRegistrations also retries transient truncated JSON and succeeds cleanly.
-  let syncReadCount = 0;
-  const truncatedSyncFs = {
+  // 4. discoverOpenCodeRegistrations retries transient truncated JSON and succeeds cleanly.
+  let readCount = 0;
+  const truncatedFs = {
     lstatSync: target => {
       const real = fs.lstatSync(target);
       if (path.resolve(target) === path.resolve(serviceFile)) {
-        const len = syncReadCount < 2 ? 0 : Buffer.byteLength(validPayload);
+        const len = readCount < 2 ? 0 : Buffer.byteLength(validPayload);
         return { ...real, size: len, mtimeMs: Date.now(), isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false };
       }
       return real;
     },
     realpathSync: (...a) => fs.realpathSync(...a),
     openSync: (...a) => {
-      syncReadCount++;
+      readCount++;
       return fs.openSync(...a);
     },
     fstatSync: fd => {
       const real = fs.fstatSync(fd);
-      const len = syncReadCount <= 2 ? 0 : Buffer.byteLength(validPayload);
+      const len = readCount <= 2 ? 0 : Buffer.byteLength(validPayload);
       return { ...real, size: len, isFile: () => true, isDirectory: () => false, isSymbolicLink: () => false };
     },
     readSync: (fd, buf, offset, length, position) => {
-      if (syncReadCount <= 2) return 0;
+      if (readCount <= 2) return 0;
       return fs.readSync(fd, buf, offset, length, position);
     },
     closeSync: (...a) => fs.closeSync(...a),
     readdirSync: (...a) => fs.readdirSync(...a),
   };
-  const syncRecovered = discoverOpenCodeRegistrations({
+  const fsRecovered = await discoverOpenCodeRegistrations({
     env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
-    fsImpl: truncatedSyncFs,
+    fsImpl: truncatedFs,
   });
-  assert.equal(syncReadCount, 3);
-  assert.equal(syncRecovered.issues.length, 0);
-  assert.equal(syncRecovered.registrations.length, 1);
+  assert.equal(readCount, 3);
+  assert.equal(fsRecovered.issues.length, 0);
+  assert.equal(fsRecovered.registrations.length, 1);
 });
 
 test('C5-P2#5: parseLoopbackRequestUrl and requestBounded accept explicit loopback port :80 and reject implicit-port URLs', async t => {
@@ -1060,18 +1036,13 @@ test('C5-P2#5: parseLoopbackRequestUrl and requestBounded accept explicit loopba
   for (const origin of ['http://127.0.0.1:80', 'http://localhost:80', 'http://[::1]:80']) {
     let seenUrl = null;
     const probed = await probeOpenCodeService({
-      opencode: {
+      opencode: await serveOpenCode(t, {
         url: origin,
         fetch: async url => {
           seenUrl = url;
-          return {
-            status: 200,
-            async arrayBuffer() {
-              return Buffer.from(JSON.stringify({ version: '2.5.0', pid: process.pid }), 'utf8');
-            },
-          };
+          return Response.json({ version: '2.5.0', pid: process.pid });
         },
-      },
+      }),
     });
     assert.equal(probed.reachable, true, origin);
     assert.equal(probed.version, '2.5.0', origin);
@@ -1109,15 +1080,13 @@ test('C5-P2#5: parseLoopbackRequestUrl and requestBounded accept explicit loopba
     httpMock.mock.restore();
   }
 
-  // 5. Implicit-port URL in requestBounded fails before invoking fetchImpl.
-  let fetchCalled = false;
+  // 5. Implicit-port URL in requestBounded fails before any request.
+  const implicitPortMock = t.mock.method(http, 'request');
   await assert.rejects(
-    requestBounded('http://127.0.0.1/api/info', {
-      fetchImpl: async () => { fetchCalled = true; return { status: 200 }; },
-    }),
+    requestBounded('http://127.0.0.1/api/info'),
     err => err.reason === 'invalid_argument' && err.deliveryUnknown === false,
   );
-  assert.equal(fetchCalled, false);
+  assert.equal(implicitPortMock.mock.callCount(), 0);
 });
 
 test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS ino/size/mtimeNs/ctimeNs and bytesRead===opened.size, and preserves BigInt POSIX checks', async t => {
@@ -1168,7 +1137,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       closeSync: (...a) => fs.closeSync(...a),
       readdirSync: (...a) => fs.readdirSync(...a),
     };
-    const res = discoverOpenCodeRegistrations({
+    const res = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
       fsImpl: inoRaceFs,
     });
@@ -1203,7 +1172,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       closeSync: (...a) => fs.closeSync(...a),
       readdirSync: (...a) => fs.readdirSync(...a),
     };
-    const res = discoverOpenCodeRegistrations({
+    const res = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
       fsImpl: mutationFs,
     });
@@ -1233,7 +1202,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       closeSync: (...a) => fs.closeSync(...a),
       readdirSync: (...a) => fs.readdirSync(...a),
     };
-    const res = discoverOpenCodeRegistrations({
+    const res = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile },
       fsImpl: shortReadFs,
     });
@@ -1265,7 +1234,7 @@ test('R2-C5#2: readServiceRegistrationOnce uses bigint stats, checks 64-bit NTFS
       closeSync: (...a) => fs.closeSync(...a),
       readdirSync: (...a) => fs.readdirSync(...a),
     };
-    const res = discoverOpenCodeRegistrations({
+    const res = await discoverOpenCodeRegistrations({
       env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: '/var/state/opencode/service.json' },
       platform: 'linux',
       fsImpl: wwBigintFs,
@@ -1310,33 +1279,25 @@ test('R9 [C7 P2-6]: requestBounded tags pre-dispatch abort/budget errors with de
 
   // 3. !(budget >= 1) (timeoutMs <= 0 with healthy signal) attaches deliveryUnknown: false and reason: 'deadline', never touching http.request.
   {
-    let fetchCalled = false;
+    const reqMock = t.mock.method(http, 'request');
     for (const badTimeout of [0, -10, Number.NaN]) {
       await assert.rejects(
         requestBounded('http://127.0.0.1:4096/api/session/ses_1/prompt', {
           method: 'POST',
           body: '{}',
           timeoutMs: badTimeout,
-          fetchImpl: async () => { fetchCalled = true; return { status: 200 }; },
         }),
         err => err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline' && err.deliveryUnknown === false,
         `timeoutMs=${String(badTimeout)} must reject pre-dispatch with deliveryUnknown=false & reason=deadline`,
       );
     }
-    assert.equal(fetchCalled, false);
+    assert.equal(reqMock.mock.callCount(), 0);
+    reqMock.mock.restore();
   }
 
   // 4. sendOpenCodePrompt preserves non-delivery (deliveryUnknown: false, reason: 'deadline') when POST requestBounded fails pre-dispatch budget check.
   {
     let postAttempted = false;
-    const opencode = {
-      url: 'http://127.0.0.1:4351',
-      fetch: async (url, { method }) => {
-        if (url.endsWith('/api/info')) return Response.json({ version: '2.6.0', pid: process.pid });
-        if (method === 'POST') postAttempted = true;
-        return Response.json({});
-      },
-    };
     const stubCall = startCall({ deadlineMs: 10_000 });
     try {
       // Simulate a timeoutMs of 0 reaching POST after /api/info succeeded via mocked timeoutMs:
@@ -1354,16 +1315,17 @@ test('R9 [C7 P2-6]: requestBounded tags pre-dispatch abort/budget errors with de
             messageId: 'msg-budget-pre',
             text: 'Never sent',
             signal: stubCall.signal,
-            opencode: {
-              url: opencode.url,
-              fetch: async (url, opts) => {
+            opencode: await serveOpenCode(t, {
+              url: 'http://127.0.0.1:4351',
+              fetch: async (url, { method }) => {
                 if (url.endsWith('/api/info')) {
                   infoCalls++;
                   return Response.json({ version: '2.6.0', pid: process.pid });
                 }
-                return opencode.fetch(url, opts);
+                if (method === 'POST') postAttempted = true;
+                return Response.json({});
               },
-            },
+            }),
           }),
           err => err.reason === 'deadline' && err.deliveryUnknown === false,
         );
@@ -1442,24 +1404,22 @@ test('R10 [C6 P1-1]: sibling registration sorting aligns mixed-case Windows SERV
   // Verify both sync and async discovery sort identically on Windows (case-insensitive primary, code-unit tie-break)
   // and assign distinct sortKey values for service.json ('') vs service-default.json ('service-default.json').
   const win32 = win32StateDirShim(stateDir);
-  for (const discover of [discoverOpenCodeRegistrations, discoverOpenCodeRegistrationsAsync]) {
-    const res = await discover({ env: {}, platform: 'win32', opencode: { stateDir: win32.stateDir, fs: win32.fsImpl } });
-    assert.equal(res.issues.length, 0);
-    assert.deepEqual(
-      res.registrations.map(r => [r.channel, r.sortKey]),
-      [
-        ['default', ''],
-        ['alpha', 'service-alpha.json'],
-        ['Beta', 'service-Beta.json'],
-        ['default', 'service-default.json'],
-        ['dev-1', 'service-dev-1.json'],
-        ['dev', 'service-dev.json'],
-        ['v2.1', 'service-v2.1.json'],
-        ['v2', 'service-v2.json'],
-        ['zeta', 'service-zeta.json'],
-      ],
-    );
-  }
+  const res = await discoverOpenCodeRegistrations({ env: {}, platform: 'win32', opencode: { stateDir: win32.stateDir, fs: win32.fsImpl } });
+  assert.equal(res.issues.length, 0);
+  assert.deepEqual(
+    res.registrations.map(r => [r.channel, r.sortKey]),
+    [
+      ['default', ''],
+      ['alpha', 'service-alpha.json'],
+      ['Beta', 'service-Beta.json'],
+      ['default', 'service-default.json'],
+      ['dev-1', 'service-dev-1.json'],
+      ['dev', 'service-dev.json'],
+      ['v2.1', 'service-v2.1.json'],
+      ['v2', 'service-v2.json'],
+      ['zeta', 'service-zeta.json'],
+    ],
+  );
 });
 
 test('R10 [C7 P1-1]: preDispatchStopError preserves BRIDGE_OUTPUT_BUSY / server_busy without mutating signal.reason in place', async t => {
@@ -1571,68 +1531,64 @@ test('R10 [C7 P1-2]: readServiceRegistrationOnce opens with O_NONBLOCK and fails
 
   const expectedFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
 
-  // 1. Verify exact openSync flags on normal read (both sync and async discovery).
-  for (const discover of [discoverOpenCodeRegistrations, discoverOpenCodeRegistrationsAsync]) {
-    const seenFlags = [];
-    const spyingFs = {
-      lstatSync: (...a) => fs.lstatSync(...a),
-      realpathSync: (...a) => fs.realpathSync(...a),
-      fstatSync: (...a) => fs.fstatSync(...a),
-      readSync: (...a) => fs.readSync(...a),
-      closeSync: (...a) => fs.closeSync(...a),
-      readdirSync: (...a) => fs.readdirSync(...a),
-      openSync: (target, flags, ...rest) => {
-        seenFlags.push(flags);
-        return fs.openSync(target, flags, ...rest);
-      },
-    };
-    const res = await discover({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: spyingFs });
-    assert.equal(res.issues.length, 0);
-    assert.equal(res.registrations.length, 1);
-    assert.deepEqual(seenFlags, [expectedFlags]);
-    if (fs.constants.O_NONBLOCK) {
-      assert.notEqual(seenFlags[0] & fs.constants.O_NONBLOCK, 0, 'O_NONBLOCK bit must be set on POSIX');
-    }
+  // 1. Verify exact openSync flags on normal read.
+  const seenFlags = [];
+  const spyingFs = {
+    lstatSync: (...a) => fs.lstatSync(...a),
+    realpathSync: (...a) => fs.realpathSync(...a),
+    fstatSync: (...a) => fs.fstatSync(...a),
+    readSync: (...a) => fs.readSync(...a),
+    closeSync: (...a) => fs.closeSync(...a),
+    readdirSync: (...a) => fs.readdirSync(...a),
+    openSync: (target, flags, ...rest) => {
+      seenFlags.push(flags);
+      return fs.openSync(target, flags, ...rest);
+    },
+  };
+  const res = await discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: spyingFs });
+  assert.equal(res.issues.length, 0);
+  assert.equal(res.registrations.length, 1);
+  assert.deepEqual(seenFlags, [expectedFlags]);
+  if (fs.constants.O_NONBLOCK) {
+    assert.notEqual(seenFlags[0] & fs.constants.O_NONBLOCK, 0, 'O_NONBLOCK bit must be set on POSIX');
   }
 
   // 2. FIFO swapped between lstatSync and openSync fails closed immediately without hanging or retrying, and closes fd.
-  for (const discover of [discoverOpenCodeRegistrations, discoverOpenCodeRegistrationsAsync]) {
-    let opens = 0;
-    let closes = 0;
-    const fifoFs = {
-      lstatSync: (...a) => fs.lstatSync(...a),
-      realpathSync: (...a) => fs.realpathSync(...a),
-      readdirSync: (...a) => fs.readdirSync(...a),
-      readSync: () => { throw new Error('must never read from a FIFO'); },
-      openSync: (_target, flags) => {
-        opens++;
-        assert.equal(flags, expectedFlags);
-        return 777;
-      },
-      fstatSync: fd => {
-        assert.equal(fd, 777);
-        return {
-          dev: 1n,
-          ino: 99n,
-          size: 0n,
-          mtimeNs: 1n,
-          ctimeNs: 1n,
-          isFile: () => false,
-          isFIFO: () => true,
-          isSymbolicLink: () => false,
-        };
-      },
-      closeSync: fd => {
-        assert.equal(fd, 777);
-        closes++;
-      },
-    };
-    const res = await discover({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: fifoFs });
-    assert.equal(opens, 1, 'FIFO swap must fail closed immediately without retrying');
-    assert.equal(closes, 1, 'opened FIFO descriptor must be closed in finally');
-    assert.equal(res.registrations.length, 0);
-    assert.equal(res.issues[0]?.reason, 'state_unavailable');
-  }
+  let opens = 0;
+  let closes = 0;
+  const fifoFs = {
+    lstatSync: (...a) => fs.lstatSync(...a),
+    realpathSync: (...a) => fs.realpathSync(...a),
+    readdirSync: (...a) => fs.readdirSync(...a),
+    readSync: () => { throw new Error('must never read from a FIFO'); },
+    openSync: (_target, flags) => {
+      opens++;
+      assert.equal(flags, expectedFlags);
+      return 777;
+    },
+    fstatSync: fd => {
+      assert.equal(fd, 777);
+      return {
+        dev: 1n,
+        ino: 99n,
+        size: 0n,
+        mtimeNs: 1n,
+        ctimeNs: 1n,
+        isFile: () => false,
+        isFIFO: () => true,
+        isSymbolicLink: () => false,
+      };
+    },
+    closeSync: fd => {
+      assert.equal(fd, 777);
+      closes++;
+    },
+  };
+  const swapped = await discoverOpenCodeRegistrations({ env: { GOTCONTEXT_BRIDGE_OPENCODE_SERVICE_FILE: serviceFile }, fsImpl: fifoFs });
+  assert.equal(opens, 1, 'FIFO swap must fail closed immediately without retrying');
+  assert.equal(closes, 1, 'opened FIFO descriptor must be closed in finally');
+  assert.equal(swapped.registrations.length, 0);
+  assert.equal(swapped.issues[0]?.reason, 'state_unavailable');
 });
 
 test('R11 [C7 P2-1]: pre-connect aborts/errors/timeouts on mutating requestBounded preserve server_busy/deadline/cancelled with deliveryUnknown=false while post-connect aborts remain delivery_unconfirmed', async t => {
@@ -1856,7 +1812,7 @@ test('R11 [C7 P2-1]: pre-connect aborts/errors/timeouts on mutating requestBound
 });
 
 test('R12 [C6 P1-1]: requestBounded skips competing local timer when call deadline binds, uses Math.ceil for local timeout, and prefers BRIDGE_DEADLINE when remainingMs <= 0', async t => {
-  // 1. When signal call deadline binds (remainingMs <= timeoutMs), no competing local setTimeout is armed (node:http and fetchImpl).
+  // 1. When signal call deadline binds (remainingMs <= timeoutMs), no competing local setTimeout is armed.
   {
     const origSetTimeout = globalThis.setTimeout;
     const makePendingHttpMock = () => t.mock.method(http, 'request', () => {
@@ -1895,39 +1851,6 @@ test('R12 [C6 P1-1]: requestBounded skips competing local timer when call deadli
         reqMock.mock.restore();
       }
     }
-
-    // (b) fetchImpl path
-    {
-      const call = startCall({ deadlineMs: 40 });
-      const keepAlive = origSetTimeout(() => {}, 2_000);
-      let localTimersArmed = 0;
-      const timerMock = t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
-        localTimersArmed++;
-        return origSetTimeout(fn, ms, ...args);
-      });
-      const pendingFetch = (_url, { signal }) => new Promise((_resolve, reject) => {
-        const onAbort = () => reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
-        if (signal?.aborted) onAbort();
-        else signal?.addEventListener('abort', onAbort, { once: true });
-      });
-      try {
-        await assert.rejects(
-          requestBounded('http://127.0.0.1:4372/api/info', {
-            method: 'GET',
-            signal: call.signal,
-            timeoutMs: 5_000,
-            fetchImpl: pendingFetch,
-          }),
-          err => err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline',
-        );
-        assert.equal(localTimersArmed, 0, 'fetchImpl must not arm a competing local timer when call deadline binds');
-        assert.equal(getEventListeners(call.signal, 'abort').length, 0);
-      } finally {
-        timerMock.mock.restore();
-        clearTimeout(keepAlive);
-        call.dispose();
-      }
-    }
   }
 
   // 2. When local timeout binds (!deadlineBinds), setTimeout uses Math.max(1, Math.ceil(timeoutMs)) rather than truncating floats.
@@ -1961,35 +1884,6 @@ test('R12 [C6 P1-1]: requestBounded skips competing local timer when call deadli
         timerMock.mock.restore();
         clearTimeout(keepAlive);
         reqMock.mock.restore();
-      }
-    }
-
-    // (b) fetchImpl path
-    {
-      const armedDelays = [];
-      const keepAlive = origSetTimeout(() => {}, 2_000);
-      const timerMock = t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
-        armedDelays.push(ms);
-        return origSetTimeout(fn, ms, ...args);
-      });
-      const pendingFetch = (_url, { signal }) => new Promise((_resolve, reject) => {
-        const onAbort = () => reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
-        if (signal?.aborted) onAbort();
-        else signal?.addEventListener('abort', onAbort, { once: true });
-      });
-      try {
-        await assert.rejects(
-          requestBounded('http://127.0.0.1:4374/api/info', {
-            method: 'GET',
-            timeoutMs: 25.2,
-            fetchImpl: pendingFetch,
-          }),
-          err => err.code === 'OPENCODE_TIMEOUT',
-        );
-        assert.deepEqual(armedDelays, [26], 'fetchImpl local timeout must ceil fractional timeoutMs');
-      } finally {
-        timerMock.mock.restore();
-        clearTimeout(keepAlive);
       }
     }
   }
@@ -2034,40 +1928,6 @@ test('R12 [C6 P1-1]: requestBounded skips competing local timer when call deadli
         nowMock.mock.restore();
       }
     }
-
-    // (b) fetchImpl GET
-    {
-      let fakeNow = baseNow;
-      const nowMock = t.mock.method(performance, 'now', () => fakeNow);
-      const call = startCall({ deadlineMs: 500, startedAt: fakeNow });
-      const keepAlive = origSetTimeout(() => {}, 2_000);
-      const pendingFetch = (_url, { signal }) => new Promise((_resolve, reject) => {
-        const onAbort = () => reject(signal.reason ?? Object.assign(new Error('aborted'), { name: 'AbortError' }));
-        if (signal?.aborted) onAbort();
-        else signal?.addEventListener('abort', onAbort, { once: true });
-      });
-      const timerMock = t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => origSetTimeout(() => {
-        fakeNow += 600;
-        fn(...args);
-      }, Math.min(ms, 15)));
-      try {
-        await assert.rejects(
-          requestBounded('http://127.0.0.1:4376/api/info', {
-            method: 'GET',
-            signal: call.signal,
-            timeoutMs: 20,
-            fetchImpl: pendingFetch,
-          }),
-          err => err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline',
-        );
-        assert.equal(call.signal.aborted, false, 'fetchImpl deadline classification must win even before signal.aborted flips');
-      } finally {
-        timerMock.mock.restore();
-        clearTimeout(keepAlive);
-        call.dispose();
-        nowMock.mock.restore();
-      }
-    }
   }
 });
 
@@ -2087,7 +1947,7 @@ test('R12 [C6 P2-1]: resolveLiveOpenCodeService fails fast with serviceChanged o
     await assert.rejects(
       resolveLiveOpenCodeService({
         env: {},
-        opencode: {
+        opencode: await serveOpenCode(t, {
           stateDir,
           fetch: async () => {
             fetchCalls++;
@@ -2097,7 +1957,7 @@ test('R12 [C6 P2-1]: resolveLiveOpenCodeService fails fast with serviceChanged o
             isAliveCalls++;
             return restartedAlive;
           },
-        },
+        }),
         expectedService: {
           origin: 'http://127.0.0.1:4391',
           source: 'disk',
@@ -2120,10 +1980,12 @@ test('R12 [C6 P2-1]: resolveLiveOpenCodeService fails fast with serviceChanged o
     await assert.rejects(
       resolveLiveOpenCodeService({
         env: { GOTCONTEXT_BRIDGE_OPENCODE_URL: 'http://127.0.0.1:4392' },
-        fetchImpl: async () => {
-          fetchCalls++;
-          return Response.json({ version: '2.6.0', pid: 22222 });
-        },
+        opencode: await serveOpenCode(t, {
+          fetch: async () => {
+            fetchCalls++;
+            return Response.json({ version: '2.6.0', pid: 22222 });
+          },
+        }),
         expectedService: {
           origin: 'http://127.0.0.1:4392',
           source: 'env',
@@ -2174,13 +2036,13 @@ test('R13 [C6 P1-1]: isStopError and sub-millisecond remaining call deadline pro
       assert.equal(call.signal.aborted, false);
 
       let fetchCalls = 0;
-      const opencode = {
+      const opencode = await serveOpenCode(t, {
         stateDir,
         fetch: async () => {
           fetchCalls++;
           return Response.json({ pid: process.pid, version: '2.6.0' });
         },
-      };
+      });
 
       await assert.rejects(
         probeOpenCodeService({ env: {}, signal: call.signal, opencode }),
@@ -2212,13 +2074,13 @@ test('R13 [C6 P1-1]: isStopError and sub-millisecond remaining call deadline pro
         resolveLiveOpenCodeService({
           env: {},
           signal: call.signal,
-          opencode: {
+          opencode: await serveOpenCode(t, {
             stateDir,
             fetch: async url => {
               probedPorts.push(new URL(url).port);
               return Response.json({ pid: process.pid, version: '2.6.0' });
             },
-          },
+          }),
           readSession: async service => {
             fakeNow = baseNow + 499.6;
             assert.ok(remainingMs(call.signal) > 0 && remainingMs(call.signal) < 1);
@@ -2226,7 +2088,6 @@ test('R13 [C6 P1-1]: isStopError and sub-millisecond remaining call deadline pro
             return requestBounded(`${service.origin}/api/session/ses_subms`, {
               method: 'GET',
               signal: call.signal,
-              fetchImpl: async () => Response.json({ data: { id: 'ses_subms' } }),
             });
           },
         }),
@@ -2251,7 +2112,7 @@ test('R13 [C6 P2-1]: unrelated corrupt sibling service-*.json never hijacks pinn
   fs.writeFileSync(path.join(stateDir, 'service-default.json'), '{corrupt-default-sibling', { mode: 0o600 });
 
   // Verify issue tagging uses a non-enumerable Symbol (zero leakage in keys/JSON).
-  const discovered = discoverOpenCodeRegistrations({ env: {}, opencode: { stateDir } });
+  const discovered = await discoverOpenCodeRegistrations({ env: {}, opencode: { stateDir } });
   assert.equal(discovered.issues.length, 2);
   for (const issue of discovered.issues) {
     assert.deepEqual(Object.keys(issue), ['reason']);
@@ -2263,11 +2124,11 @@ test('R13 [C6 P2-1]: unrelated corrupt sibling service-*.json never hijacks pinn
   await assert.rejects(
     resolveLiveOpenCodeService({
       env: {},
-      opencode: {
+      opencode: await serveOpenCode(t, {
         stateDir,
         fetch: async () => Response.json({ pid: 22222, version: '2.6.0' }),
         isAlive: () => true,
-      },
+      }),
       expectedService: {
         origin: 'http://127.0.0.1:4395',
         source: 'disk',
@@ -2284,11 +2145,11 @@ test('R13 [C6 P2-1]: unrelated corrupt sibling service-*.json never hijacks pinn
   await assert.rejects(
     resolveLiveOpenCodeService({
       env: {},
-      opencode: {
+      opencode: await serveOpenCode(t, {
         stateDir,
         fetch: async () => new Response('starting', { status: 503 }),
         isAlive: () => true,
-      },
+      }),
       expectedService: {
         origin: 'http://127.0.0.1:4395',
         source: 'disk',

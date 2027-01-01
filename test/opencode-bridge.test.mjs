@@ -17,6 +17,7 @@ import { opencodeProvider } from '../lib/providers/opencode/index.mjs';
 import { basicAuthHeader } from '../lib/providers/opencode/service.mjs';
 import { runMcpServer } from '../scripts/mcp.mjs';
 import { encodeFrame, messageTool, mockPipe, nativeFixture } from './native-helpers.mjs';
+import { serveOpenCode } from './opencode-helpers.mjs';
 
 const procStart = process.platform === 'win32' ? '133700000000000000' : 'Thu Oct  8 02:03:04 2026';
 const pidDomain = process.platform === 'win32' ? `win32:${os.hostname().toLowerCase()}` : 'darwin';
@@ -569,11 +570,11 @@ test('security L9: OpenCode inheriting CODEX_APP_TOOLS_PIPE_PATH neither publish
   assert.equal(fs.existsSync(path.join(fixture.stateDir, 'codex-host.json')), false);
 });
 
-test('OpenCode delivery refuses to send when the verified service changes during reservation', async () => {
+test('OpenCode delivery refuses to send when the verified service changes during reservation', async t => {
   const route = { from: { kind: 'claude', id: 'sender' }, to: { kind: 'opencode', id: 'ses_main' } };
   for (const change of [{ url: 'http://127.0.0.1:4097' }, { pid: 124 }, { version: '2.6.1' }]) {
     let posts = 0;
-    const opencode = {
+    const opencode = await serveOpenCode(t, {
       url: 'http://127.0.0.1:4096', pid: 123, version: '2.6.0', isAlive: () => true,
       fetch: async (url, { method, body }) => {
         if (url.endsWith('/api/info')) return Response.json({ pid: opencode.pid, version: opencode.version });
@@ -583,7 +584,7 @@ test('OpenCode delivery refuses to send when the verified service changes during
         }
         return Response.json({ data: { id: route.to.id } });
       },
-    };
+    });
     await assert.rejects(opencodeProvider.deliver({
       route, messageId: 'message', message: 'test', who: route.from, config: { env: {}, opencode },
       commit(dispatch) {
@@ -924,7 +925,7 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
   fs.mkdirSync(memDir, { recursive: true });
   fs.writeFileSync(path.join(memDir, 'service.json'), JSON.stringify({ url: 'http://127.0.0.1:4201', pid: process.pid, version: '2.5.0' }));
   fs.writeFileSync(path.join(memDir, 'service-dev.json'), JSON.stringify({ url: 'http://127.0.0.1:4202', pid: process.pid, version: '2.5.0' }));
-  const memOpencode = {
+  const memOpencode = await serveOpenCode(t, {
     stateDir: memDir,
     fetch: async url => {
       const { port, pathname, searchParams } = new URL(url);
@@ -938,7 +939,7 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
       }
       return Response.json({ data: [{ id: 'ses_4202_p1', title: 'Dev1' }], cursor: { next: null } });
     },
-  };
+  });
 
   const panelPage1 = await opencodeProvider.listPanelCatalog({
     config: { env: {}, platform: process.platform, opencode: memOpencode },
@@ -1391,10 +1392,10 @@ test('R13 [C6 P1-1]: resolveOpenCodeCaller, listPanelCatalog, and doctor propaga
           env: { XDG_STATE_HOME: root },
           signal: call.signal,
           opencodeClient: true,
-          opencode: {
+          opencode: await serveOpenCode(t, {
             stateDir: ocDir,
             fetch: async () => Response.json({ pid: process.pid, version: '2.6.0' }),
-          },
+          }),
         }),
         err => err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline',
       );
@@ -1437,7 +1438,7 @@ test('R13 [C6 P1-1]: resolveOpenCodeCaller, listPanelCatalog, and doctor propaga
       assert.equal(tight.signal.aborted, false);
       await assert.rejects(
         opencodeProvider.listPanelCatalog({
-          config: { env: {}, platform: process.platform, opencode: { stateDir: ocDir, fetch: async () => Response.json({}) } },
+          config: { env: {}, platform: process.platform, opencode: await serveOpenCode(t, { stateDir: ocDir, fetch: async () => Response.json({}) }) },
           exchange: { contacts: new Map(), orders: new Map(), warnings: [] },
           signal: tight.signal,
         }),
@@ -1513,7 +1514,7 @@ test('R13 [C6 P1-1]: resolveOpenCodeCaller, listPanelCatalog, and doctor propaga
       await assert.rejects(
         opencodeProvider.doctor(
           { signal: tight.signal },
-          { env: {}, platform: process.platform, opencode: { stateDir: ocDir, binaryAvailable: true, fetch: async () => Response.json({}) } },
+          { env: {}, platform: process.platform, opencode: await serveOpenCode(t, { stateDir: ocDir, binaryAvailable: true, fetch: async () => Response.json({}) }) },
           {},
         ),
         err => err.code === 'BRIDGE_DEADLINE' && err.reason === 'deadline',

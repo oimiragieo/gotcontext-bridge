@@ -653,13 +653,16 @@ test('R7-2: SSH rejects invalid header-only control, binary, fragmentation, and 
   secondFragHdr.writeBigUInt64BE(BigInt(half), 2);
 
   const cases = [
-    ['fragmented control header', () => Buffer.from([0x09, 10]), /frame length/],
-    ['1-byte close header', () => Buffer.from([0x88, 1]), /frame length/],
-    ['reserved control opcode header', () => Buffer.from([0x8b, 10]), /Unsupported/],
-    ['binary frame header without payload', () => Buffer.from([0x82, 126, 0x10, 0x00]), /Unsupported/],
-    ['stray continuation header without payload', () => Buffer.from([0x80, 100]), /Unsupported/],
-    ['nested text frame header while fragmenting', () => Buffer.concat([Buffer.from([0x01, 4, 0x7b, 0x22, 0x61, 0x22]), Buffer.from([0x81, 100])]), /fragmented message/],
-    ['oversize fragment continuation header without payload', () => Buffer.concat([firstFragHdr, Buffer.alloc(half, 0x61), secondFragHdr]), /exceeds the transport limit/],
+    ['fragmented control header', () => Buffer.from([0x09, 10]), /SSH sent an invalid control frame/],
+    ['1-byte close header', () => Buffer.from([0x88, 1]), /SSH sent an invalid control frame/],
+    ['reserved control opcode header', () => Buffer.from([0x8b, 10]), /SSH sent an unsupported frame type/],
+    ['binary frame header without payload', () => Buffer.from([0x82, 126, 0x10, 0x00]), /SSH sent an unsupported binary frame/],
+    ['stray continuation header without payload', () => Buffer.from([0x80, 100]), /SSH sent an unexpected continuation frame/],
+    ['nested text frame header while fragmenting', () => Buffer.concat([Buffer.from([0x01, 4, 0x7b, 0x22, 0x61, 0x22]), Buffer.from([0x81, 100])]), /SSH started a new message before finishing/],
+    ['oversize fragment continuation header without payload', () => Buffer.concat([firstFragHdr, Buffer.alloc(half, 0x61), secondFragHdr]), /SSH message exceeds 8 MiB/],
+    ['reserved bits', () => Buffer.from([0xc1, 0]), /SSH sent a frame with reserved bits set/],
+    ['masked server frame', () => Buffer.from([0x81, 0x80]), /Invalid Codex SSH frame masking/],
+    ['invalid UTF-8', () => Buffer.from([0x81, 1, 0xff]), /Invalid UTF-8 in a Codex SSH frame/],
   ];
 
   for (const [label, buildBytes, pattern] of cases) {

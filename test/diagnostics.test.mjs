@@ -19,6 +19,7 @@ import { listCodexTools, sendToCodex } from '../lib/providers/codex/desktop.mjs'
 import { openDaemon } from '../lib/providers/codex/daemon.mjs';
 import { getMessages, getSession } from '../lib/store.mjs';
 import { getCodexHosts, publishCodexHost } from '../lib/providers/codex/host.mjs';
+import { serveOpenCode } from './opencode-helpers.mjs';
 import { fakeDaemon, fakeQueue } from './codex-daemon-helpers.mjs';
 import { encodeFrame, mockPipe, nativeFixture, messageTool } from './native-helpers.mjs';
 import { runMcpServer } from '../scripts/mcp.mjs';
@@ -2313,8 +2314,8 @@ test('R2-4: call phase transitions cover list_conversations caller hooks, termin
         metadata: { 'ai.opencode/sessionID': 'ses_phase_oc_1' },
         env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' },
         signal: ocCall.signal,
-        opencode: {
-          url: 'http://127.0.0.1:49222',
+        opencode: await serveOpenCode(t, {
+          url: 'http://127.0.0.1:4922',
           fetch(_url, opts) {
             observedPhase = callPhaseOf(ocCall.signal);
             return new Promise((_resolve, reject) => {
@@ -2325,7 +2326,7 @@ test('R2-4: call phase transitions cover list_conversations caller hooks, termin
               }, { once: true });
             });
           },
-        },
+        }),
       }),
       err => err.code === 'BRIDGE_DEADLINE' && err.phase === 'caller' && /during caller verification/.test(err.message),
     );
