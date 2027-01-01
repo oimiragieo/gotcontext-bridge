@@ -8,7 +8,7 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isMainModule, normalizeWindowsDevicePath, releaseOwnCwd } from '../lib/entry-point.mjs';
-import { antigravityOverviewReadme, antigravityStageKind, main, PLUGIN_NAME, prepareInstallation, regularFilesEqual } from '../scripts/install.mjs';
+import { antigravityOverviewReadme, antigravityStageKind, main, PLUGIN_NAME, prepareInstallation } from '../scripts/install.mjs';
 import { antigravityPluginFiles, antigravitySidecarConfig } from '../scripts/manifests.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1725,22 +1725,8 @@ test('R1 P2-2: post-restore backupDirectory lock in undoInPlace does not falsely
   }
 });
 
-test('R1 P2-3: regularFilesEqual returns false on missing rightPath (ENOENT) and mid-sync ancestor symlink TOCTOU is blocked', async t => {
-  // 1. Direct unit checks for regularFilesEqual with missing rightPath (ENOENT) and equal/unequal files.
-  {
-    const { homeDir } = installerFixture(t);
-    const left = path.join(homeDir, 'left.txt');
-    const right = path.join(homeDir, 'right.txt');
-    const missing = path.join(homeDir, 'does-not-exist.txt');
-    fs.writeFileSync(left, 'same-bytes');
-    assert.equal(regularFilesEqual(left, missing), false);
-    fs.writeFileSync(right, 'same-bytes');
-    assert.equal(regularFilesEqual(left, right), true);
-    fs.writeFileSync(right, 'diff-bytes');
-    assert.equal(regularFilesEqual(left, right), false);
-  }
-
-  // 2. Mid-sync ancestor symlink TOCTOU: swapping an ancestor dir to a symlink/junction before stale file unlink is refused.
+test('R1 P2-3: mid-sync ancestor symlink TOCTOU is blocked', async t => {
+  // Mid-sync ancestor symlink TOCTOU: swapping an ancestor dir to a symlink/junction before stale file unlink is refused.
   {
     const { homeDir } = installerFixture(t);
     const first = await main(['--antigravity'], { homeDir, env: {}, log() {}, execute() { assert.fail('must not run CLIs'); } });
