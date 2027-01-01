@@ -9,13 +9,12 @@ import { Writable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  DEFAULT_MAX_SEGMENT_BYTES,
   MAX_LINE_BYTES,
   MAX_READ_SEGMENT_BYTES,
   annotateDiag,
   classifyStderr,
   currentTraceId,
-  diagEvent,
+  diagEvent as emitEvent,
   diagSpan,
   diagnosticStorageSummary,
   hashRef,
@@ -23,11 +22,27 @@ import {
   readDiagnosticEvents,
   readRecentDoctorDiagnostics,
   resetDiagnosticsCache,
-  runWithDiagContext,
+  runWithDiagContext as runInContext,
   sanitizeEvent,
+  testing,
 } from '../lib/diagnostics.mjs';
 import { failure } from '../lib/outcome.mjs';
 import { formatBytes, parseDiagnosticsArgs, parseDurationMs, runDiagnosticsCli } from '../scripts/diagnostics.mjs';
+
+/** Apply the clocks, limits and stderr named in `options` to the recorder while `run` works. */
+function withTesting(options, run) {
+  const names = Object.keys(testing).filter(name => Object.hasOwn(options, name));
+  const saved = names.map(name => [name, testing[name]]);
+  const restore = () => { for (const [name, value] of saved) testing[name] = value; };
+  for (const name of names) testing[name] = options[name];
+  let result;
+  try { result = run(); } catch (error) { restore(); throw error; }
+  if (typeof result?.then === 'function') return result.finally(restore);
+  restore();
+  return result;
+}
+const diagEvent = (fields, options = {}) => withTesting(options, () => emitEvent(fields, options));
+const runWithDiagContext = (options, fn) => withTesting(options, () => runInContext(options, fn));
 
 test('diagnostics CLI rejects invalid arguments without echoing private input', () => {
   const marker = 'private-input-sample';
@@ -1171,17 +1186,17 @@ test('4 concurrent OS processes append and roll over without locks, renameSync, 
   const maxSegments = 4;
 
   const workerCode = `
-    import { diagEvent, runWithDiagContext, diagSpan } from ${JSON.stringify(diagnosticsLibUrl)};
+    import { diagEvent, runWithDiagContext, diagSpan, testing } from ${JSON.stringify(diagnosticsLibUrl)};
     const workerId = Number(process.env.WORKER_ID);
     const stateDir = process.env.TEST_STATE_DIR;
     const count = Number(process.env.EVENTS_PER_WORKER);
-    const maxSegmentBytes = Number(process.env.MAX_SEGMENT_BYTES);
-    const maxSegments = Number(process.env.MAX_SEGMENTS);
+    testing.maxSegmentBytes = Number(process.env.MAX_SEGMENT_BYTES);
+    testing.maxSegments = Number(process.env.MAX_SEGMENTS);
     const env = { GOTCONTEXT_BRIDGE_LOG: 'debug' };
 
     for (let i = 0; i < count; i++) {
       if (i % 5 === 0) {
-        runWithDiagContext({ stateDir, env, comp: 'service', op: 'send', app: 'codex', maxSegmentBytes, maxSegments }, () => {
+        runWithDiagContext({ stateDir, env, comp: 'service', op: 'send', app: 'codex' }, () => {
           diagSpan({ phase: 'worker_span', detail: \`w\${workerId}_i\${i}\`, counts: { returned: i } }, () => {});
         });
       } else {
@@ -1195,7 +1210,7 @@ test('4 concurrent OS processes append and roll over without locks, renameSync, 
             ms: i,
             detail: \`worker_\${workerId}_event_\${i}\`,
           },
-          { stateDir, env, maxSegmentBytes, maxSegments },
+          { stateDir, env },
         );
       }
     }
@@ -1258,7 +1273,7 @@ test('4 concurrent OS processes append and roll over without locks, renameSync, 
   assert.equal(readBack.length, totalRawLines, 'all surviving raw lines must be valid sanitized events');
 
   // Verify default constant remains 512 KiB and source never uses state.lock, renameSync, or Atomics.wait
-  assert.equal(DEFAULT_MAX_SEGMENT_BYTES, 512 * 1024);
+  assert.equal(testing.maxSegmentBytes, 512 * 1024);
   const libSource = fs.readFileSync(path.join(repoRoot, 'lib', 'diagnostics.mjs'), 'utf8');
   assert.doesNotMatch(libSource, /\bstate\.lock\b|\brenameSync\b|\bAtomics\.wait\b|state-lock\.mjs/);
 });
