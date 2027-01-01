@@ -5,13 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { beforeWrite, remainingMs, startCall, throwIfStopped } from '../../call-time.mjs';
-import { isLocalAbsolutePath, readEnvLast } from '../../child-env.mjs';
+import { readEnvLast } from '../../child-env.mjs';
 import { diagSpan, hashRef } from '../../diagnostics.mjs';
 import { failure } from '../../outcome.mjs';
 import { codexPeerContent, formatSenderLabel, quoted, sanitizeSingleLine } from '../../peer-framing.mjs';
 import { readSavedIndex } from '../../saved-index.mjs';
 import { ownerId } from '../../store.mjs';
-import { validateAntigravityMessageArgs } from './binary.mjs';
+import { profileHome, validateAntigravityMessageArgs } from './binary.mjs';
 import { hasFreshAntigravityCaller } from './caller.mjs';
 import { ANTIGRAVITY_PARTIAL_LIST_WARNING, ANTIGRAVITY_STALE_LIST_WARNING } from './client.mjs';
 import { getAntigravityConversation, getAntigravityHosts, isOpenInCliWindow, listAntigravityConversations, probeAntigravityHost, resolveAntigravityTarget, sendToAntigravity } from './host.mjs';
@@ -112,18 +112,11 @@ export async function isRelevant(config, { who, application, signal } = {}) {
   // Fresh (or malformed/unreadable) antigravity-callers/ entries (ignore expired leftovers after uninstall).
   if (hasFreshAntigravityCaller({ stateDir, signal })) return true;
   // Staged Antigravity plugin in the configured profile home (only when HOME/USERPROFILE is present in config.env).
-  const readTrimmedEnv = name => {
-    const value = readEnvLast(config.env, name, platform);
-    return typeof value === 'string' ? value.trim() : '';
-  };
-  const profileHome = (platform === 'win32'
-    ? [readTrimmedEnv('USERPROFILE'), readTrimmedEnv('HOME')]
-    : [readTrimmedEnv('HOME'), readTrimmedEnv('USERPROFILE')]
-  ).find(value => value && isLocalAbsolutePath(value, platform));
-  if (profileHome) {
+  const home = profileHome(config.env, platform);
+  if (home) {
     try {
       const pathMod = platform === 'win32' ? path.win32 : path.posix;
-      const pluginManifest = pathMod.join(profileHome, '.gemini', 'config', 'plugins', 'gotcontext-bridge', 'plugin.json');
+      const pluginManifest = pathMod.join(home, '.gemini', 'config', 'plugins', 'gotcontext-bridge', 'plugin.json');
       const stat = fs.lstatSync(pluginManifest);
       if (stat.isFile() && !stat.isSymbolicLink()) return true;
     } catch { /* absent */ }

@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
+import { activityOff, readHook, recordActivity } from '../lib/activity.mjs';
 import { isLocalAbsolutePath, scrubChildEnv, readEnvLast } from '../lib/child-env.mjs';
 import { diagEvent } from '../lib/diagnostics.mjs';
 import { isMainModule, releaseOwnCwd } from '../lib/entry-point.mjs';
@@ -409,6 +410,7 @@ export async function runAntigravityCallerHook({
   let isSubagentPayload = false;
   let observedEvent = null;
   let hookStateDir;
+  let board;
   let pinned;
   const getPinned = () => pinned ??= readAntigravityHostPins(configUrl);
   let stage = 'stdin_read';
@@ -419,6 +421,7 @@ export async function runAntigravityCallerHook({
       if (raw.trim()) {
         stage = 'json_parse';
         const payload = JSON.parse(raw);
+        if (argv.includes('--event=PreInvocation') && !activityOff(env)) board = readHook('antigravity', payload);
         if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
           const fallbackEvent = isPreToolUse ? 'PreToolUse' : 'PreInvocation';
           const rawEvent = payload.hookEventName ?? payload.hook_event_name ?? payload.event ?? fallbackEvent;
@@ -565,6 +568,10 @@ export async function runAntigravityCallerHook({
     }
   }
   if (!isPreToolUse) stdout.write(outputText);
+  // The status board shares this process: a second program before every model call would cost its start-up time again.
+  try {
+    if (board) recordActivity(resolveHookStateDir(env, getPinned, platform), { ...board, event: board.event ?? 'PreInvocation' });
+  } catch { /* observe only */ }
 }
 
 if (isMainModule(import.meta.url)) {

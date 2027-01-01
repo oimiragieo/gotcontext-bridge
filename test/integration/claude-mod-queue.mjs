@@ -123,6 +123,7 @@ test('a busy mod delivers accepted messages after their Codex sender processes e
       const result = await fromCodex(threadId, 'send', args);
       assert.equal(result.outcome.reason, 'submitted');
       assert.equal(result.delivery.accepted_into_queue, true);
+      assert.match(result.summary, /lost if that chat closes first/);
       if (index === 0) await until(() => prompts.length === 1, 'the first prompt to enter Claude');
     }
     const { threadId, args } = sends[1];

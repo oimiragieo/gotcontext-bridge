@@ -113,11 +113,6 @@ export function lookupMessage(owner, draft, { signal } = {}) {
   return offload ? offThread('lookup', [owner, draft], signal)
     : store.lookupMessage(owner, draft, { observed: offload !== undefined });
 }
-const pauseOrderRetry = async (ms, signal) => {
-  throwIfStopped(signal);
-  await delay(ms, undefined, { signal }).catch(e => { throwIfStopped(signal); throw e; });
-  throwIfStopped(signal);
-};
 /** A process killed between write and rename leaves a full copy of the ledger behind. Only the lock holder writes these. */
 function sweepTemporary(dir) {
   try {
@@ -128,10 +123,8 @@ export function recordMessage(session, input, { signal } = {}) {
   return store.withStateLockAsync(session.dir, async () => {
     sweepTemporary(session.dir);
     const order = input.reconcileOnly ? undefined : await store.allocateOrder(session, {
-      lock: store.withStateLockAsync,
       save: saveJson,
       signal,
-      pause: pauseOrderRetry,
     });
     throwIfStopped(signal);
     return large(session.stateFile) ? offThread('record', [session, input, order], signal)
@@ -148,7 +141,7 @@ export function finishMessage(session, id, result) {
 export function listMessages(session, limit, from, signal) {
   throwIfStopped(signal);
   if (large(session.stateFile)) return offThread('list', [session, limit, from], signal);
-  const issues = []; const rows = store.getMessages(session, limit, undefined, from, issues);
+  const issues = []; const rows = store.getMessages(session, limit, from, issues);
   return { rows, issues };
 }
 

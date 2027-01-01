@@ -38,7 +38,7 @@ const SECRET_CHILD_ENV_KEYS = new Set([
   'NO_PROXY',
 ]);
 
-function parseNodeOptionSpans(raw) {
+export function parseNodeOptionSpans(raw) {
   const spans = [];
   let i = 0;
   while (i < raw.length) {
@@ -127,13 +127,7 @@ export function sshChildEnv(env = process.env) {
 
 /** Return validated %SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe (never bare PATH lookup). */
 export function pinnedPowerShellPath(env = process.env) {
-  let raw;
-  if (env && typeof env === 'object') {
-    for (const key of Object.keys(env)) {
-      if (key.toUpperCase() === 'SYSTEMROOT') raw = env[key];
-    }
-  }
-  if (raw === undefined) raw = 'C:\\Windows';
+  const raw = readEnvLast(env, 'SystemRoot', 'win32') ?? 'C:\\Windows';
   if (typeof raw !== 'string' || !raw.trim() || /[\r\n\0]/.test(raw)) {
     throw new Error('SystemRoot must be a local Windows drive path.');
   }

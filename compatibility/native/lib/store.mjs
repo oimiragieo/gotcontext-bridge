@@ -3,51 +3,24 @@ import path from 'node:path';
 import { defaultStateDir } from './state-directory.mjs';
 import crypto from 'node:crypto';
 import { withStateLock, withStateLockAsync, processAlive } from './state-lock.mjs';
-export { withStateLock, withStateLockAsync, processAlive, macLockOwnerAlive, readMacProcessStart } from './state-lock.mjs';
+export { withStateLock, withStateLockAsync, processAlive, readMacProcessStart } from './state-lock.mjs';
 import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { remainingMs, throwIfStopped } from './call-time.mjs';
 import { REASONS, failure, isRetryableFailedOutcome, outcome } from './outcome.mjs';
 import { checkLoop } from './tasks.mjs';
 import { KNOWN_DIRECTIONS, KNOWN_PROVIDER_IDS } from './provider-ids.mjs';
-import { isWindowsSharingError, readBoundedJson, replaceTextSync, waitForSharingRetry } from './state-files.mjs';
+import { isWindowsSharingError, readBoundedJson, replaceTextSync, retryChanged, waitForSharingRetry } from './state-files.mjs';
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const MAX_STATE_BYTES = 32 * 1024 * 1024;
 const MAX_METADATA_BYTES = 131072;
-const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
-function retryChanged(until) {
-  const remaining = until - performance.now();
-  if (remaining <= 0) return false;
-  Atomics.wait(sleepBuffer, 0, 0, Math.min(10, remaining));
-  return true;
-}
 // New attempts carry elapsed time since boot. Civil timestamps are audit fields, not ownership evidence.
 export function interruptedSend(record) {
   if (record.status !== 'sending') return false;
   const pid = Number.isSafeInteger(record.senderPid) && record.senderPid > 0;
   if (pid && !processAlive(record.senderPid)) return true;
   const elapsed = Number(process.hrtime.bigint() / 1000000n) - record.startedTick;
-  if (Number.isSafeInteger(record.startedTick)) return elapsed < 0 || elapsed > 60_000;
-  // Released reservations carry no boot tick. A recycled live PID is not indefinite proof of a send.
-  const age = Date.now() - record.createdAt;
-  // A future date beside a live PID is a wall-clock rollback, not abandonment (R3D03): age it here. Once that
-  // exact attempt has a monotonic first sight, civil time catching up to its date does not restart it (R4C05).
-  if (pid && Number.isFinite(age) && /^[a-f0-9]{64}$/.test(record.fingerprint ?? '')) {
-    const key = legacyKey(record);
-    if (age < 0 || legacySeen.has(key)) return legacyAge(key) > 60_000;
-  }
-  return !Number.isFinite(age) || age < 0 || age > 60_000;
-}
-// First sight of each exact legacy reservation on this process's monotonic clock; bounded, oldest out.
-const legacySeen = new Map();
-const legacyKey = ({ senderPid, createdAt, id, direction, fingerprint }) => JSON.stringify([senderPid, createdAt, id, direction, fingerprint ?? null]);
-function legacyAge(key) {
-  const now = performance.now();
-  if (!legacySeen.has(key)) {
-    legacySeen.set(key, now);
-    if (legacySeen.size > 4096) legacySeen.delete(legacySeen.keys().next().value);
-  }
-  return now - legacySeen.get(key);
+  return !(elapsed >= 0 && elapsed <= 60_000); // Also true without a boot tick.
 }
 
 export { defaultStateDir } from './state-directory.mjs';
@@ -93,7 +66,7 @@ async function pauseAsync(ms, signal) {
 
 // The small root-wide clock orders new reservations across sender ledgers and process restarts.
 // It contains no delivery facts: losing it cannot free a message ID. Old rows use civil time.
-export function allocateOrder(session, { lock = withStateLock, save = atomicJson, signal, pause } = {}) {
+export function allocateOrder(session, { save, signal }) {
   const directory = path.join(path.dirname(session.dir), 'order');
   const invalidClock = () => failure('The delivery ordering clock cannot be read. Stop all apps and check the shared state before sending.', 'state_unavailable');
   const makeChecks = found => ({
@@ -111,51 +84,8 @@ export function allocateOrder(session, { lock = withStateLock, save = atomicJson
       return value;
     },
   });
-  const asyncMode = lock === withStateLockAsync || typeof pause === 'function';
-  if (asyncMode) {
-    const wait = pause ?? pauseAsync;
-    return lock(directory, async () => {
-      throwIfStopped(signal);
-      const file = path.join(directory, 'clock.json');
-      let previous = 0;
-      try {
-        const dirStat = fs.lstatSync(directory);
-        if (!dirStat.isDirectory() || dirStat.isSymbolicLink()) throw invalidClock();
-        const until = performance.now() + 1000;
-        let observedFile = false;
-        const checks = makeChecks(() => { observedFile = true; });
-        for (;;) {
-          throwIfStopped(signal);
-          try {
-            previous = readBoundedJson(file, 64, checks);
-            break;
-          } catch (error) {
-            const changed = error?.code === 'STATE_CHANGED' || (error?.code === 'ENOENT' && observedFile);
-            const sharingError = Boolean(error) && isWindowsSharingError(error);
-            if (changed || sharingError) {
-              throwIfStopped(signal);
-              const remaining = Math.min(until - performance.now(), remainingMs(signal));
-              if (remaining > 0) {
-                await wait(Math.min(changed ? 10 : 25, remaining), signal);
-                throwIfStopped(signal);
-                continue;
-              }
-            }
-            if (changed) throw invalidClock();
-            throw error;
-          }
-        }
-      } catch (e) {
-        throwIfStopped(signal);
-        if (e.code !== 'ENOENT') throw invalidClock();
-      }
-      throwIfStopped(signal);
-      const order = Math.max(Math.floor(performance.timeOrigin + performance.now()), previous + 1);
-      await save(file, order, { signal });
-      return order;
-    }, { signal });
-  }
-  return lock(directory, () => {
+  return withStateLockAsync(directory, async () => {
+    throwIfStopped(signal);
     const file = path.join(directory, 'clock.json');
     let previous = 0;
     try {
@@ -165,20 +95,34 @@ export function allocateOrder(session, { lock = withStateLock, save = atomicJson
       let observedFile = false;
       const checks = makeChecks(() => { observedFile = true; });
       for (;;) {
+        throwIfStopped(signal);
         try {
           previous = readBoundedJson(file, 64, checks);
           break;
         } catch (error) {
           const changed = error?.code === 'STATE_CHANGED' || (error?.code === 'ENOENT' && observedFile);
-          if ((changed && retryChanged(until)) || waitForSharingRetry(error, until)) continue;
+          const sharingError = Boolean(error) && isWindowsSharingError(error);
+          if (changed || sharingError) {
+            throwIfStopped(signal);
+            const remaining = Math.min(until - performance.now(), remainingMs(signal));
+            if (remaining > 0) {
+              await pauseAsync(Math.min(changed ? 10 : 25, remaining), signal);
+              throwIfStopped(signal);
+              continue;
+            }
+          }
           if (changed) throw invalidClock();
           throw error;
         }
       }
-    } catch (e) { if (e.code !== 'ENOENT') throw invalidClock(); }
+    } catch (e) {
+      throwIfStopped(signal);
+      if (e.code !== 'ENOENT') throw invalidClock();
+    }
+    throwIfStopped(signal);
     const order = Math.max(Math.floor(performance.timeOrigin + performance.now()), previous + 1);
-    const saved = save(file, order, { signal });
-    return saved ? saved.then(() => order) : order;
+    await save(file, order, { signal });
+    return order;
   }, { signal });
 }
 
@@ -227,7 +171,6 @@ export function readSession(session) {
   // allowing old tasks or deadlines to affect asynchronous messaging.
   if (state.messages === undefined) state.messages = {};
   if (!state.messages || typeof state.messages !== 'object' || Array.isArray(state.messages)) throw failure('Invalid bridge messages: the saved deliveries cannot be read. Run bridge_doctor.', 'state_unavailable');
-  if (state.desktop === undefined) state.desktop = null;
   return state;
 }
 
@@ -270,7 +213,7 @@ export function createSession({ stateDir, threadId, cwd }, { lock = withLock, sa
         throw failure('The session state location must be a real local directory. Check the configured state directory.', 'state_unavailable');
       }
       state = { schemaVersion: 1, key: session.key, threadId, cwd: realCwd,
-        createdAt: Date.now(), desktop: null, messages: {} };
+        createdAt: Date.now(), messages: {} };
       const written = save(session.stateFile, state);
       if (written) return written.then(() => ({ ...session, cwd: state.cwd }));
     }
@@ -294,12 +237,6 @@ function messageId(value) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(value) ||
       value === 'prototype' || Object.hasOwn(Object.prototype, value)) throw failure('Invalid message ID', 'invalid_argument');
   return value;
-}
-
-function validatePairId(pairId) {
-  if (pairId !== undefined && (typeof pairId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(pairId) ||
-      pairId === 'prototype' || Object.hasOwn(Object.prototype, pairId))) throw failure('Invalid pair ID', 'invalid_argument');
-  return pairId;
 }
 
 function validateEndpoint(endpoint, name) {
@@ -328,14 +265,9 @@ function validateRoute(route) {
   return { from: endpoints[0], to: endpoints[1] };
 }
 
-function messageKey(id, pairId, route) {
+function messageKey(id, route) {
   messageId(id);
-  validatePairId(pairId);
-  if (route !== undefined) {
-    if (pairId !== undefined) throw failure('Message route and pair ID cannot be combined', 'invalid_argument');
-    return `route:${hash(JSON.stringify(route))}:${id}`;
-  }
-  return pairId === undefined ? id : `${pairId}:${id}`;
+  return route === undefined ? id : `route:${hash(JSON.stringify(route))}:${id}`;
 }
 
 // A failed record written by this version names its reason; one that proves nothing was delivered
@@ -344,10 +276,15 @@ export function retryableFailure(record) {
   return record.status === 'failed' && isRetryableFailedOutcome(record.reason, record.retry);
 }
 
+// A ledger carried over from before 1.0 can hold rows with a pairId, which also starts their key.
+function recordKey({ id, route, pairId }) {
+  if (pairId === undefined) return messageKey(id, validateRoute(route));
+  return route === undefined && /^[a-zA-Z0-9_-]{1,100}$/.test(pairId) ? `${pairId}:${messageId(id)}` : undefined;
+}
 function validRecord(key, record) {
   if (!record || typeof record !== 'object' || typeof record.message !== 'string' || !Number.isSafeInteger(record.createdAt) ||
       !['sending', 'submitted', 'failed', 'uncertain'].includes(record.status) || !KNOWN_DIRECTIONS.includes(record.direction)) return false;
-  try { return key === messageKey(record.id, record.pairId, validateRoute(record.route)) && (!record.route || record.direction === 'to_' + record.route.to.kind); }
+  try { return key === recordKey(record) && (!record.route || record.direction === 'to_' + record.route.to.kind); }
   catch { return false; }
 }
 function damagedReservation() {
@@ -365,17 +302,16 @@ function readOptionalLedger(session, { load = readSession, observed = false } = 
 
 /** Read a routed receipt without trusting an ID or route from its stored body. */
 export function routedRecord(owner, route, id, options) {
-  const key = messageKey(id, undefined, validateRoute(route));
+  const key = messageKey(id, validateRoute(route));
   const state = readOptionalLedger(ledgerAt(owner), options);
   if (!state || !Object.hasOwn(state.messages, key)) return null;
   const record = state.messages[key];
   if (!validRecord(key, record)) throw damagedReservation();
   return record;
 }
-function matchExisting(existing, { key, pairId, savedRoute, direction, message, manual }) {
+function matchExisting(existing, { key, savedRoute, direction, message, manual }) {
   if (!validRecord(key, existing)) throw damagedReservation();
   const conflict = text => failure(text, 'id_conflict', { record: { id: existing.id, status: interruptedSend(existing) ? 'uncertain' : existing.status } });
-  if (existing.pairId !== pairId) throw new Error('Message does not belong to this pair');
   if (JSON.stringify(existing.route) !== JSON.stringify(savedRoute)) {
     throw conflict('Message ID already belongs to a different route. A message_id names one message to one recipient; check it with list_deliveries, and send this one without message_id or under a new one.');
   }
@@ -387,17 +323,17 @@ function matchExisting(existing, { key, pairId, savedRoute, direction, message, 
   }
 }
 
-function messageInput({ id, pairId, direction, message, route, manual }) {
+function messageInput({ id, direction, message, route, manual }) {
   if (typeof manual !== 'boolean') throw failure('manual must be a boolean', 'invalid_argument');
   const savedRoute = validateRoute(route);
-  const key = messageKey(id, pairId, savedRoute);
+  const key = messageKey(id, savedRoute);
   if (!KNOWN_DIRECTIONS.includes(direction)) {
     throw failure(`direction must be ${KNOWN_DIRECTIONS.slice(0, -1).join(', ')}, or ${KNOWN_DIRECTIONS.at(-1)}`, 'invalid_argument');
   }
   if (savedRoute && savedRoute.to.kind !== direction.slice(3)) throw failure('direction does not match message route', 'invalid_argument');
   text(message, 'message');
   if (!message.isWellFormed()) throw failure('Message text contains invalid Unicode. Correct the text before sending.', 'invalid_argument');
-  return { id, pairId, direction, message, manual, savedRoute, key };
+  return { direction, message, manual, savedRoute, key };
 }
 
 /** A ledger's location without reading it; reads through it throw ENOENT while the ledger does not exist. */
@@ -409,13 +345,13 @@ export function ledgerAt({ stateDir, threadId }) {
 /** One read for a send: the sender's ledger (null before its first message) and the exact earlier
  * attempt with `id` on this route (null when the ID is unused). An interrupted send reads as uncertain.
  * Throws id_conflict when the ID belongs to other content. Writes nothing (D04). */
-export function lookupMessage({ stateDir, threadId }, { id, pairId, direction, message, route, manual = false } = {}, options) {
+export function lookupMessage({ stateDir, threadId }, { id, direction, message, route, manual = false } = {}, options) {
   const at = ledgerAt({ stateDir, threadId });
   const state = readOptionalLedger(at, options);
   if (!state) return { session: null, prior: null };
   const session = { ...at, threadId: state.threadId, cwd: state.cwd };
   if (id === undefined) return { session, prior: null };
-  const input = messageInput({ id, pairId, direction, message, route, manual });
+  const input = messageInput({ id, direction, message, route, manual });
   if (!Object.hasOwn(state.messages, input.key)) return { session, prior: null };
   const existing = state.messages[input.key];
   matchExisting(existing, input);
@@ -436,13 +372,13 @@ function dropExpired(messages) {
 
 /** Reserve `id` for a send, or return its existing record. `peek: false` skips the unlocked read when the
  * caller has just looked the ID up and found nothing to replay. `limited` applies the limits on agent messages. */
-export function recordMessage(session, { id = crypto.randomUUID(), pairId, direction, message, route, manual = false, retryFailed = false, reconcileOnly = false, limited = false, expectedAttempt, requestedTransport, task } = {},
+export function recordMessage(session, { id = crypto.randomUUID(), direction, message, route, manual = false, retryFailed = false, reconcileOnly = false, limited = false, expectedAttempt, requestedTransport, task } = {},
   { peek: early = true, lock = withLock, save = atomicJson, load = readSession, order } = {}) {
-  const input = messageInput({ id, pairId, direction, message, route, manual });
+  const input = messageInput({ id, direction, message, route, manual });
   const { key, savedRoute } = input;
   const fingerprint = hash(JSON.stringify({ direction, message, ...(savedRoute === undefined ? {} : { route: savedRoute }) }));
   const stamp = priorOrder => {
-    return { createdAt: Date.now(), orderAt: priorOrder ?? order ?? allocateOrder(session), startedTick: Number(process.hrtime.bigint() / 1000000n), attemptId: crypto.randomUUID(), senderPid: process.pid, status: 'sending' };
+    return { createdAt: Date.now(), orderAt: priorOrder ?? order, startedTick: Number(process.hrtime.bigint() / 1000000n), attemptId: crypto.randomUUID(), senderPid: process.pid, status: 'sending' };
   };
   const checkLimit = state => { if (limited && savedRoute) checkLoop(Object.values(state.messages), savedRoute.to); };
   const decide = state => {
@@ -474,7 +410,7 @@ export function recordMessage(session, { id = crypto.randomUUID(), pairId, direc
     }
     if (reconcileOnly || retryFailed) throw failure('The prior reservation is no longer present. Inspect the recipient and sender history.', 'prior_uncertain');
     checkLimit(state);
-    const record = { id, ...(pairId === undefined ? {} : { pairId }), ...(savedRoute === undefined ? {} : { route: savedRoute }),
+    const record = { id, ...(savedRoute === undefined ? {} : { route: savedRoute }),
       direction, message, ...(requestedTransport ? { requestedTransport } : {}), ...(manual ? { manual: true } : {}), ...(task ? { task } : {}), ...stamp(), fingerprint };
     dropExpired(state.messages);
     state.messages[key] = record;
@@ -509,9 +445,9 @@ function jsonValue(value, name) {
   }
 }
 
-export function finishMessage(session, id, { status, error, receipt, pairId, route, reason, retry, attemptId } = {}, options) {
+export function finishMessage(session, id, { status, error, receipt, route, reason, retry, attemptId } = {}, options) {
   const savedRoute = validateRoute(route);
-  const key = messageKey(id, pairId, savedRoute);
+  const key = messageKey(id, savedRoute);
   if (!['submitted', 'failed', 'uncertain'].includes(status)) throw failure('status must be submitted, failed, or uncertain', 'invalid_argument');
   if (reason !== undefined && (status !== 'failed' || typeof reason !== 'string' || !Object.hasOwn(REASONS, reason) || REASONS[reason].delivered !== false)) {
     throw failure('Only a failed record names a reason, and only one that proves no delivery', 'invalid_argument');
@@ -519,10 +455,9 @@ export function finishMessage(session, id, { status, error, receipt, pairId, rou
   const savedError = jsonValue(error, 'error');
   const savedReceipt = jsonValue(receipt, 'receipt');
   return update(session, state => {
-    if (!Object.hasOwn(state.messages, key)) throw new Error('Message does not belong to this session or pair');
+    if (!Object.hasOwn(state.messages, key)) throw new Error('Message does not belong to this session');
     const record = state.messages[key];
     if (!validRecord(key, record)) throw damagedReservation();
-    if (record.pairId !== pairId) throw new Error('Message does not belong to this pair');
     if (JSON.stringify(record.route) !== JSON.stringify(savedRoute)) throw new Error('Message does not belong to this route');
     if (attemptId !== undefined && (record.attemptId !== attemptId || !['sending', 'uncertain'].includes(record.status))) {
       throw failure('The saved reservation no longer matches this attempt. Inspect the receiving conversation and list_deliveries.', 'state_unavailable');
@@ -550,13 +485,11 @@ export function messageIndex(messages) {
   }
   return { byId, damaged };
 }
-export function getMessages(session, selection = 20, pairId, from, issues, { load = readSession, index } = {}) {
+export function getMessages(session, selection = 20, from, issues, { load = readSession, index } = {}) {
   // Both the worker and inline reader pass this selection to the same verified ledger projection.
   const { limit, messageId: exactId } = selection && typeof selection === 'object' && Object.hasOwn(selection, 'limit') ? selection : { limit: selection };
   if (exactId !== undefined) messageId(exactId);
   if (!Number.isSafeInteger(limit) || limit < 0) throw failure('limit must be a nonnegative integer', 'invalid_argument');
-  validatePairId(pairId);
-  if (from !== undefined && pairId !== undefined) throw failure('Message sender and pair ID cannot be combined', 'invalid_argument');
   const savedFrom = from === undefined ? undefined : validateEndpoint(from, 'from');
   const messages = load(session).messages;
   let rows, damaged = false;
@@ -572,13 +505,12 @@ export function getMessages(session, selection = 20, pairId, from, issues, { loa
   }
   if (damaged) issues?.push({ source: 'ledger', reason: 'state_unavailable' });
   return rows.reverse()
-    .filter(record => (exactId === undefined || record.id === exactId) && (pairId === undefined || record.pairId === pairId) &&
-      (savedFrom === undefined || (record.route?.from?.kind === savedFrom.kind && record.route.from.id === savedFrom.id &&
+    .filter(record => (exactId === undefined || record.id === exactId) && (savedFrom === undefined || (record.route?.from?.kind === savedFrom.kind && record.route.from.id === savedFrom.id &&
         record.route.from.host_id === savedFrom.host_id)))
     .sort((left, right) => (right.orderAt ?? right.createdAt) - (left.orderAt ?? left.createdAt)).slice(0, limit)
     .map(record => {
       const visible = Object.fromEntries(
-        ['id', 'pairId', 'route', 'direction', 'message', 'manual', 'createdAt', 'status', 'fingerprint', 'updatedAt', 'error', 'receipt', 'task', 'reason', 'retry']
+        ['id', 'route', 'direction', 'message', 'manual', 'createdAt', 'status', 'fingerprint', 'updatedAt', 'error', 'receipt', 'task', 'reason', 'retry']
           .filter(key => Object.hasOwn(record, key)).map(key => [key, record[key]]),
       );
       if (interruptedSend(record)) {

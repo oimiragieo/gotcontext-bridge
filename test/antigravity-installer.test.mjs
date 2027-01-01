@@ -154,7 +154,8 @@ test('antigravityPluginFiles and antigravitySidecarConfig produce exact Antigrav
   assert.equal(hooks.SessionStart[0].type, 'command');
   assert.equal(hooks.SessionStart[0].command, 'node ./hooks/antigravity-caller.mjs');
   assert.equal(hooks.PreInvocation[0].type, 'command');
-  assert.equal(hooks.PreInvocation[0].command, 'node ./hooks/antigravity-caller.mjs');
+  assert.equal(hooks.PreInvocation[0].command, 'node ./hooks/antigravity-caller.mjs --event=PreInvocation');
+  assert.equal(files['hooks.json']['gotcontext-bridge-activity'].PreInvocation, undefined, 'one program per model call');
   assert.equal(hooks.PreToolUse[0].matcher, 'call_mcp_tool');
   assert.deepEqual(hooks.PreToolUse[0].hooks, [
     { type: 'command', command: 'node ./hooks/antigravity-caller.mjs --event=PreToolUse', timeout: 10 },
