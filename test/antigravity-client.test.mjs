@@ -3468,6 +3468,9 @@ test('R9 C2 P1-3 & P1-4: recency knownRootMtimes eviction, olderRootCache, stopT
     assert.equal(state.knownRootIds.has(newerIds[0]), false, 'lowest-mtime root must be evicted when a newer root arrives');
     assert.equal(state.knownRootIds.has(newerIds[1]), true);
     assert.equal(state.olderRootCache.get(newerIds[0])?.mtimeMs, 10_001);
+    // A long history stays cached, or every list would index the evicted chats again.
+    for (let i = 1; i <= 3_000; i++) state.recordKnownRoot(`94000000-0000-4000-8000-${String(i).padStart(12, '0')}`, 50);
+    assert.equal(state.olderRootCache.has(olderIds[0]), true);
   }
 
   // 2. C2 P1-3b & P1-3c: >200 historical roots on disk + backfill + mtime invalidation + mustCheckCount stopTarget cap & fallback.
