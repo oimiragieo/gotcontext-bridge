@@ -36,8 +36,8 @@ test('a ledger or order clock that vanishes after observation cannot become fres
   });
   let now = 0;
   t.mock.method(performance, 'now', () => now += 2000);
-  const outcome = fn => { try { fn(); } catch (error) { return error.reason; } };
-  assert.deepEqual([outcome(() => getSession(owner)), outcome(() => allocateOrder(session, { lock }))],
+  const outcome = async fn => { try { await fn(); } catch (error) { return error.reason; } };
+  assert.deepEqual([await outcome(() => getSession(owner)), await outcome(() => allocateOrder(session, { save: () => assert.fail('must not write a fresh clock') }))],
     ['state_unavailable', 'state_unavailable']);
   fs.openSync.mock.restore();
   assert.equal(fs.readFileSync(clock, 'utf8'), '9000000000000000');

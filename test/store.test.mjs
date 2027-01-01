@@ -52,9 +52,8 @@ test('fresh sessions have independent message histories in the same project', as
   assert.notEqual(first.key, second.key);
   assert.equal(first.cwd, second.cwd);
   assert.deepEqual(Object.keys(readSession(first)).sort(), [
-    'schemaVersion', 'key', 'threadId', 'cwd', 'createdAt', 'desktop', 'messages',
+    'schemaVersion', 'key', 'threadId', 'cwd', 'createdAt', 'messages',
   ].sort());
-  assert.equal(readSession(first).desktop, null);
   const sent = recordMessage(first, { direction: 'to_claude', message: 'This is just information.' });
   assert.equal(sent.created, true);
   assert.equal(sent.message.status, 'sending');
@@ -87,7 +86,7 @@ test('same message ID is idempotent after uncertain outcomes and rejects changed
   const setup = await fixture(t);
   const session = createSession({ ...setup, threadId: 'idempotent' });
   const input = { id: 'stable-id', direction: 'to_claude', message: 'Update received.' };
-  const first = recordMessage(session, input);
+  const first = recordMessage(session, input, { order: 1 });
   assert.equal(first.created, true);
   assert.deepEqual(recordMessage(session, input), { ...first, created: false });
   finishMessage(session, input.id, { status: 'uncertain', error: { message: 'Connection closed.', deliveryUnknown: true } });
@@ -140,12 +139,10 @@ test('old schema 1 task history is retained but never controls new messaging', a
   const session = createSession({ ...setup, threadId: 'legacy' });
   const legacy = readSession(session);
   delete legacy.messages;
-  delete legacy.desktop;
   legacy.activeRequestId = 'unfinished';
   legacy.requests = { unfinished: { id: 'unfinished', status: 'working', deadlineAt: 1 } };
   fs.writeFileSync(session.stateFile, JSON.stringify(legacy));
   assert.deepEqual(readSession(session).messages, {});
-  assert.equal(readSession(session).desktop, null);
   assert.equal(recordMessage(session, { direction: 'to_claude', message: 'Independent update.' }).created, true);
   assert.deepEqual(readSession(session).requests, legacy.requests);
   assert.equal(readSession(session).activeRequestId, 'unfinished');
@@ -214,40 +211,27 @@ test('session binding remains stable and rejects tampered ownership', async t =>
 test('connection updates and generic locks persist and release on callback errors', async t => {
   const setup = await fixture(t);
   const session = createSession({ ...setup, threadId: 'connection' });
-  updateSession(session, state => { state.desktop = { claudeSessionId: 'selected' }; });
-  assert.deepEqual(readSession(session).desktop, { claudeSessionId: 'selected' });
+  updateSession(session, state => { state.extra = { kept: true }; });
+  assert.deepEqual(readSession(session).extra, { kept: true });
   const lockDir = path.join(setup.root, 'binding-lock');
   assert.throws(() => withStateLock(lockDir, () => { throw new Error('callback failed'); }), /callback failed/);
   assert.equal(withStateLock(lockDir, () => 'available'), 'available');
   assert.equal(fs.existsSync(path.join(lockDir, 'state.lock')), false);
 });
 
-test('new pair history excludes previous pairs and unscoped legacy messages without deleting them', async t => {
+test('a row with a pair ID from before 1.0 stays readable, cannot pose as a routed message, and is never matched by a new ID', async t => {
   const setup = await fixture(t);
-  const session = createSession({ ...setup, threadId: 're-paired-history' });
-  recordMessage(session, { id: 'legacy', direction: 'to_claude', message: 'Legacy conversation.' });
-  recordMessage(session, { id: 'a', pairId: 'pair-a', direction: 'to_claude', message: 'Private to Claude A.' });
-  recordMessage(session, { id: 'b', pairId: 'pair-b', direction: 'to_codex', message: 'From Claude B.' });
-  assert.deepEqual(getMessages(session, 20, 'pair-a').map(record => record.message), ['Private to Claude A.']);
-  assert.deepEqual(getMessages(session, 20, 'pair-b').map(record => record.message), ['From Claude B.']);
-  assert.deepEqual(getMessages(session, 20, 'pair-c'), []);
-  assert.equal(getMessages(session).length, 3);
-  assert.deepEqual(Object.keys(readSession(session).messages), ['legacy', 'pair-a:a', 'pair-b:b']);
-});
-
-test('the same external message ID belongs independently to each pair', async t => {
-  const setup = await fixture(t);
-  const session = createSession({ ...setup, threadId: 're-paired-ids' });
-  const input = { id: 'same-id', direction: 'to_claude', message: 'Same text is independent.' };
-  const oldMessage = recordMessage(session, { ...input, pairId: 'pair-a' });
-  const newMessage = recordMessage(session, { ...input, pairId: 'pair-b' });
-  assert.equal(oldMessage.created, true);
-  assert.equal(newMessage.created, true);
-  assert.equal(recordMessage(session, { ...input, pairId: 'pair-a' }).created, false);
-  assert.equal(recordMessage(session, { ...input, pairId: 'pair-b' }).created, false);
-  assert.throws(() => recordMessage(session, { ...input, pairId: 'pair-b', message: 'Changed body.' }), /different content/);
-  assert.equal(recordMessage(session, { ...input, pairId: 'pair-c', message: 'Changed body.' }).created, true);
-  assert.throws(() => finishMessage(session, input.id, { status: 'submitted' }), /does not belong/);
+  const session = createSession({ ...setup, threadId: 'paired-history' });
+  const { message: row } = recordMessage(session, { id: 'a', direction: 'to_claude', message: 'Old pair.' });
+  const forged = `route:${'0'.repeat(64)}`;
+  updateSession(session, state => {
+    state.messages = { 'pair-a:a': { ...row, pairId: 'pair-a' }, [`${forged}:a`]: { ...row, pairId: forged } };
+  });
+  const issues = [];
+  assert.deepEqual(getMessages(session, 20, undefined, issues).map(record => record.message), ['Old pair.']);
+  assert.equal(issues.length, 1, 'only the forged key is damage');
+  assert.equal(recordMessage(session, { id: 'a', direction: 'to_claude', message: 'New.' }).created, true);
+  assert.equal(readSession(session).messages['pair-a:a'].message, 'Old pair.');
 });
 
 test('direct messages with one ID are independent for each sender and recipient', async t => {
@@ -277,16 +261,14 @@ test('direct messages with one ID are independent for each sender and recipient'
   assert.equal(Object.keys(readSession(session).messages).filter(key => key.startsWith('route:')).length, 3);
 
   recordMessage(session, { id: 'legacy', direction: 'to_claude', message: 'Old history.' });
-  recordMessage(session, { id: 'paired', pairId: 'old-pair', direction: 'to_claude', message: 'Old pair.' });
-  assert.equal(getMessages(session).length, 5);
-  assert.equal(getMessages(session, 1, undefined, codex).length, 1);
-  assert.equal(getMessages(session, 20, undefined, codex).length, 2);
-  assert.equal(getMessages(session, 20, undefined, claudeA).length, 1);
-  assert.deepEqual(getMessages(session, 20, undefined, claudeB), []);
-  assert.equal(getMessages(session, 20, 'old-pair').length, 1);
+  assert.equal(getMessages(session).length, 4);
+  assert.equal(getMessages(session, 1, codex).length, 1);
+  assert.equal(getMessages(session, 20, codex).length, 2);
+  assert.equal(getMessages(session, 20, claudeA).length, 1);
+  assert.deepEqual(getMessages(session, 20, claudeB), []);
 });
 
-test('direct message routes reject malformed endpoints and cannot mix with legacy pairs', async t => {
+test('direct message routes reject malformed endpoints', async t => {
   const setup = await fixture(t);
   const session = createSession({ ...setup, threadId: 'invalid-direct-routes' });
   const codex = { kind: 'codex', id: 'codex-chat' };
@@ -299,10 +281,7 @@ test('direct message routes reject malformed endpoints and cannot mix with legac
     assert.throws(() => recordMessage(session, { ...input, route: invalidRoute }), /Invalid message route|must be nonempty/);
     assert.throws(() => finishMessage(session, input.id, { status: 'submitted', route: invalidRoute }), /Invalid message route|must be nonempty/);
   }
-  assert.throws(() => recordMessage(session, { ...input, route, pairId: 'old-pair' }), /cannot be combined/);
-  assert.throws(() => finishMessage(session, input.id, { route, pairId: 'old-pair', status: 'submitted' }), /cannot be combined/);
-  assert.throws(() => getMessages(session, 20, 'old-pair', codex), /cannot be combined/);
-  assert.throws(() => getMessages(session, 20, undefined, { ...codex, id: '' }), /must be nonempty/);
+  assert.throws(() => getMessages(session, 20, { ...codex, id: '' }), /must be nonempty/);
 });
 
 test('the same Codex UUID and message ID remain independent across local and configured SSH hosts', async t => {
@@ -324,7 +303,7 @@ test('the same Codex UUID and message ID remain independent across local and con
     assert.equal(repeated.message.status, status);
     assert.deepEqual(repeated.message.route, route);
   }
-  assert.equal(getMessages(session, 20, undefined, from).length, 3);
+  assert.equal(getMessages(session, 20, from).length, 3);
   assert.throws(() => recordMessage(session, { ...input, route: remoteA, message: 'Changed text.' }), /different content/);
   assert.throws(() => finishMessage(session, input.id, {
     route: { from, to: { ...local.to, host_id: 'ssh:unknown-host' } }, status: 'submitted',
@@ -360,34 +339,8 @@ test('sender history distinguishes a remote Codex identity from the same local U
     route: { from: local, to: { kind: 'claude', id: 'claude-recipient' } } };
   recordMessage(session, input);
   recordMessage(session, { ...input, route: { ...input.route, from: remote } });
-  assert.deepEqual(getMessages(session, 20, undefined, local).map(record => record.route.from), [local]);
-  assert.deepEqual(getMessages(session, 20, undefined, remote).map(record => record.route.from), [remote]);
-});
-
-test('an in-flight outcome from a disconnected pair updates only its own partition', async t => {
-  const setup = await fixture(t);
-  const session = createSession({ ...setup, threadId: 're-paired-inflight' });
-  updateSession(session, state => { state.desktop = { pairId: 'pair-old' }; });
-  recordMessage(session, { id: 'inflight', pairId: 'pair-old', direction: 'to_codex', message: 'Old operation.' });
-  updateSession(session, state => { state.desktop = { pairId: 'pair-new' }; });
-  recordMessage(session, { id: 'inflight', pairId: 'pair-new', direction: 'to_codex', message: 'New operation.' });
-  finishMessage(session, 'inflight', { pairId: 'pair-old', status: 'submitted', receipt: { accepted: true } });
-  assert.equal(getMessages(session, 20, 'pair-old')[0].status, 'submitted');
-  assert.equal(getMessages(session, 20, 'pair-new')[0].status, 'sending');
-  assert.equal(getMessages(session, 20, 'pair-new')[0].receipt, undefined);
-  finishMessage(session, 'inflight', { pairId: 'pair-new', status: 'uncertain', error: 'New transport closed.' });
-  assert.equal(getMessages(session, 20, 'pair-old')[0].status, 'submitted');
-  assert.equal(getMessages(session, 20, 'pair-new')[0].status, 'uncertain');
-});
-
-test('pair IDs cannot escape their storage partition or masquerade as object properties', async t => {
-  const setup = await fixture(t);
-  const session = createSession({ ...setup, threadId: 'pair-identifiers' });
-  for (const pairId of ['', '../other', 'a:b', 'x'.repeat(101), '__proto__', 'constructor', 'prototype', null, 7]) {
-    assert.throws(() => recordMessage(session, { pairId, direction: 'to_codex', message: 'Test.' }), /Invalid pair ID/);
-    assert.throws(() => finishMessage(session, 'id', { pairId, status: 'submitted' }), /Invalid pair ID/);
-    assert.throws(() => getMessages(session, 20, pairId), /Invalid pair ID/);
-  }
+  assert.deepEqual(getMessages(session, 20, local).map(record => record.route.from), [local]);
+  assert.deepEqual(getMessages(session, 20, remote).map(record => record.route.from), [remote]);
 });
 
 test('transient Windows rename failures retry the same prepared receipt without duplicate state',
@@ -396,7 +349,7 @@ test('transient Windows rename failures retry the same prepared receipt without 
       await t.test(code, async sub => {
         const setup = await fixture(sub);
         const session = createSession({ ...setup, threadId: `rename-${code}` });
-        recordMessage(session, { id: 'one-message', pairId: 'pair-a', direction: 'to_codex', message: 'Already sent once.' });
+        recordMessage(session, { id: 'one-message', direction: 'to_codex', message: 'Already sent once.' });
         const rename = fs.renameSync;
         const write = fs.writeFileSync;
         const attempts = [];
@@ -412,13 +365,13 @@ test('transient Windows rename failures retry the same prepared receipt without 
           if (typeof target === 'string' && target.startsWith(`${session.stateFile}.`) && target.endsWith('.tmp')) preparedWrites++;
           return write(target, ...args);
         });
-        const result = finishMessage(session, 'one-message', { pairId: 'pair-a', status: 'submitted', receipt: { accepted: true } });
+        const result = finishMessage(session, 'one-message', { status: 'submitted', receipt: { accepted: true } });
         assert.equal(result.status, 'submitted');
         assert.equal(attempts.length, 3);
         assert.equal(new Set(attempts).size, 1, 'replacement retries must reuse the same prepared document');
         assert.equal(preparedWrites, 1);
-        assert.equal(getMessages(session, 20, 'pair-a').length, 1);
-        assert.equal(getMessages(session, 20, 'pair-a')[0].status, 'submitted');
+        assert.equal(getMessages(session, 20).length, 1);
+        assert.equal(getMessages(session, 20)[0].status, 'submitted');
         assert.deepEqual(fs.readdirSync(session.dir), ['state.json']);
       });
     }
@@ -565,7 +518,7 @@ test('C4-P2#7: allocateOrder retries transient Windows sharing errors and concur
   const setup = await fixture(t);
   const session = createSession({ ...setup, threadId: 'order-retry' });
   const clockFile = path.join(setup.stateDir, 'order', 'clock.json');
-  const firstOrder = allocateOrder(session);
+  const firstOrder = await allocateOrder(session, { save: calls.saveJson });
   assert.equal(fs.existsSync(clockFile), true);
 
   // 1. Concurrent swap (lstatSync sees an older/different file on first open, then normal file on retry).
@@ -580,7 +533,7 @@ test('C4-P2#7: allocateOrder retries transient Windows sharing errors and concur
     }
     return origLstat(target, opts);
   });
-  const secondOrder = allocateOrder(session);
+  const secondOrder = await allocateOrder(session, { save: calls.saveJson });
   assert.equal(swapped, true);
   assert.ok(secondOrder > firstOrder);
   fs.lstatSync.mock.restore();
@@ -595,7 +548,7 @@ test('C4-P2#7: allocateOrder retries transient Windows sharing errors and concur
       }
       return origOpen(target, ...args);
     });
-    const thirdOrder = allocateOrder(session);
+    const thirdOrder = await allocateOrder(session, { save: calls.saveJson });
     assert.equal(sharingHits, 3);
     assert.ok(thirdOrder > secondOrder);
   }
@@ -885,18 +838,15 @@ test('R8 C7-P2-1: store input validation errors carry invalid_argument and ledge
   assert.throws(() => createSession({ stateDir: setup.stateDir, threadId: 'non-dir', cwd: notADir }), { reason: 'invalid_argument' });
   assert.throws(() => loadSession({ stateDir: setup.stateDir, sessionKey: '../bad' }), { reason: 'invalid_argument' });
   assert.throws(() => recordMessage(session, { id: '__proto__', direction: 'to_claude', message: 'hi' }), { reason: 'invalid_argument' });
-  assert.throws(() => recordMessage(session, { id: 'ok', pairId: '../bad', direction: 'to_claude', message: 'hi' }), { reason: 'invalid_argument' });
   assert.throws(() => recordMessage(session, { id: 'ok', direction: 'bogus', message: 'hi' }), { reason: 'invalid_argument' });
   assert.throws(() => recordMessage(session, { id: 'ok', direction: 'to_claude', message: 'hi', manual: 'yes' }), { reason: 'invalid_argument' });
   assert.throws(() => recordMessage(session, { id: 'ok', direction: 'to_claude', message: '   ' }), { reason: 'invalid_argument' });
   assert.throws(() => recordMessage(session, { id: 'ok', direction: 'to_claude', message: 'hi', route: { from: { kind: 'codex', id: 'a' }, to: { kind: 'codex', id: 'b' } } }), { reason: 'invalid_argument' });
   assert.throws(() => recordMessage(session, { id: 'ok', direction: 'to_codex', message: 'hi', route: { from: { kind: 'claude', id: 'a' }, to: { kind: 'codex', id: 'b', host_id: 'bad' } } }), { reason: 'invalid_argument' });
-  assert.throws(() => recordMessage(session, { id: 'ok', pairId: 'p', direction: 'to_claude', message: 'hi', route: { from: { kind: 'codex', id: 'a' }, to: { kind: 'claude', id: 'b' } } }), { reason: 'invalid_argument' });
   assert.throws(() => finishMessage(session, 'ok', { status: 'bogus' }), { reason: 'invalid_argument' });
   assert.throws(() => finishMessage(session, 'ok', { status: 'submitted', reason: 'target_unavailable' }), { reason: 'invalid_argument' });
   assert.throws(() => finishMessage(session, 'ok', { status: 'failed', error: 1n }), { reason: 'invalid_argument' });
   assert.throws(() => getMessages(session, -1), { reason: 'invalid_argument' });
-  assert.throws(() => getMessages(session, 10, 'p', { kind: 'codex', id: 'a' }), { reason: 'invalid_argument' });
 
   // 2. Direct ledger-worker.mjs harness: logic/validation/cancel errors are NOT masked as state_unavailable;
   //    real fs/storage errors (syscall or EROFS/ENOSPC/EDQUOT) DO default to state_unavailable.
@@ -1046,18 +996,16 @@ test('R8 C8-P2-3: NODE_OPTIONS splits strictly on ASCII space (0x20), never on t
   });
 });
 
-test('R9 C7-P2-7: async allocateOrder and call-store.recordMessage yield asynchronously without Atomics.wait while sync allocateOrder stays synchronous', async t => {
+test('R9 C7-P2-7: allocateOrder and call-store.recordMessage yield asynchronously without Atomics.wait', async t => {
   const setup = await fixture(t);
   const session = createSession({ ...setup, threadId: 'r9-async-order' });
   const clockFile = path.join(setup.stateDir, 'order', 'clock.json');
   const altClock = path.join(setup.root, 'r9-alt-clock.json');
 
-  // 1. Synchronous allocateOrder still returns a number directly (not a Promise).
-  const firstOrder = allocateOrder(session);
-  assert.equal(typeof firstOrder, 'number');
+  const firstOrder = await allocateOrder(session, { save: calls.saveJson });
   fs.writeFileSync(altClock, `${firstOrder + 50}\n`);
 
-  // 2. Async allocateOrder with withStateLockAsync retries STATE_CHANGED without calling Atomics.wait and keeps event loop responsive.
+  // 2. allocateOrder retries STATE_CHANGED without calling Atomics.wait and keeps event loop responsive.
   {
     let atomicsWaits = 0;
     const origWait = Atomics.wait;
@@ -1071,10 +1019,10 @@ test('R9 C7-P2-7: async allocateOrder and call-store.recordMessage yield asynchr
     let ticks = 0;
     const heartbeat = setInterval(() => { ticks++; }, 5);
     try {
-      const nextOrder = await allocateOrder(session, { lock: withStateLockAsync, save: calls.saveJson });
+      const nextOrder = await allocateOrder(session, { save: calls.saveJson });
       assert.ok(nextOrder > firstOrder);
       assert.equal(swapHits, 7, '5 failed pre-open checks + before/after checks on 6th attempt');
-      assert.equal(atomicsWaits, 0, 'async allocateOrder must never block event loop with Atomics.wait');
+      assert.equal(atomicsWaits, 0, 'allocateOrder must never block event loop with Atomics.wait');
       assert.ok(ticks >= 2, `event loop timers must tick during async clock retries (got ${ticks})`);
     } finally {
       clearInterval(heartbeat);
@@ -1131,7 +1079,7 @@ test('R9 C7-P2-7: async allocateOrder and call-store.recordMessage yield asynchr
       const t0 = performance.now();
       try {
         await assert.rejects(
-          allocateOrder(session, { lock: withStateLockAsync, save: calls.saveJson, signal: controller.signal }),
+          allocateOrder(session, { save: calls.saveJson, signal: controller.signal }),
           { code: 'ABORT_ERR' },
         );
       } finally { clearTimeout(abortTimer); }
@@ -1141,7 +1089,7 @@ test('R9 C7-P2-7: async allocateOrder and call-store.recordMessage yield asynchr
       const t1 = performance.now();
       try {
         await assert.rejects(
-          allocateOrder(session, { lock: withStateLockAsync, save: calls.saveJson, signal: call.signal }),
+          allocateOrder(session, { save: calls.saveJson, signal: call.signal }),
           { code: 'BRIDGE_DEADLINE' },
         );
       } finally { call.dispose(); }
@@ -1151,30 +1099,6 @@ test('R9 C7-P2-7: async allocateOrder and call-store.recordMessage yield asynchr
     } finally {
       fs.lstatSync.mock.restore();
       Atomics.wait.mock.restore();
-    }
-  }
-
-  // 5. Custom async pause option enters async mode even with a custom lock wrapper.
-  {
-    const origLstat = fs.lstatSync;
-    let swapHits = 0;
-    t.mock.method(fs, 'lstatSync', (target, opts) => {
-      if (target === clockFile && opts?.bigint && ++swapHits <= 2) return origLstat(altClock, opts);
-      return origLstat(target, opts);
-    });
-    const pauses = [];
-    try {
-      const promise = allocateOrder(session, {
-        lock: (_, fn) => fn(),
-        pause: async ms => { pauses.push(ms); },
-      });
-      assert.equal(typeof promise?.then, 'function');
-      const order = await promise;
-      assert.ok(order > firstOrder);
-      assert.equal(pauses.length, 2);
-      assert.ok(pauses.every(ms => ms > 0 && ms <= 25));
-    } finally {
-      fs.lstatSync.mock.restore();
     }
   }
 });
@@ -1230,9 +1154,9 @@ test('R10 C7-P2-2: readBoundedJson converts openSync ELOOP and EISDIR TOCTOU swa
     }
   }
 
-  // 2. End-to-end readSession and allocateOrder (sync + async) fail closed with state_unavailable and never leak OS error or path.
+  // 2. End-to-end readSession and allocateOrder fail closed with state_unavailable and never leak OS error or path.
   const session = createSession({ ...setup, threadId: 'r10-toctou-open' });
-  allocateOrder(session);
+  await allocateOrder(session, { save: calls.saveJson });
   const clockFile = path.join(setup.stateDir, 'order', 'clock.json');
   for (const code of ['ELOOP', 'EISDIR']) {
     const origOpen = fs.openSync;
@@ -1256,17 +1180,11 @@ test('R10 C7-P2-2: readBoundedJson converts openSync ELOOP and EISDIR TOCTOU swa
       );
       assert.equal(stateOpenHits, 1, `readSession must fail closed immediately on ${code} without retrying`);
 
-      assert.throws(
-        () => allocateOrder(session),
-        err => err.reason === 'state_unavailable' && !err.message.includes(code) && !err.message.includes(clockFile),
-      );
-      assert.equal(clockOpenHits, 1, `sync allocateOrder must fail closed immediately on ${code} without retrying`);
-
       await assert.rejects(
-        allocateOrder(session, { lock: withStateLockAsync, save: calls.saveJson }),
+        allocateOrder(session, { save: calls.saveJson }),
         err => err.reason === 'state_unavailable' && !err.message.includes(code) && !err.message.includes(clockFile),
       );
-      assert.equal(clockOpenHits, 2, `async allocateOrder must fail closed immediately on ${code} without retrying`);
+      assert.equal(clockOpenHits, 1, `allocateOrder must fail closed immediately on ${code} without retrying`);
     } finally {
       fs.openSync.mock.restore();
     }

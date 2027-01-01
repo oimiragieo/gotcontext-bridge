@@ -1051,8 +1051,11 @@ test('a v0.1.0 pairing record cannot constrain direct sends or leak into new sta
   const threadId = 'legacy-codex-chat';
   const ledger = createSession({ stateDir: setup.stateDir, threadId, cwd: setup.cwd });
   const legacyDesktop = { threadId, pairId: 'legacy-pair', claudeSessionId: 'legacy-claude-session' };
-  updateSession(ledger, state => { state.desktop = legacyDesktop; });
-  recordMessage(ledger, { id: 'old-message', pairId: 'legacy-pair', direction: 'to_claude', message: 'Old private delivery.' });
+  const { message: old } = recordMessage(ledger, { id: 'old-message', direction: 'to_claude', message: 'Old private delivery.' });
+  updateSession(ledger, state => {
+    state.desktop = legacyDesktop;
+    state.messages = { 'legacy-pair:old-message': { ...old, pairId: 'legacy-pair' } };
+  });
 
   toolValue(await callTool(setup.client, 'send', {
     app: 'claude', target_id: setup.sessionId, target_hint: 'Claude MCP test', message: 'New direct delivery.', message_id: 'new-message',

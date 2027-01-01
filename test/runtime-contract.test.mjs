@@ -69,55 +69,6 @@ test('LF01: an interrupted reconciliation that arrives after terminal failure ca
   assert.equal(stale.message.attemptId, first.attemptId);
 });
 
-test('LF03: a legacy reservation with only a reused PID is not in flight forever', () => {
-  const now = Date.now(), row = { status: 'sending', senderPid: process.pid, createdAt: now };
-  assert.equal(interruptedSend(row), false);
-  assert.equal(interruptedSend({ ...row, createdAt: now - 3 * 3600_000 }), true);
-});
-
-test('R3D03: a live legacy reservation dated in the future stays in flight until it ages on this process clock', async t => {
-  const f = await nativeFixture(t), session = createSession({ stateDir: f.stateDir, threadId: 'sender', cwd: f.cwd });
-  recordMessage(session, { ...draft, id: 'rollback' });
-  const legacy = state => { const row = Object.values(state.messages).find(r => r.id === 'rollback');
-    delete row.startedTick; delete row.attemptId; delete row.orderAt; row.createdAt = Date.now() + 120_000; return row; };
-  updateSession(session, legacy);
-  const base = performance.now(); let elapsed = 0; t.mock.method(performance, 'now', () => base + elapsed);
-  const saved = () => Object.values(readSession(session).messages).find(r => r.id === 'rollback');
-  assert.equal(interruptedSend(saved()), false);
-  assert.equal(lookupMessage({ stateDir: f.stateDir, threadId: 'sender' }, { ...draft, id: 'rollback' }).prior.status, 'sending');
-  assert.equal(recordMessage(session, { ...draft, id: 'rollback', reconcileOnly: true }).message.status, 'sending');
-  assert.equal(getMessages(session, 5)[0].status, 'sending');
-  assert.equal(saved().status, 'sending', 'no reconcile persists a downgrade');
-  assert.equal(interruptedSend({ ...saved(), senderPid: 0x7ffffffe }), true, 'a dead sender still ends the reservation');
-  assert.equal(interruptedSend({ ...saved(), senderPid: undefined }), true, 'without a live PID future civil time stays unproven');
-  assert.equal(interruptedSend({ ...saved(), startedTick: Number(process.hrtime.bigint() / 1000000n) + 5000 }), true, 'a future boot tick is still a restart');
-  elapsed = 60_001;
-  assert.equal(interruptedSend(saved()), true);
-  assert.equal(recordMessage(session, { ...draft, id: 'rollback', reconcileOnly: true }).message.status, 'uncertain');
-  assert.equal(saved().status, 'uncertain');
-});
-
-test('R4C05: a legacy reservation aged on the process clock does not resume sending once civil time passes its date', async t => {
-  const f = await nativeFixture(t), session = createSession({ stateDir: f.stateDir, threadId: 'sender', cwd: f.cwd });
-  recordMessage(session, { ...draft, id: 'crossover' });
-  const civil = Date.now(), base = performance.now(); let elapsed = 0;
-  updateSession(session, state => { const row = Object.values(state.messages).find(r => r.id === 'crossover');
-    delete row.startedTick; delete row.attemptId; delete row.orderAt; row.createdAt = civil + 120_000; return row; });
-  t.mock.method(performance, 'now', () => base + elapsed); t.mock.method(Date, 'now', () => civil + elapsed);
-  const saved = () => Object.values(readSession(session).messages).find(r => r.id === 'crossover');
-  const projected = () => getMessages(session, 5).find(r => r.id === 'crossover').status;
-  const prior = () => lookupMessage({ stateDir: f.stateDir, threadId: 'sender' }, { ...draft, id: 'crossover' }).prior.status;
-  assert.equal(projected(), 'sending', 'first sight, civil date 120 s ahead');
-  elapsed = 30_000; assert.equal(projected(), 'sending'); assert.equal(prior(), 'sending');
-  elapsed = 61_000; assert.equal(projected(), 'uncertain', 'aged on the process clock before the crossover'); assert.equal(prior(), 'uncertain');
-  elapsed = 121_000; assert.equal(Date.now() - saved().createdAt, 1000, 'civil time is now past the reservation date');
-  assert.equal(projected(), 'uncertain', 'the read-only projection does not step back to sending');
-  assert.equal(prior(), 'uncertain');
-  assert.equal(saved().status, 'sending', 'projection alone persists nothing');
-  assert.equal(recordMessage(session, { ...draft, id: 'crossover', reconcileOnly: true }).message.status, 'uncertain');
-  assert.equal(saved().status, 'uncertain', 'the durable reconcile settles it');
-});
-
 test('ST06: the lock inspector reports a reused guard PID, distinguishes an inconclusive check, and never unlinks', { skip: process.platform !== 'win32' }, async t => {
   const f = await nativeFixture(t), file = path.join(f.root, 'state.lock.recovery');
   fs.writeFileSync(path.join(f.root, 'state.lock'), JSON.stringify({ pid: 2147483647 })); // This owner needs takeover.
@@ -134,7 +85,7 @@ test('ST07: warm exact selection uses only the indexed ID but retains independen
   const index = messageIndex(state.messages); let scans = 0;
   const protectedMessages = new Proxy(state.messages, { ownKeys() { scans++; throw new Error('warm lookup rescanned the snapshot'); } });
   const issues = [];
-  const rows = getMessages(session, { limit: 1, messageId: draft.id }, undefined, draft.route.from, issues,
+  const rows = getMessages(session, { limit: 1, messageId: draft.id }, draft.route.from, issues,
     { load: () => ({ ...state, messages: protectedMessages }), index: () => index });
   assert.deepEqual(rows.map(row => row.id), [draft.id]); assert.equal(scans, 0); assert.equal(issues[0]?.reason, 'state_unavailable');
 });

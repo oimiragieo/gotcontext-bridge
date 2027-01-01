@@ -85,8 +85,8 @@ test('wall steps do not move a recent attempt out of the latest page or prove it
   const { session, draft } = await setup(t);
   const wall = Date.now(); let time = wall + 3600_000;
   t.mock.method(Date, 'now', () => time);
-  recordMessage(session, draft); time -= 7200_000;
-  const later = recordMessage(session, { ...draft, id: 'later' });
+  await calls.recordMessage(session, draft); time -= 7200_000;
+  const later = await calls.recordMessage(session, { ...draft, id: 'later' });
   assert.equal(later.message.createdAt, time); assert.equal(getMessages(session, 1)[0].id, 'later');
   time += 7200_000; assert.equal(getMessages(session, 1)[0].status, 'sending');
   updateSession(session, state => { Object.values(state.messages).find(r => r.id === 'later').startedTick -= 61_000; });
@@ -153,9 +153,9 @@ test('rollback preserves bidirectional page boundaries and catalog recency while
   const recipient = id => ({ kind: 'claude', id });
   const incoming = createSession({ ...owner, threadId: `claude:${sessionId}` });
   t.mock.method(Date, 'now', () => wall);
-  const send = id => recordMessage(session, { ...draft, id, route: { from: draft.route.from, to: recipient(id) } });
-  send(sessionId); send(other); wall -= 3_600_000;
-  recordMessage(incoming, { ...draft, direction: 'to_codex', route: { from: recipient(sessionId), to: draft.route.from } });
+  const send = id => calls.recordMessage(session, { ...draft, id, route: { from: draft.route.from, to: recipient(id) } });
+  await send(sessionId); await send(other); wall -= 3_600_000;
+  await calls.recordMessage(incoming, { ...draft, direction: 'to_codex', route: { from: recipient(sessionId), to: draft.route.from } });
   const page = await getBridgeConversation({ ...opts, sessionId, limit: 1, historyOrder: 'commit' });
   assert.deepEqual(page.messages.map(m => [m.direction, m.created_at]), [['to_codex', wall]]);
   const older = await getBridgeConversation({ ...opts, sessionId, cursor: page.next_cursor });
@@ -192,12 +192,12 @@ test('rearming an older failed delivery does not jump across an issued page curs
   const sessionId = randomUUID(), route = { ...draft.route, to: { kind: 'claude', id: sessionId } };
   const { getBridgeConversation } = await import('../lib/bridge-history.mjs');
   const options = { stateDir: owner.stateDir, ownerThreadId: owner.threadId, sessionId, limit: 1, historyOrder: 'commit' };
-  recordMessage(session, { ...draft, route });
+  await calls.recordMessage(session, { ...draft, route });
   finishMessage(session, draft.id, { route, status: 'failed', reason: 'target_unavailable' });
-  recordMessage(session, { ...draft, route, id: 'latest' });
+  await calls.recordMessage(session, { ...draft, route, id: 'latest' });
   const first = await getBridgeConversation(options);
   assert.equal(first.messages[0].id, 'latest');
-  const retry = recordMessage(session, { ...draft, route, retryFailed: true });
+  const retry = await calls.recordMessage(session, { ...draft, route, retryFailed: true });
   assert.equal(retry.retried, true);
   assert.deepEqual((await getBridgeConversation({ ...options, cursor: first.next_cursor })).messages.map(r => r.id), [draft.id]);
 });
@@ -568,30 +568,19 @@ test('R4-P2#3: repairSettlement preserves interruptedSend projection when retiri
   }
 });
 
-test('R5-P2#3: interruptedSend transitions unfingerprinted future-dated legacy sending records to uncertain instead of sticking as sending', async t => {
+test('R5-P2#3: interruptedSend transitions sending records without a boot tick to uncertain instead of sticking as sending', async t => {
   const { owner, session, draft } = await setup(t);
   const futureAt = Date.now() + 3_600_000;
 
-  // Direct check: missing, empty, or malformed fingerprint with a live PID and future createdAt must fall through to age < 0 -> true.
-  for (const fingerprint of [undefined, null, '', 'short', 'Z'.repeat(64)]) {
-    const legacy = {
-      id: `legacy-${String(fingerprint)}`,
-      direction: 'to_claude',
-      message: 'legacy',
-      status: 'sending',
-      senderPid: process.pid,
-      createdAt: futureAt,
-      ...(fingerprint !== undefined ? { fingerprint } : {}),
-    };
-    assert.equal(interruptedSend(legacy), true, `unfingerprinted legacy record (${String(fingerprint)}) must be interrupted`);
+  for (const createdAt of [Date.now(), futureAt]) {
+    assert.equal(interruptedSend({ status: 'sending', senderPid: process.pid, createdAt, fingerprint: 'a'.repeat(64) }), true);
   }
 
-  // End-to-end ledger check: an unfingerprinted future-dated legacy 'sending' record in state.json reads and reconciles as 'uncertain'.
+  // End-to-end ledger check: a 'sending' record without a boot tick in state.json reads and reconciles as 'uncertain'.
   recordMessage(session, draft);
   updateSession(session, state => {
     const rec = Object.values(state.messages).find(r => r.id === draft.id);
     delete rec.startedTick;
-    delete rec.fingerprint;
     rec.senderPid = process.pid;
     rec.createdAt = futureAt;
     rec.status = 'sending';
@@ -602,22 +591,6 @@ test('R5-P2#3: interruptedSend transitions unfingerprinted future-dated legacy s
   const reconciled = recordMessage(session, draft);
   assert.equal(reconciled.created, false);
   assert.equal(reconciled.message.status, 'uncertain');
-
-  // Contrast: a valid 64-hex fingerprinted future-dated legacy record still receives the 60s monotonic grace (R3D03).
-  let mono = 1000;
-  t.mock.method(performance, 'now', () => mono);
-  const fingerprinted = {
-    id: 'legacy-fp',
-    direction: 'to_claude',
-    message: 'legacy',
-    status: 'sending',
-    senderPid: process.pid,
-    createdAt: futureAt,
-    fingerprint: 'a'.repeat(64),
-  };
-  assert.equal(interruptedSend(fingerprinted), false);
-  mono += 60_001;
-  assert.equal(interruptedSend(fingerprinted), true);
 });
 
 test('R7-1: non-existent stateDir canonicalizes existing ancestors before/after creation and pendingKey normalizes session.stateFile for repairSettlement', async t => {
