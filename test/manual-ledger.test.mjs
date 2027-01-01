@@ -7,7 +7,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { getBridgeConversation } from '../lib/bridge-history.mjs';
 import { CallDeadlineError, startCall } from '../lib/call-time.mjs';
 import { manualLedgerPaths, updateManualEntry, visitManualRecords } from '../lib/manual-ledger.mjs';
-import { readManualCatalog, readManualPage, readManualRecords } from '../lib/manual-service.mjs';
+import { readManualCatalog, readManualPage } from '../lib/manual-service.mjs';
 import { createSession, recordMessage, finishMessage } from '../lib/store.mjs';
 import { nativeFixture } from './native-helpers.mjs';
 
@@ -30,7 +30,7 @@ async function setup(t) {
     return { message_id, session_id, fingerprint, message, manual: true, send_status: 'submitted',
       notice_status: 'submitted', notice_attempted: true, sender_pid: process.pid, createdAt: 100, updatedAt: 101 };
   }
-  return { paths, ledger, records, sessionId, row, read: options => readManualRecords({ stateDir, threadId, ...options }),
+  return { paths, ledger, records, sessionId, row, read: async options => (await readManualCatalog({ stateDir, threadId, ...options })).records,
     conversation: options => getBridgeConversation({ stateDir, ownerThreadId: threadId, sessionId, ...options }),
     body: key => path.join(paths.directory, `body-${key}.json`),
     overflow: key => path.join(paths.directory, `overflow-${key}.json`) };
@@ -65,37 +65,37 @@ test('warm manual pages never reopen unchanged unrelated legacy overflow bodies;
     if (typeof file === 'string' && path.dirname(file) === f.paths.directory && file.endsWith('.json')) opens.push(file);
     return open(file, ...args);
   });
-  const catalog = f.read({ includeMessage: false });
+  const catalog = await f.read({ includeMessage: false });
   assert.equal(catalog.length, 47);
   assert.ok(catalog.every(record => !Object.hasOwn(record, 'message')));
   assert.equal(opens.filter(file => path.basename(file).startsWith('body-')).length, 0);
   const page = () => f.read({ sessionId: f.sessionId });
-  assert.deepEqual(page().map(record => record.message), [legacy.message, selected.message]);
+  assert.deepEqual((await page()).map(record => record.message), [legacy.message, selected.message]);
   opens.length = 0;
-  assert.deepEqual(page().map(record => record.message), [legacy.message, selected.message]);
+  assert.deepEqual((await page()).map(record => record.message), [legacy.message, selected.message]);
   assert.deepEqual(opens, []);
 
   last.record.notice_status = 'uncertain'; // Equal length and deliberately restore mtime on the replacement.
   const originalSize = fs.statSync(foreignFile).size;
   replace(foreignFile, last);
   assert.equal(fs.statSync(foreignFile).size, originalSize);
-  assert.deepEqual(page().map(record => record.message), [legacy.message, selected.message]);
+  assert.deepEqual((await page()).map(record => record.message), [legacy.message, selected.message]);
   assert.deepEqual(opens, [foreignFile]);
-  assert.equal(f.read({ sessionId: foreignPeer, includeMessage: false }).find(record => record.message_id === last.record.message_id).notice_status, 'uncertain');
+  assert.equal((await f.read({ sessionId: foreignPeer, includeMessage: false })).find(record => record.message_id === last.record.message_id).notice_status, 'uncertain');
 
   // Outside writers can also edit state.json in place, with the same size.
   const ledger = JSON.parse(fs.readFileSync(f.paths.file));
   ledger.records[keyFor(legacy)].notice_status = 'uncertain';
   fs.writeFileSync(f.paths.file, asJson(ledger));
   opens.length = 0;
-  assert.equal(page().find(record => record.message_id === legacy.message_id).notice_status, 'uncertain');
+  assert.equal((await page()).find(record => record.message_id === legacy.message_id).notice_status, 'uncertain');
   assert.deepEqual(opens, [f.paths.file]);
 
   const body = f.body(keyFor(selected));
   const envelope = JSON.parse(fs.readFileSync(body));
   replace(body, { ...envelope, message: selected.message.replace('original', 'forged!!') });
   opens.length = 0;
-  const missing = page().find(record => record.message_id === selected.message_id);
+  const missing = (await page()).find(record => record.message_id === selected.message_id);
   assert.equal(missing.send_status, 'submitted');
   assert.equal(Object.hasOwn(missing, 'message'), false);
   assert.deepEqual(opens, [body]);
@@ -104,11 +104,11 @@ test('warm manual pages never reopen unchanged unrelated legacy overflow bodies;
   assert.ok(conversation.warnings.some(warning => /without matching saved message text/.test(warning)));
 
   replace(body, envelope);
-  assert.equal(page().find(record => record.message_id === selected.message_id).message, selected.message);
-  assert.equal(f.read({ sessionId: foreignPeer, includeMessage: record => record.message_id === last.record.message_id })
+  assert.equal((await page()).find(record => record.message_id === selected.message_id).message, selected.message);
+  assert.equal((await f.read({ sessionId: foreignPeer, includeMessage: record => record.message_id === last.record.message_id }))
     .find(record => record.message_id === last.record.message_id).message, escapedText);
   fs.rmSync(foreignFile);
-  assert.equal(f.read({ includeMessage: false }).length, 46);
+  assert.equal((await f.read({ includeMessage: false })).length, 46);
 });
 
 test('capacity migration leaves the prior ledger intact on a sidecar fault and preserves its claims after recovery', async t => {
@@ -133,15 +133,15 @@ test('capacity migration leaves the prior ledger intact on a sidecar fault and p
   await assert.rejects(updateManualEntry(f.paths, nextKey, () => next), { code: 'ENOSPC' });
   assert.ok(fs.existsSync(f.body(nextKey)));
   assert.equal(fs.readFileSync(f.paths.file, 'utf8'), before);
-  assert.equal(f.read().length, 10);
-  assert.ok(f.read().every(record => record.message === escapedText && record.notice_attempted));
+  assert.equal((await f.read()).length, 10);
+  assert.ok((await f.read()).every(record => record.message === escapedText && record.notice_attempted));
   fs.renameSync.mock.restore();
   await updateManualEntry(f.paths, nextKey, () => next);
   const rows = JSON.parse(fs.readFileSync(f.paths.file)).records;
   assert.equal(Object.keys(rows).length, 11);
   assert.ok(Object.values(rows).every(record => record.notice_attempted && !Object.hasOwn(record, 'message')));
-  assert.equal(f.read().find(record => record.message_id === next.message_id).message, next.message);
-  assert.ok(f.read().filter(record => record.message_id.startsWith('embedded-')).every(record => record.message === escapedText));
+  assert.equal((await f.read()).find(record => record.message_id === next.message_id).message, next.message);
+  assert.ok((await f.read()).filter(record => record.message_id.startsWith('embedded-')).every(record => record.message === escapedText));
 });
 
 test('a replacement during an open ledger read is rejected by the post-read path check', async t => {
@@ -159,11 +159,11 @@ test('a replacement during an open ledger read is rejected by the post-read path
   // Windows can forbid the actual rename while fd is open. Present the replacement
   // identity precisely at the post-read lstat without altering what fd returns.
   t.mock.method(fs, 'lstatSync', (file, ...args) => lstat(cut && file === f.paths.file ? temp : file, ...args));
-  assert.throws(() => f.read(), /changed while it was read/);
+  await assert.rejects(f.read(), { code: 'STATE_CHANGED' });
   assert.equal(cut, true);
   fs.lstatSync.mock.restore();
   fs.renameSync(temp, f.paths.file);
-  assert.equal(f.read()[0].notice_status, 'uncertain');
+  assert.equal((await f.read())[0].notice_status, 'uncertain');
 });
 
 test('a directory identity change prevents publishing even a warm manual snapshot', async t => {
@@ -171,7 +171,7 @@ test('a directory identity change prevents publishing even a warm manual snapsho
   const record = f.row('directory-cut');
   f.records[keyFor(record)] = record;
   fs.writeFileSync(f.paths.file, asJson(f.ledger));
-  assert.equal(f.read()[0].message, record.message);
+  assert.equal((await f.read())[0].message, record.message);
   const replacement = `${f.paths.directory}.replacement`;
   fs.mkdirSync(replacement);
   const lstat = fs.lstatSync;
@@ -180,7 +180,7 @@ test('a directory identity change prevents publishing even a warm manual snapsho
     if (file === f.paths.file) sawLedger = true;
     return lstat(sawLedger && file === f.paths.directory ? replacement : file, ...args);
   });
-  assert.throws(() => f.read(), /directories changed during access/);
+  await assert.rejects(f.read(), /directories changed during access/);
 });
 
 test('ST04: exact history does not synchronously stat each unrelated overflow on cold or warm reads', async t=>{
@@ -353,7 +353,7 @@ test('Windows sharing retries cover the first ledger probe and cancellable overf
       if (target === f.paths.file && ++probes === 1) throw busy();
       return stat(target, ...args);
     });
-    assert.equal(f.read().length, 2);
+    assert.equal((await f.read()).length, 2);
     assert.ok(probes >= 2);
     const cancel = new AbortController();
     t.mock.method(fs.promises, 'open', async (target, ...args) => {
@@ -404,7 +404,7 @@ test('C4-P2#7: manual-ledger readJson retries transient Windows sharing violatio
     }
     return origLstat(file, ...args);
   });
-  const rows = f.read();
+  const rows = await f.read();
   assert.equal(swapped, true);
   assert.equal(injectedSwap, 1);
   assert.equal(rows.length, 1);
@@ -426,7 +426,7 @@ test('C4-P2#7: manual-ledger readJson retries transient Windows sharing violatio
       }
       return origOpen(file, ...args);
     });
-    const retried = f.read();
+    const retried = await f.read();
     assert.equal(hits, 3);
     assert.equal(retried[0].notice_status, 'failed');
   }
@@ -522,7 +522,7 @@ test('R4-P2#4: per-conversation manual history rejects corrupted non-object or m
   f.records[keyFor(valid)] = valid;
   f.records[keyFor(sibling)] = sibling;
   fs.writeFileSync(f.paths.file, asJson(f.ledger));
-  assert.deepEqual(f.read({ sessionId: f.sessionId }).map(r => r.message_id), ['valid-1']);
+  assert.deepEqual((await f.read({ sessionId: f.sessionId })).map(r => r.message_id), ['valid-1']);
   assert.deepEqual((await readManualPage({ stateDir: f.paths.state, threadId: f.paths.threadId, sessionId: f.sessionId })).map(r => r.message_id), ['valid-1']);
 
   const corruptedCases = [
@@ -539,7 +539,7 @@ test('R4-P2#4: per-conversation manual history rejects corrupted non-object or m
   for (const [label, badRecord] of corruptedCases) {
     const ledger = { schemaVersion: 1, owner_thread_id: f.paths.threadId, records: { [keyFor(valid)]: valid, [keyFor(sibling)]: sibling, [badKey]: badRecord } };
     fs.writeFileSync(f.paths.file, asJson(ledger));
-    assert.throws(() => f.read({ sessionId: f.sessionId }), /invalid delivery entry/, `readManualRecords must reject ${label}`);
+    await assert.rejects(f.read({ sessionId: f.sessionId }), /invalid delivery entry/, `readManualCatalog must reject ${label}`);
     await assert.rejects(
       readManualPage({ stateDir: f.paths.state, threadId: f.paths.threadId, sessionId: f.sessionId }),
       /invalid delivery entry/,
@@ -694,7 +694,7 @@ test('R5-P2#2: visitManualPage retries STATE_CHANGED on state, overflow index/me
     assert.ok(bodyStatHits >= 2);
   }
 
-  // 2. Synchronous readManualRecords caches verified post-retry stats in SnapshotCache and readersForSnapshot (no stale pre-retry stat mismatch).
+  // 2. The catalog read caches verified post-retry stats in SnapshotCache (no stale pre-retry stat mismatch).
   {
     const f = await setup(t);
     const leg = f.row('sync-leg', 'Sync ledger text');
@@ -734,7 +734,7 @@ test('R5-P2#2: visitManualPage retries STATE_CHANGED on state, overflow index/me
       return origLstat(target, opts);
     });
 
-    const first = f.read({ sessionId: f.sessionId });
+    const first = await f.read({ sessionId: f.sessionId });
     assert.equal(seen.size, 3, 'all three files must experience a pre-retry stat mismatch');
     const byId = new Map(first.map(r => [r.message_id, r]));
     assert.equal(byId.get('sync-leg')?.message, 'Sync ledger text');
@@ -748,13 +748,13 @@ test('R5-P2#2: visitManualPage retries STATE_CHANGED on state, overflow index/me
       if (typeof target === 'string' && path.dirname(target) === f.paths.directory && target.endsWith('.json')) secondOpens.push(target);
       return origOpen(target, ...args);
     });
-    const second = f.read({ sessionId: f.sessionId });
+    const second = await f.read({ sessionId: f.sessionId });
     assert.equal(second.length, 3);
     assert.deepEqual(secondOpens, [], 'SnapshotCache must store verified post-retry stats');
   }
 });
 
-test('R7-6: readersForSnapshot uses a lazy retry budget after slow cold I/O > 1 s, and async visitManualRecords/readManualRecords is bounded, cancellable, and non-blocking', async t => {
+test('R7-6: visitManualRecords uses a lazy retry budget after slow cold I/O > 1 s and is bounded, cancellable, and non-blocking', async t => {
   // 1. Lazy retry budget: cold I/O > 1 s before the first STATE_CHANGED / sharing fault still retries cleanly.
   {
     const f = await setup(t);
@@ -798,12 +798,7 @@ test('R7-6: readersForSnapshot uses a lazy retry budget after slow cold I/O > 1 
       }
       return origLstat(target, opts);
     });
-    t.mock.method(Atomics, 'wait', () => {
-      fakeNow += 5;
-      return 'timed-out';
-    });
-
-    const result = f.read({ includeMessage: false });
+    const result = await f.read({ includeMessage: false });
     assert.equal(firstOpened, true);
     assert.equal(injectedMismatch, true);
     assert.deepEqual(result.map(r => r.message_id).sort(), ['lazy-1', 'lazy-2']);
@@ -813,7 +808,7 @@ test('R7-6: readersForSnapshot uses a lazy retry budget after slow cold I/O > 1 
     }
   }
 
-  // 2. Async visitManualRecords / readManualRecords({ ..., signal }) uses fs.promises.opendir, retries asynchronously without Atomics.wait,
+  // 2. visitManualRecords uses fs.promises.opendir, retries asynchronously without Atomics.wait,
   // enforces maxFiles/maxBytes caps, and honors AbortController and CallDeadlineError cancellation.
   {
     const f = await setup(t);
@@ -843,7 +838,7 @@ test('R7-6: readersForSnapshot uses a lazy retry budget after slow cold I/O > 1 
     });
 
     const ac = new AbortController();
-    const allAsync = await readManualRecords({ stateDir: f.paths.state, threadId: f.paths.threadId, includeMessage: false, signal: ac.signal });
+    const allAsync = await f.read({ includeMessage: false, signal: ac.signal });
     assert.equal(blocking, 0);
     assert.equal(opendirCalls, 1);
     assert.equal(injectedSwap, true);
@@ -905,7 +900,7 @@ test('R7-6: readersForSnapshot uses a lazy retry budget after slow cold I/O > 1 
   }
 });
 
-test('R10 C8-P1-2: visitManualRecords and readersForSnapshot fail closed on corrupt or key-mismatched overflow files when filtering by sessionId', async t => {
+test('R10 C8-P1-2: visitManualRecords fails closed on corrupt or key-mismatched overflow files when filtering by sessionId', async t => {
   const cases = [
     {
       name: 'key-mismatched session_id (spoofed other session)',
@@ -940,9 +935,7 @@ test('R10 C8-P1-2: visitManualRecords and readersForSnapshot fail closed on corr
       const foreign = f.row('foreign-msg', 'Foreign message', otherSession);
       fs.writeFileSync(f.overflow(keyFor(foreign)), asJson({ schemaVersion: 1, owner_thread_id: f.paths.threadId, record: foreign }));
 
-      // Sanity check: before adding corrupt overflow, both sync and async sessionId-filtered reads skip valid foreign overflow.
-      const cleanSync = f.read({ sessionId: f.sessionId });
-      assert.deepEqual(cleanSync.map(r => r.message_id), ['own-msg']);
+      // Sanity check: before adding corrupt overflow, a sessionId-filtered read skips valid foreign overflow.
       const cleanAsync = await readManualCatalog({ stateDir: f.paths.state, threadId: f.paths.threadId, sessionId: f.sessionId });
       assert.deepEqual(cleanAsync.records.map(r => r.message_id), ['own-msg']);
 
@@ -952,28 +945,10 @@ test('R10 C8-P1-2: visitManualRecords and readersForSnapshot fail closed on corr
       tc.mutate(victim, otherSession);
       fs.writeFileSync(f.overflow(victimKey), asJson({ schemaVersion: 1, owner_thread_id: f.paths.threadId, record: victim }));
 
-      // Sync path (readersForSnapshot -> readManualRecords with sessionId) MUST fail closed.
-      assert.throws(
-        () => f.read({ sessionId: f.sessionId }),
-        /invalid delivery entry/i,
-        'sync readersForSnapshot must fail closed on corrupt/key-mismatched overflow file',
-      );
-
-      // Async path (visitManualRecords -> readManualCatalog / readManualRecords with signal & sessionId) MUST fail closed.
       await assert.rejects(
         readManualCatalog({ stateDir: f.paths.state, threadId: f.paths.threadId, sessionId: f.sessionId }),
         /invalid delivery entry/i,
         'async visitManualRecords must fail closed on corrupt/key-mismatched overflow file',
-      );
-      await assert.rejects(
-        readManualRecords({
-          stateDir: f.paths.state,
-          threadId: f.paths.threadId,
-          sessionId: f.sessionId,
-          signal: new AbortController().signal,
-        }),
-        /invalid delivery entry/i,
-        'async readManualRecords with signal must fail closed on corrupt/key-mismatched overflow file',
       );
     });
   }
@@ -1050,10 +1025,10 @@ test('R11 C8-P2-1: manual-ledger replaceJson writes with flush:true and invokes 
     ['fsync', fakeFd],
     ['close', fakeFd],
   ]);
-  assert.equal(f.read({ sessionId: f.sessionId })[0].message, 'Durable manual text');
+  assert.equal((await f.read({ sessionId: f.sessionId }))[0].message, 'Durable manual text');
 });
 
-test('R11 C8-P1-2: visitManualRecords and readersForSnapshot fail closed on state.json records with invalid route metadata when filtering by sessionId', async t => {
+test('R11 C8-P1-2: visitManualRecords fails closed on state.json records with invalid route metadata when filtering by sessionId', async t => {
   const cases = [
     {
       name: 'key-mismatched session_id (spoofed other session under valid 64-hex key)',
@@ -1114,7 +1089,6 @@ test('R11 C8-P1-2: visitManualRecords and readersForSnapshot fail closed on stat
       f.records[keyFor(own)] = own;
       f.records[keyFor(foreign)] = foreign;
       fs.writeFileSync(f.paths.file, asJson(f.ledger));
-      assert.deepEqual(f.read({ sessionId: f.sessionId }).map(r => r.message_id), ['own-state-msg']);
       assert.deepEqual(
         (await readManualCatalog({ stateDir: f.paths.state, threadId: f.paths.threadId, sessionId: f.sessionId })).records.map(r => r.message_id),
         ['own-state-msg'],
@@ -1129,26 +1103,10 @@ test('R11 C8-P1-2: visitManualRecords and readersForSnapshot fail closed on stat
       };
       fs.writeFileSync(f.paths.file, asJson(corruptLedger));
 
-      // Both sync readersForSnapshot and async visitManualRecords MUST fail closed instead of skipping it!
-      assert.throws(
-        () => f.read({ sessionId: f.sessionId }),
-        /invalid delivery entry/i,
-        'sync readersForSnapshot must fail closed on invalid state.json route metadata',
-      );
       await assert.rejects(
         readManualCatalog({ stateDir: f.paths.state, threadId: f.paths.threadId, sessionId: f.sessionId }),
         /invalid delivery entry/i,
         'async visitManualRecords must fail closed on invalid state.json route metadata',
-      );
-      await assert.rejects(
-        readManualRecords({
-          stateDir: f.paths.state,
-          threadId: f.paths.threadId,
-          sessionId: f.sessionId,
-          signal: new AbortController().signal,
-        }),
-        /invalid delivery entry/i,
-        'async readManualRecords must fail closed on invalid state.json route metadata',
       );
     });
   }
