@@ -16,7 +16,7 @@ import { createClaudeModInbox } from '../lib/providers/claude/mod-inbox.mjs';
 import { canonicalClaudeSocket, resolveClaudeCaller } from '../lib/providers/claude/sessions.mjs';
 import { executeBridgeTool, shouldReportTerminalUnavailable } from '../lib/bridge-service.mjs';
 import { currentTraceId, readDiagnosticEvents, runWithDiagContext } from '../lib/diagnostics.mjs';
-import { ABNORMAL_CLOSE, DaemonUnavailableError, NOT_RUNNING_MESSAGE, openDaemon, queueToTerminalThread, readDaemonVersions, TerminalNotLoadedError } from '../lib/providers/codex/daemon.mjs';
+import { DaemonUnavailableError, NOT_RUNNING_MESSAGE, openDaemon, queueToTerminalThread, readDaemonVersions, TerminalNotLoadedError } from '../lib/providers/codex/daemon.mjs';
 import { publishCodexHost } from '../lib/providers/codex/host.mjs';
 import { codexProvider } from '../lib/providers/codex/index.mjs';
 import { FrameDecoder } from '../lib/providers/codex/ws-jsonrpc.mjs';
@@ -570,9 +570,12 @@ claudeTest('an abort after the turn/start write is recorded uncertain', async t 
   assert.equal(status.deliveries.find(message => message.message_id === 'm-abort-late').status, 'uncertain');
 });
 
-async function queueSetup(t, mode) {
-  const termId = randomUUID();
-  const setup = await claudeCallerSetup(t, { threads: [{ id: termId, originator: 'codex-tui', status: { type: 'notLoaded' } }] });
+/** A time-ordered ID, like the ones Codex gives its threads. */
+const threadIdAt = time => { const hex = time.toString(16).padStart(12, '0'); return `${hex.slice(0, 8)}-${hex.slice(8)}-7${randomUUID().slice(15)}`; };
+
+async function queueSetup(t, mode, scenario = {}) {
+  const termId = threadIdAt(Date.now());
+  const setup = await claudeCallerSetup(t, { threads: [{ id: termId, originator: 'codex-tui', status: { type: 'notLoaded' } }], ...scenario });
   const queue = await fakeQueue(t, { mode });
   return { ...setup, termId, queueCalls: queue.queueCalls, context: { ...setup.context, queue: queue.queue } };
 }
@@ -670,27 +673,102 @@ claudeTest('auto routing refuses an unloaded conversation before reserving a mes
   assert.equal(sent.delivery.status, 'submitted', 'the refused message ID must remain reusable');
 });
 
-test('a session open outside the daemon is listed as open and gets messages through its queue; a closed one is refused', { skip: process.platform !== 'win32' }, async t => {
-  const setup = await queueSetup(t, 'ok');
+/** A CODEX_HOME whose thread locks another process can hold, as an open Codex session does. */
+function codexLocks(t, setup, ids) {
   const codexHome = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-home-'));
+  const locks = ids.map(id => path.join(codexHome, 'thread-writer-locks', `${id}.lock`));
   let holder;
   t.after(async () => {
     if (holder?.kill()) await once(holder, 'exit');
     fs.rmSync(codexHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
-  const context = { ...setup.context, env: { ...setup.context.env, CODEX_HOME: codexHome } };
-  const lock = path.join(codexHome, 'thread-writer-locks', `${setup.termId}.lock`);
-  fs.mkdirSync(path.dirname(lock)); fs.writeFileSync(lock, 'x');
+  fs.mkdirSync(path.dirname(locks[0]));
+  for (const lock of locks) fs.writeFileSync(lock, 'x');
+  return {
+    /** Save a thread the way Codex does: its name in the index and its kind in the first line of its session file. */
+    save(id, thread_name, meta, shiftDays = 0) {
+      const day = new Date(parseInt(id.replace('-', '').slice(0, 12), 16) + shiftDays * 86_400_000), two = value => String(value).padStart(2, '0');
+      const folder = path.join(codexHome, 'sessions', String(day.getFullYear()), two(day.getMonth() + 1), two(day.getDate()));
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, `rollout-x-${id}.jsonl`), `${JSON.stringify({ type: 'session_meta', payload: { id, cwd: 'C:\\work\\heron-api', source: 'cli', thread_source: 'user', ...meta } })}\n{}\n`);
+      fs.appendFileSync(path.join(codexHome, 'session_index.jsonl'), `${JSON.stringify({ id, thread_name })}\n`);
+    },
+    context: { ...setup.context, env: { ...setup.context.env, CODEX_HOME: codexHome } },
+    async hold() {
+      const open = locks.map((lock, index) => `$f${index}=[IO.File]::Open('${lock}','Open','ReadWrite','ReadWrite'); $f${index}.Lock(0,1);`).join(' ');
+      holder = childProcess.spawn('powershell.exe', ['-NoProfile', '-Command', `${open} 'held'; [Console]::In.ReadLine()`],
+        { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
+      await once(holder.stdout, 'data');
+    },
+  };
+}
+
+test('a session open outside the daemon is listed as open and gets messages through its queue; a closed one is refused', { skip: process.platform !== 'win32' }, async t => {
+  const setup = await queueSetup(t, 'ok');
+  const { context, hold } = codexLocks(t, setup, [setup.termId]);
   const send = message_id => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id }, context);
   await assert.rejects(() => send('closed'), error => error.outcome.reason === 'target_unavailable' && error.outcome.delivered === false && /not open now/.test(error.message));
   assert.deepEqual(setup.queueCalls(), []);
-  holder = childProcess.spawn('powershell.exe', ['-NoProfile', '-Command', `$f=[IO.File]::Open('${lock}','Open','ReadWrite','ReadWrite'); $f.Lock(0,1); 'held'; [Console]::In.ReadLine()`],
-    { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] });
-  await once(holder.stdout, 'data');
+  await hold();
   const { conversations } = await executeBridgeTool('list_conversations', { app: 'codex' }, context);
   assert.equal(conversations.find(entry => entry.id === setup.termId)?.open, true);
   assert.equal((await send('open')).delivery.status, 'submitted');
   assert.equal(setup.queueCalls().length, 1);
+});
+
+test('with no daemon and no Desktop, an open session can be found, checked and messaged; subagents and exec runs cannot', { skip: process.platform !== 'win32' }, async t => {
+  const setup = await queueSetup(t, 'ok', { unreachable: true });
+  const older = threadIdAt(Date.now() - 86_400_000), subagent = threadIdAt(Date.now() + 1), reviewer = threadIdAt(Date.now() + 2), run = threadIdAt(Date.now() + 3), unknown = threadIdAt(Date.now() + 4);
+  const { context, hold, save } = codexLocks(t, setup, [setup.termId, older, subagent, reviewer, run, unknown]);
+  save(setup.termId, 'Kestrel compiler'); // An older Codex wrote no thread_source. Filed under the day before, as after a change of time zone.
+  save(older, 'Old osprey job', { thread_source: undefined }, -1);
+  save(subagent, 'Kestrel tests', { thread_source: undefined, source: { subagent: {} } });
+  save(reviewer, 'Kestrel review', { thread_source: 'guardian_review' });
+  save(run, 'Kestrel run', { source: 'exec' });
+  const send = (message_id, extra) => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id, ...extra }, { ...context, confirmRecipient: true });
+  await assert.rejects(() => send('closed', { target_hint: 'kestrel' }), error => error.outcome.reason === 'route_unavailable' && error.outcome.delivered === false);
+  await hold();
+  const listed = async limit => (await executeBridgeTool('list_conversations', { app: 'codex', limit }, context)).conversations.map(({ id, title, cwd, open }) => [id, title, cwd, open]);
+  const newest = [setup.termId, 'Kestrel compiler', 'C:\\work\\heron-api', true];
+  assert.deepEqual(await listed(), [newest, [older, 'Old osprey job', 'C:\\work\\heron-api', true]]);
+  assert.deepEqual(await listed(1), [newest], 'a short list keeps the newest session');
+  const found = await executeBridgeTool('find_conversations', { app: 'codex', query: 'kestrel heron-api' }, context);
+  assert.deepEqual([found.match, found.conversations[0].id], ['one', setup.termId]);
+  await assert.rejects(() => send('wrong', { target_hint: 'osprey' }), /does not describe this recipient/);
+  for (const target_id of [subagent, reviewer, run, unknown]) {
+    await assert.rejects(() => executeBridgeTool('send', { app: 'codex', target_id, message: 'hi', message_id: `to-${target_id}` }, context), error => error.outcome.reason === 'route_unavailable' && error.outcome.delivered === false);
+  }
+  for (const [target_id, target_hint] of [[subagent, 'kestrel tests'], [reviewer, 'kestrel review'], [run, 'kestrel run']]) {
+    await assert.rejects(() => send(`exact-${target_id}`, { target_id, target_hint, transport: 'terminal' }), /takes no messages/);
+  }
+  // Only a daemon that is not running opens the queue: one that cannot be used for another reason does not.
+  const unusable = { ...context, daemon: { ...context.daemon, command: path.join(setup.root, 'missing.exe') } };
+  await assert.rejects(() => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id: 'unusable' }, unusable), error => error.outcome.delivered === false);
+  // The injected fixtures skip the kill switch, so take the real path to it.
+  const off = { ...context, daemon: undefined, queue: undefined, env: { ...context.env, GOTCONTEXT_BRIDGE_DAEMON: 'off' } };
+  await assert.rejects(() => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id: 'off' }, off), error => error.outcome.reason === 'route_unavailable' && error.outcome.delivered === false);
+  assert.deepEqual(setup.queueCalls(), []);
+  const sent = await send('open', { target_hint: 'kestrel' });
+  assert.equal(storedDelivery(setup.stateDir, sent.delivery).receipt.method, 'queue');
+  assert.equal(setup.queueCalls().length, 1);
+});
+
+test('with no daemon, a running Desktop is never bypassed for the queue, even when it drops the connection', { skip: process.platform !== 'win32' }, async t => {
+  const setup = await queueSetup(t, 'ok', { unreachable: true });
+  const older = threadIdAt(Date.now() - 1000);
+  const { context, hold, save } = codexLocks(t, setup, [setup.termId, older]);
+  save(setup.termId, 'Kestrel compiler'); save(older, 'Older terminal');
+  await hold();
+  const send = message_id => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id }, context);
+  const broken = await mockPipe(t, { framed: true, onMessage: (_message, socket) => socket.destroy() });
+  publishCodexHost({ stateDir: setup.stateDir, pipePath: broken.pipePath, threadId: 'desktop-context' });
+  await assert.rejects(() => send('dropped'), error => error.outcome.delivered === false);
+  const desktop = await desktopApp(t, setup, [{ id: setup.termId, title: 'In Desktop' }]);
+  const { conversations } = await executeBridgeTool('list_conversations', { app: 'codex', limit: 1 }, context);
+  assert.deepEqual(conversations.map(({ id, title }) => [id, title]), [[setup.termId, 'In Desktop'], [older, 'Older terminal']], 'Desktop’s chat is listed once and does not hide another');
+  await send('desk');
+  assert.equal(desktop.sent().length, 1);
+  assert.deepEqual(setup.queueCalls(), []);
 });
 
 claudeTest('explicit terminal delivery queues a Desktop-created conversation by exact ID', async t => {

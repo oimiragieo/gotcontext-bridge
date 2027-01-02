@@ -1,6 +1,6 @@
 {
   "name": "gotcontext-bridge",
-  "version": "3.2.0",
+  "version": "3.2.1",
   "description": "Asynchronous two-way MCP bridge between Claude Code, Codex, Google Antigravity, and OpenCode conversations.",
   "author": {
     "name": "oimiragieo",
