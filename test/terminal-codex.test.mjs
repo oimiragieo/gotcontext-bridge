@@ -707,6 +707,23 @@ function codexLocks(t, setup, ids) {
   };
 }
 
+claudeTest('only a Codex chat that can be messaged is promised a message when its booking starts', async t => {
+  const setup = await queueSetup(t, 'ok'), ids = Array.from({ length: 5 }, (_, index) => threadIdAt(Date.now() + index));
+  const { save, context } = codexLocks(t, setup, ids);
+  const book = (id, env = {}, extra = {}) => executeBridgeTool('book_resource', { resource: 'gpu:0' },
+    { ...context, parentPid: undefined, metadata: { 'openai/threadId': id }, env: { ...context.env, ...env }, ...extra });
+  save(ids[0], 'holder');
+  save(ids[1], 'a person', {});
+  save(ids[2], 'exec run', { source: 'exec' });
+  save(ids[3], 'helper', { source: { subagent: 'review' }, thread_source: 'guardian_review' });
+  await book(ids[0]);
+  assert.match((await book(ids[1])).summary, /You get a message when it is yours/);
+  assert.match((await book(ids[2])).summary, /cannot message this chat/);
+  assert.match((await book(ids[3])).summary, /cannot message this chat/);
+  const off = await book(ids[4], { GOTCONTEXT_BRIDGE_DAEMON: 'off' }, { daemon: undefined, queue: undefined });
+  assert.match(off.summary, /cannot message this chat/);
+});
+
 test('a session open outside the daemon is listed as open and gets messages through its queue; a closed one is refused', { skip: process.platform !== 'win32' }, async t => {
   const setup = await queueSetup(t, 'ok');
   const { context, hold } = codexLocks(t, setup, [setup.termId]);

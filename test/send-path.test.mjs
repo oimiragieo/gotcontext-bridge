@@ -18,7 +18,7 @@ import { withStateLockAsync } from '../lib/state-lock.mjs';
 import { canonicalClaudeSocket } from '../lib/providers/claude/sessions.mjs';
 import { deadlineOf, startCall } from '../lib/call-time.mjs';
 import { readHook, recordActivity } from '../lib/activity.mjs';
-import { CHECK_IN_MS, listBookings } from '../lib/resources.mjs';
+import { CHECK_IN_MS, listBookings, releaseResource } from '../lib/resources.mjs';
 import { createSession, finishMessage, getMessages, getSession, ledgerAt, recordMessage } from '../lib/store.mjs';
 import { ledgerIdOf, listTasks, SEND_LIMITS } from '../lib/tasks.mjs';
 import { nativeFixture, mockPipe, encodeFrame, messageTool } from './native-helpers.mjs';
@@ -661,6 +661,23 @@ test('a claude -p chat is told when to call again, because Claude holds messages
     assert.equal(queued.booking.state, 'waiting');
     assert.match(queued.summary, summary);
   }
+});
+
+test('a booking that its chat released elsewhere ends quietly; one whose time passed is reported', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const book = (args, thread) => executeBridgeTool('book_resource', { resource: 'gpu:0', ...args },
+    { ...setup.context, metadata: { 'openai/threadId': thread }, slotTimes: { everyMs: 20 } });
+  await book({}, 'holder');
+  await book({}, 'released');
+  releaseResource(setup.stateDir, { app: 'codex', id: 'released' }, 'gpu:0'); // As another bridge process of that chat does.
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(setup.notices.length, 0);
+  await book({}, 'overslept');
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + 2 * 3_600_000); // As when the computer slept through it.
+  const until = performance.now() + 10_000;
+  while (!setup.notices.length && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(JSON.stringify(setup.notices), /its time passed/);
 });
 
 test('a slot whose chat cannot be told goes to the next one', nativeOnly, async t => {

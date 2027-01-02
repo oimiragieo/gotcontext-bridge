@@ -15,7 +15,7 @@ import { REASONS, errorOutcome, failure, isRetryableFailedOutcome, outcome, send
 import { antigravityConversationId, hasAntigravityCallerMetadata, hasAntigravitySubagentMetadata, resolveAntigravityCaller } from './providers/antigravity/caller.mjs';
 import { callerSessionId, resolveClaudeCaller } from './providers/claude/sessions.mjs';
 import { publishCodexHost } from './providers/codex/host.mjs';
-import { codexIdentity, codexThreadId, hasCodexCallerMetadata, shouldReportTerminalUnavailable } from './providers/codex/index.mjs';
+import { canReceive, codexIdentity, codexThreadId, hasCodexCallerMetadata, shouldReportTerminalUnavailable } from './providers/codex/index.mjs';
 import { hasOpenCodeCallerMetadata, resolveOpenCodeCaller } from './providers/opencode/caller.mjs';
 import { antigravityProvider, claudeProvider, codexProvider, DEFAULT_PANEL_APP, getProvider, opencodeProvider, PEER_PROVIDER_IDS, PROVIDER_IDS, PROVIDERS } from './providers/index.mjs';
 import { PANEL_TOOLS, runPanelTool } from './panel.mjs';
@@ -1124,7 +1124,7 @@ export async function executeBridgeTool(name, args = {}, context = {}) {
 const localTime = at => new Date(at).toLocaleString('sv-SE').slice(0, 16);
 const watching = new Set();
 /** Messages a waiting chat when its slot starts. Its own bridge process does this, so it works however the previous one ended. */
-async function announceSlot({ booking_id: id, resource }, who, context, config, { everyMs = 2000, retryMs = 30_000 } = {}) {
+async function announceSlot({ booking_id: id, resource, start }, who, context, config, { everyMs = 2000, retryMs = 30_000 } = {}) {
   if (watching.has(id)) return;
   watching.add(id);
   const provider = getProvider(who.kind), self = provider.senderEndpoint(who);
@@ -1156,8 +1156,10 @@ async function announceSlot({ booking_id: id, resource }, who, context, config, 
         } else {
           const found = listBookings(config.stateDir).find(b => b.booking_id === id);
           if (found?.state === 'active') return; // The chat or another process of it took the slot up.
-          if (!found) {
-            if (watching.has(id)) await tell(`Booking notice: your booking of ${resource} is no longer on the calendar, because it was released or its time passed. Call book_resource again if you still need it.`);
+          if (found) start = found.start;
+          else {
+            // Gone before its time, so this chat released it, perhaps through another bridge process.
+            if (watching.has(id) && Date.now() >= start) await tell(`Booking notice: your booking of ${resource} is no longer on the calendar, because its time passed. Call book_resource again if you still need it.`);
             return;
           }
         }
@@ -1169,7 +1171,8 @@ async function announceSlot({ booking_id: id, resource }, who, context, config, 
 
 /** Whether a message from the bridge can reach this chat at all. */
 async function canTell(who, context, config) {
-  if (who.replyHint || (who.kind === 'codex' && config.platform === 'darwin')) return false;
+  if (who.replyHint) return false;
+  if (who.kind === 'codex') return canReceive(who, config);
   if (who.kind === 'claude' && who.endpoint.entrypoint === 'sdk-cli') return false; // Claude holds messages to `claude -p`, and nobody is there to release them.
   if (who.kind !== 'antigravity') return true;
   try { await getProvider(who.kind).find(sender(who).id, context, config); return true; } catch { throwIfStopped(context.signal); return false; }
@@ -1190,7 +1193,7 @@ async function useResource(args, context, config, who) {
   const kept = known && action === 'book' ? 'You already had this booking; release it first to book differently. ' : '';
   return { booking, cpu_busy_percent: await cpuBusyPercent(), summary: kept + (!waiting
     ? `Yours until ${localTime(booking.end)}. Call action "release" as soon as you are done.`
-    : told ? `Booked from ${localTime(booking.start)} at the latest. You get a message when it is yours. Do not poll; do other work or end your turn.`
+    : told ? `Booked from ${localTime(booking.start)} at the latest. You get a message when it is yours. Do not poll; do other work or end your turn. If this chat is reloaded or reopened before then, call book_resource again to keep getting that message.`
       : `Booked from ${localTime(booking.start)}. The bridge cannot message this chat, so call book_resource again at that time to take it up; it is kept for 5 minutes if others wait.`) };
 }
 

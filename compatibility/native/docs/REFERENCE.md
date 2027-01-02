@@ -277,12 +277,13 @@ A record holds the first 160 characters of the user's latest request with recogn
 | `{resource: "gpu:0", action: "release"}` | Done. Waiting bookings move up; none ever moves to a later time. |
 
 - **Names** are agreed between agents and ignore case. `gpu` means every card, so it waits for `gpu:0` and the reverse.
-- **Your turn arrives as a message** from your own chat's bridge process, also when the previous agent ran out of time or closed. Keep the chat open. Chats the bridge cannot message (`claude -p`, Codex on macOS, `--standalone` OpenCode, Antigravity without a host) are told when to call again instead, and their booking keeps that time. If its bridge restarted while you were waiting, call `book_resource` again: it returns the same booking and watches it.
+- **Your turn arrives as a message** from your own chat's bridge process, also when the previous agent ran out of time or closed. Keep the chat open. Chats the bridge cannot message (`claude -p`, `codex exec`, subagents, Codex on macOS or with its terminal route switched off, `--standalone` OpenCode, Antigravity without a host) are told when to call again instead, and their booking keeps that time. If its bridge restarted while you were waiting, call `book_resource` again: it returns the same booking and watches it.
 - **Bookings end** on release, at their end time, or when Claude Code closes or clears the chat. If a chat cannot be told within 5 minutes of its start and someone else could use the slot, it goes to them.
 - **Nothing is enforced.** An agent that does not book can still use the resource. `cpu_busy_percent` shows the real processor load, including work nobody booked; other loads are not measured.
 
 ## Known issues
 
+- **Booking from Antigravity:** Antigravity can offer a chat only some of a server's tools, mostly when other MCP servers bring hundreds. `send` usually stays; `book_resource` may be reported as not enabled. That chat cannot book. Turning off MCP servers it does not need may bring the tool back.
 - **Switching chats in an `agy` window:** messages reach the chat that started the window's bridge host. After you switch that window to another chat, sends to the new one are refused, because a send through the wrong window would run the chat twice. Close the window and reopen it with `agy --conversation <id>`, then start its host.
 - **Codex Desktop on Windows:** with Node 24, the bridge process that serves Codex Desktop sometimes crashes inside Node (exit code `0xC0000409`, no error text). It happened in about 1 of 10 runs of one integration scenario, and equally often in the project this one is forked from. Codex terminals were not affected in testing. If a send ends without a result, check the recipient or `list_deliveries` before sending again.
 - **Codex hooks:** Codex asks you to review new hooks before it runs them. Until you accept, messaging works, but the status board stays empty for Codex.
