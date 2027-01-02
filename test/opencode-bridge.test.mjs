@@ -889,7 +889,12 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
   assert.deepEqual(cappedCh1.conversations.map(c => c.id), ['ses_ch1_a', 'ses_shared_dup']);
   assert.equal(cappedCh1.warnings.length, 1);
   assert.match(cappedCh1.warnings[0], /additional OpenCode sessions/i);
-  assert.deepEqual(cappedCh1.issues, [{ source: 'opencode', reason: 'route_unverified' }], 'a service nobody asked may hide a match');
+  assert.equal(cappedCh1.issues, undefined, 'a full list of healthy services is not a failure');
+  // A list cut to its limit holds the newest sessions of all services, whichever was asked first.
+  devSessions.get('ses_ch2_c').time.updated = 1765274500000;
+  const newest = await executeBridgeTool('list_conversations', { app: 'opencode', limit: 1 }, claudeContext);
+  assert.deepEqual(newest.conversations.map(c => c.id), ['ses_ch2_c']);
+  devSessions.get('ses_ch2_c').time.updated = 1765274000000;
 
   // 4. Damaged sibling file (service-broken.json) + failing live sibling (service-error.json) warn cleanly without leaking secrets or paths!
   const failingServer = await new Promise((resolve, reject) => {
@@ -919,6 +924,8 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
   assert.ok(degraded.warnings.some(w => /registration files could not be verified/i.test(w)));
   assert.ok(degraded.warnings.some(w => /service channels could not be queried/i.test(w)));
   // Any one of them may hide a better match, so a send by description alone must not settle on what is left.
+  const cut = await executeBridgeTool('list_conversations', { app: 'opencode', limit: 1 }, claudeContext);
+  assert.ok(cut.issues?.some(issue => issue.reason === 'route_unverified'), 'a full list does not hide a failed service');
   const resetting = http.createServer((req, res) => res.destroy());
   await new Promise(resolve => resetting.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => resetting.close(resolve)));

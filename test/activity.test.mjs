@@ -113,6 +113,16 @@ test('a hook that finishes after its conversation closed does not bring the reco
   });
   say('claude', { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: path.join(cwd, 'a.js') } });
   assert.deepEqual(fs.readdirSync(path.join(stateDir, 'activity')), []);
+  // A conversation resumed at the moment its old window closes keeps its new record.
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'three' });
+  for (const name of ['rmdirSync', 'rmSync']) {
+    const remove = fs[name], resume = t.mock.method(fs, name, (target, ...rest) => {
+      if (path.basename(path.dirname(target)) === 'activity') { resume.mock.restore(); say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'resumed' }); }
+      return remove(target, ...rest);
+    });
+  }
+  say('claude', { hook_event_name: 'SessionEnd' });
+  assert.equal(list().conversations[0]?.task, 'resumed');
 });
 
 test('a huge pasted request does not hold up the prompt', t => {

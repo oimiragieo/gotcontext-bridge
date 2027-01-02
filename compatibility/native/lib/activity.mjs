@@ -141,6 +141,8 @@ function apply(record, hook, now) {
   }
 }
 
+/** The conversation may have been resumed meanwhile, and then the folder holds its new record. */
+const removeIfEmpty = folder => { try { fs.rmdirSync(folder); } catch { /* in use, or already gone */ } };
 function removeFolder(folder) { fs.rmSync(folder, { recursive: true, force: true }); }
 
 function folders(stateDir) {
@@ -154,7 +156,8 @@ export function recordActivity(stateDir, hook, now = Date.now()) {
   if (hook.event === 'SessionEnd') {
     if (!fs.existsSync(folder)) return;
     // Under the lock, so a hook that is still writing cannot put the record back.
-    try { locked(() => fs.rmSync(file, { force: true })); } finally { removeFolder(folder); }
+    try { locked(() => fs.rmSync(file, { force: true })); } catch { removeFolder(folder); }
+    removeIfEmpty(folder);
     return;
   }
   if (hook.event === 'SessionStart') {
@@ -175,7 +178,7 @@ export function recordActivity(stateDir, hook, now = Date.now()) {
     record.updated_at = now;
     replaceTextSync(file, JSON.stringify(record));
     return false;
-  })) removeFolder(folder);
+  })) removeIfEmpty(folder);
 }
 
 /** Read the checked-out branch without running git. A worktree's .git is a file naming its real folder. */
