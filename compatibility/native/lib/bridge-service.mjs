@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import fs from 'node:fs';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -14,12 +15,13 @@ import { REASONS, errorOutcome, failure, isRetryableFailedOutcome, outcome, send
 import { antigravityConversationId, hasAntigravityCallerMetadata, hasAntigravitySubagentMetadata, resolveAntigravityCaller } from './providers/antigravity/caller.mjs';
 import { callerSessionId, resolveClaudeCaller } from './providers/claude/sessions.mjs';
 import { publishCodexHost } from './providers/codex/host.mjs';
-import { codexIdentity, codexThreadId, hasCodexCallerMetadata, shouldReportTerminalUnavailable } from './providers/codex/index.mjs';
+import { canReceive, codexIdentity, codexThreadId, hasCodexCallerMetadata, shouldReportTerminalUnavailable } from './providers/codex/index.mjs';
 import { hasOpenCodeCallerMetadata, resolveOpenCodeCaller } from './providers/opencode/caller.mjs';
 import { antigravityProvider, claudeProvider, codexProvider, DEFAULT_PANEL_APP, getProvider, opencodeProvider, PEER_PROVIDER_IDS, PROVIDER_IDS, PROVIDERS } from './providers/index.mjs';
 import { PANEL_TOOLS, runPanelTool } from './panel.mjs';
 import { ensureStateDirectory, stateDirectoryPrivacyWarning } from './state-directory.mjs';
 import { inspectStateLocks } from './state-lock.mjs';
+import { bookResource, claimSlot, cpuBusyPercent, extendBooking, listBookings, releaseResource, unclaimSlot } from './resources.mjs';
 import { defaultStateDir, ledgerAt } from './store.mjs';
 import { hadContact, ledgerIdOf, listTasks, resolveTask, taskLine } from './tasks.mjs';
 import { readEnvLast } from './child-env.mjs';
@@ -145,7 +147,7 @@ async function identifyCaller(context, config, toolCallInfo) {
         antigravity: config.antigravity,
         antigravityClient: Boolean(context.antigravityClient),
         verify: Boolean(toolCallInfo?.verify),
-        allowSessionFallback: !['send', 'list_deliveries', 'list_tasks'].includes(toolCallInfo?.name),
+        allowSessionFallback: !['send', 'list_deliveries', 'list_tasks', 'book_resource'].includes(toolCallInfo?.name),
       });
     } else if (isOcCaller) {
       who = await resolveOpenCodeCaller({
@@ -1114,9 +1116,86 @@ export async function executeBridgeTool(name, args = {}, context = {}) {
     env,
     comp: 'service',
     op: name,
-    quietSuccess: ['bridge_doctor', 'list_deliveries', 'list_tasks', 'list_activity'].includes(name),
+    quietSuccess: ['bridge_doctor', 'list_deliveries', 'list_tasks', 'list_activity', 'list_resources'].includes(name),
     ...(name === 'bridge_doctor' ? { slowCallMs: 15_000, slowPhaseMs: 10_000 } : {}),
   }, execute);
+}
+
+const localTime = at => new Date(at).toLocaleString('sv-SE').slice(0, 16);
+const watching = new Set();
+/** Messages a waiting chat when its slot starts. Its own bridge process does this, so it works however the previous one ended. */
+async function announceSlot({ booking_id: id, resource, start }, who, context, config, { everyMs = 2000, retryMs = 30_000 } = {}) {
+  if (watching.has(id)) return;
+  watching.add(id);
+  const provider = getProvider(who.kind), self = provider.senderEndpoint(who);
+  const tell = async text => {
+    const call = startCall();
+    try {
+      await provider.deliver({
+        target: provider.validateSend({ app: who.kind, target_id: self.id, ...(who.kind === 'codex' ? { transport: who.transport } : {}) }, context, config),
+        route: { from: self, to: self }, messageId: crypto.randomUUID(), who, context: { ...context, signal: call.signal }, config, signal: call.signal,
+        senderLabel: 'GotContext Bridge calendar', senderProvider: provider, message: text });
+      return true;
+    } catch (error) { return errorOutcome(error).delivered !== false; } finally { call.dispose(); }
+  };
+  let untold = false;
+  try {
+    while (watching.has(id)) {
+      let wait = everyMs;
+      try {
+        const slot = untold ? undefined : claimSlot(config.stateDir, id);
+        if (untold) {
+          unclaimSlot(config.stateDir, id);
+          untold = false;
+          wait = retryMs;
+        } else if (slot) {
+          start = slot.start;
+          if (await tell(`Booking notice that you asked for with book_resource: ${slot.resource} is now yours until ${localTime(slot.end)}${slot.purpose ? `, for: ${slot.purpose}` : ''}. ` +
+            `When you are done, call book_resource({resource: "${slot.resource}", action: "release"}) so the next agent is told.`)) return;
+          untold = true;
+          wait = 0;
+        } else {
+          const found = listBookings(config.stateDir).find(b => b.booking_id === id);
+          if (found?.state === 'active') return; // The chat or another process of it took the slot up.
+          if (found) start = found.start;
+          else {
+            // Gone before its time, so this chat released it, perhaps through another bridge process.
+            if (watching.has(id) && Date.now() >= start) await tell(`Booking notice: your booking of ${resource} is no longer on the calendar, because its time passed. Call book_resource again if you still need it.`);
+            return;
+          }
+        }
+      } catch { /* The calendar was busy; look again. */ }
+      await sleep(wait, undefined, { ref: false });
+    }
+  } finally { watching.delete(id); }
+}
+
+/** Whether a message from the bridge can reach this chat at all. */
+async function canTell(who, context, config) {
+  if (who.replyHint) return false;
+  if (who.kind === 'codex') return canReceive(who, config);
+  if (who.kind === 'claude' && who.endpoint.entrypoint === 'sdk-cli') return false; // Claude holds messages to `claude -p`, and nobody is there to release them.
+  if (who.kind !== 'antigravity') return true;
+  try { await getProvider(who.kind).find(sender(who).id, context, config); return true; } catch { throwIfStopped(context.signal); return false; }
+}
+
+async function useResource(args, context, config, who) {
+  const { kind: app, id } = sender(who), holder = { app, id }, { resource, action = 'book' } = args;
+  const known = listBookings(config.stateDir).find(b => b.holder.app === app && b.holder.id === id && b.resource === resource.toLowerCase());
+  if (action === 'release') {
+    watching.delete(known?.booking_id);
+    const released = releaseResource(config.stateDir, holder, resource) > 0;
+    return { released, summary: released ? 'Released. If someone is waiting, they get a message.' : `You had no booking for ${resource}.` };
+  }
+  const reachable = await canTell(who, context, config);
+  const booking = (action === 'extend' ? extendBooking : bookResource)(config.stateDir, holder, { ...args, fixed: !reachable });
+  const waiting = booking.state === 'waiting', told = waiting && reachable;
+  if (told) void announceSlot(booking, who, context, config, context.slotTimes);
+  const kept = known && action === 'book' ? 'You already had this booking; release it first to book differently. ' : '';
+  return { booking, cpu_busy_percent: await cpuBusyPercent(), summary: kept + (!waiting
+    ? `Yours until ${localTime(booking.end)}. Call action "release" as soon as you are done.`
+    : told ? `Booked from ${localTime(booking.start)} at the latest. You get a message when it is yours. Do not poll; do other work or end your turn. If this chat is reloaded or reopened before then, call book_resource again to keep getting that message.`
+      : `Booked from ${localTime(booking.start)}. The bridge cannot message this chat, so call book_resource again at that time to take it up; it is kept for 5 minutes if others wait.`) };
 }
 
 async function runBridgeTool(name, args, context) {
@@ -1140,7 +1219,7 @@ async function runBridgeTool(name, args, context) {
   }
   const { expected_owner_thread_id: expectedOwnerThreadId, ...panelArgs } = name.startsWith('panel_') ? args : {};
   const who = await caller(context, config, { publish: name === 'panel_retry_notice', expectedOwnerThreadId,
-    toolCallInfo: { name, args, verify: SEND_TOOLS.has(name) } });
+    toolCallInfo: { name, args, verify: SEND_TOOLS.has(name) || name === 'book_resource' } });
   if (PANEL_TOOLS.has(name)) return runPanelTool(name, { args, panelArgs, who, context, config });
   if (name === 'list_deliveries') {
     setCallPhase(context.signal, 'lookup');
@@ -1158,6 +1237,8 @@ async function runBridgeTool(name, args, context) {
     annotateDiag({ counts: { returned: found.tasks.length } });
     return found;
   }
+  if (name === 'book_resource') return useResource(args, context, config, who);
+  if (name === 'list_resources') return { bookings: listBookings(config.stateDir), cpu_busy_percent: await cpuBusyPercent() };
   if (name === 'list_activity') {
     const board = listActivity(config.stateDir, args);
     annotateDiag({ counts: { returned: board.conversations.length } });

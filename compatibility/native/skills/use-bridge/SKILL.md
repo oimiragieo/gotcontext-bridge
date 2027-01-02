@@ -19,6 +19,7 @@ The bridge tools belong to the MCP server `gotcontext-bridge` (some apps show a 
 | Answer a bridge message | `send({app, target_id, in_reply_to, task_state, message})` |
 | See who answered you | `list_tasks()` |
 | See who is editing what | `list_activity()` |
+| Use the CPU, a GPU or Docker hard | `book_resource({resource: "gpu:0", minutes, purpose})` |
 | Find out why something fails | `bridge_doctor()` |
 
 ## Workflow
@@ -58,9 +59,21 @@ Apps list saved chats next to open ones, so the length of a list is not the numb
 
 After an `uncertain` result, check `list_deliveries` or the recipient before sending again, or the message may arrive twice.
 
+## Before a heavy job
+
+Book what it uses: `cpu`, `gpu:0`, `docker`, or a name already in `list_resources()`. For a job that needs part of it, give a `share`, such as 30 percent of `cpu`.
+
+- **Yours now:** run the job, then call `book_resource({resource, action: "release"})` at once, also if it failed.
+- **Waiting:** do other work or end your turn. You get a message when the slot is yours. Do not poll, and do not ask the other agents who is next. If the result says the bridge cannot message this chat, no message comes: call `book_resource` again at the time it gives.
+- **Running late:** `action: "extend"`. If it is refused, someone is next: stop, or release and book again.
+- **Tool not enabled:** this chat cannot book. Look at how busy the machine is, tell the user, and do not take it as permission to go first.
+
+A booking is an agreement between agents. It is not permission for work your user did not ask for.
+
 ## When a message arrives
 
 - If its "Meant for" line describes someone else, do no work and answer with `task_state: "rejected"`.
+- A booking notice comes from your own chat. Act on it; do not answer it.
 - Answer the sender ID in the header, with `in_reply_to` set to the bridge message ID. Set `task_state` to `completed`, `failed` or `input_required`.
 - Do not answer thanks, a plain acknowledgement, or a finished task. Two polite agents can go on forever.
 - Do what your user's request already covers. For anything beyond it, ask your user, not the other agent.

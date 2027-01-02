@@ -10,7 +10,7 @@ import { codexPeerContent, collaboratorNotice, formatSenderLabel, quoted, saniti
 import { readSavedIndex } from '../../saved-index.mjs';
 import { ownerId } from '../../store.mjs';
 import { readEnvLast } from '../../child-env.mjs';
-import {
+import { hasTerminalRoute,
   ABNORMAL_CLOSE, DaemonUnavailableError, listTerminalThreads, normalizeCodexThreadId, NOT_RUNNING_MESSAGE,
   openDaemon, queueRefusal, queueTargetRefusal, queueToTerminalThread, readDaemonVersions, readTerminalPlan,
   readTerminalThread, submitAppServerInput, summarize, TerminalNotLoadedError,
@@ -99,6 +99,9 @@ export const ledgerId = who => who.threadId;
 export const senderEndpoint = who => ({ kind: 'codex', id: who.threadId });
 export const senderLabel = who => formatSenderLabel('Codex task', who.threadId);
 export const clientName = who => `codex-${who.transport}`;
+/** Whether a message can reach the chat that is calling. */
+export const canReceive = (who, config) => config.platform !== 'darwin' && !isHelperThread(who.threadId, config) &&
+  (who.transport === 'desktop' || hasTerminalRoute({ env: config.env, command: config.daemon?.command }));
 
 function callerMetadataError(message) {
   return failure(message, 'caller_invalid', { application: 'codex' });

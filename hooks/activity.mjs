@@ -19,7 +19,8 @@ try {
   }
   const hook = readHook(app, JSON.parse(Buffer.concat(chunks).toString('utf8')));
   event = hook?.event ?? event;
-  if (hook && !activityOff(process.env)) {
+  // A closing chat is always removed, and its bookings with it.
+  if (hook && ((hook.event ?? event) === 'SessionEnd' || !activityOff(process.env))) {
     hook.event = event;
     // The installer pins a custom state directory in the staged configuration.
     let pinned = process.env.GOTCONTEXT_BRIDGE_STATE_DIR;

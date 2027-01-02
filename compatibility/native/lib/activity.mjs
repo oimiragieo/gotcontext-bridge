@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sanitizeSingleLine } from './peer-framing.mjs';
+import { releaseResource } from './resources.mjs';
 import { ensureStateDirectory } from './state-directory.mjs';
 import { readBoundedJson, replaceTextSync } from './state-files.mjs';
 import { withStateLock } from './state-lock.mjs';
@@ -154,6 +155,7 @@ export function recordActivity(stateDir, hook, now = Date.now()) {
   const folder = folderOf(stateDir, hook.app, hook.id), file = path.join(folder, 'state.json');
   const locked = callback => withStateLock(folder, callback, { probe: () => null }); // no process start time: reading it costs every hook a quarter second
   if (hook.event === 'SessionEnd') {
+    try { releaseResource(stateDir, { app: hook.app, id: hook.id }); } catch { /* its bookings end on time */ }
     if (!fs.existsSync(folder)) return;
     // Under the lock, so a hook that is still writing cannot put the record back.
     try { locked(() => fs.rmSync(file, { force: true })); } catch { removeFolder(folder); }

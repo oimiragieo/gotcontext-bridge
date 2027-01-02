@@ -18,6 +18,7 @@ import { withStateLockAsync } from '../lib/state-lock.mjs';
 import { canonicalClaudeSocket } from '../lib/providers/claude/sessions.mjs';
 import { deadlineOf, startCall } from '../lib/call-time.mjs';
 import { readHook, recordActivity } from '../lib/activity.mjs';
+import { CHECK_IN_MS, listBookings, releaseResource } from '../lib/resources.mjs';
 import { createSession, finishMessage, getMessages, getSession, ledgerAt, recordMessage } from '../lib/store.mjs';
 import { ledgerIdOf, listTasks, SEND_LIMITS } from '../lib/tasks.mjs';
 import { nativeFixture, mockPipe, encodeFrame, messageTool } from './native-helpers.mjs';
@@ -46,8 +47,9 @@ function writeClaudeRecord(registryDir, record) {
 async function codexToClaude(t, { inbox: inboxOptions, listsThreads = false } = {}) {
   const fixture = await nativeFixture(t);
   const inbox = await mockPipe(t, inboxOptions);
-  const notices = [];
+  const notices = [], link = { down: false, refused: 0 };
   const codex = await mockPipe(t, { framed: true, onMessage(message, socket) {
+    if (link.down) { link.refused++; socket.destroy(); return; }
     if (message.method === 'tools/list') socket.write(encodeFrame({ jsonrpc: '2.0', id: message.id, result: { tools: listsThreads ? [messageTool, { name: 'list_threads', namespace: 'codex_app' }] : [messageTool] } }));
     else if (message.params?.tool === 'list_threads') {
       socket.write(encodeFrame({ jsonrpc: '2.0', id: message.id, result: { success: true, contentItems: [{ type: 'inputText', text: JSON.stringify({ threads: [] }) }] } }));
@@ -74,7 +76,7 @@ async function codexToClaude(t, { inbox: inboxOptions, listsThreads = false } = 
     { app: 'claude', target_id: record.sessionId, message: 'Send-path fixture text', ...args }, { ...context, ...extra });
   const userFrames = () => inbox.messages.filter(entry => entry.message.type === 'user');
   const ledgerFile = () => path.join(getSession({ stateDir: fixture.stateDir, threadId: owner }).dir, 'state.json');
-  return { ...fixture, inbox, notices, registryDir, record, writeRecord, probe, owner, context, send, userFrames, ledgerFile };
+  return { ...fixture, inbox, notices, link, registryDir, record, writeRecord, probe, owner, context, send, userFrames, ledgerFile };
 }
 
 test('a send that wrote nothing can be repeated with the same message_id once its cause is fixed (FB03)', nativeOnly, async t => {
@@ -624,6 +626,94 @@ test('a message queued in a Claude chat says that it is lost if the chat is clos
   const sent = await setup.send({ message_id: 'held-in-memory' });
   assert.equal(sent.delivery.accepted_into_queue, true);
   assert.match(sent.summary, /lost if that chat is closed or cleared first/);
+});
+
+test('the next chat in line is messaged when a resource is released', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const book = (args, context) => executeBridgeTool('book_resource', { resource: 'gpu:0', ...args }, { ...setup.context, slotTimes: { everyMs: 20 }, ...context });
+  const waitingChat = { metadata: { 'openai/threadId': 'waiting-thread' } };
+  assert.equal((await book({ purpose: 'train' })).booking.state, 'active');
+  const queued = await book({ purpose: 'score the model' }, waitingChat);
+  assert.equal(queued.booking.state, 'waiting');
+  assert.match(queued.summary, /You get a message when it is yours/);
+  assert.equal(setup.notices.length, 0);
+  assert.equal((await book({ action: 'release' })).released, true);
+  const until = performance.now() + 10_000;
+  while (!setup.notices.length && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(setup.notices.length, 1);
+  const text = JSON.stringify(setup.notices[0]);
+  assert.match(text, /waiting-thread/);
+  assert.match(text, /gpu:0 is now yours/);
+  assert.match(text, /score the model/);
+  const { bookings } = await executeBridgeTool('list_resources', {}, setup.context);
+  assert.deepEqual(bookings.map(b => [b.holder.id, b.state]), [['waiting-thread', 'active']]);
+  assert.equal((await book({ action: 'release' })).released, false, 'only the holder can release');
+  assert.match((await book({ share: 10 }, waitingChat)).summary, /already had this booking/);
+  assert.equal(setup.notices.length, 1);
+});
+
+test('a claude -p chat is told when to call again, because Claude holds messages sent to it', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const book = context => executeBridgeTool('book_resource', { resource: 'gpu:0' }, { ...setup.context, ...context });
+  await book({});
+  for (const [entrypoint, summary] of [['sdk-cli', /cannot message this chat, so call book_resource again/], ['cli', /You get a message when it is yours/]]) {
+    setup.writeRecord({ entrypoint, sessionId: randomUUID() });
+    const queued = await book({ metadata: {}, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' }, parentPid: process.pid });
+    assert.equal(queued.booking.state, 'waiting');
+    assert.match(queued.summary, summary);
+  }
+});
+
+test('a booking that its chat released elsewhere ends quietly; one whose time passed is reported', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const book = (args, thread) => executeBridgeTool('book_resource', { resource: 'gpu:0', ...args },
+    { ...setup.context, metadata: { 'openai/threadId': thread }, slotTimes: { everyMs: 20 } });
+  await book({}, 'holder');
+  await book({}, 'released');
+  releaseResource(setup.stateDir, { app: 'codex', id: 'released' }, 'gpu:0'); // As another bridge process of that chat does.
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(setup.notices.length, 0);
+  await book({}, 'overslept');
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + 2 * 3_600_000); // As when the computer slept through it.
+  const until = performance.now() + 10_000;
+  while (!setup.notices.length && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.match(JSON.stringify(setup.notices), /its time passed/);
+});
+
+test('a slot whose chat cannot be told goes to the next one', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const book = (args, thread, context) => executeBridgeTool('book_resource', { resource: 'gpu:0', ...args },
+    { ...setup.context, metadata: { 'openai/threadId': thread }, slotTimes: { everyMs: 20, retryMs: 20 }, ...context });
+  await book({}, 'holder');
+  await book({}, 'closed-chat', { env: { ...setup.context.env, CODEX_APP_TOOLS_PIPE_PATH: missingSocket() } });
+  await book({}, 'third');
+  await book({ action: 'release' }, 'holder');
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(setup.notices.length, 0);
+  // During a try the closed chat holds the slot for a moment, so look until it is between two tries.
+  const active = () => listBookings(setup.stateDir, Date.now() + CHECK_IN_MS + 1000).filter(b => b.state === 'active').map(b => b.holder.id);
+  const until = performance.now() + 10_000;
+  while (active()[0] !== 'third' && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 7));
+  assert.deepEqual(active(), ['third'], 'the closed chat was never told');
+});
+
+test('a chat that missed a slot that moved up is told once it can be reached again', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const book = (args, thread) => executeBridgeTool('book_resource', { resource: 'gpu:0', ...args },
+    { ...setup.context, metadata: { 'openai/threadId': thread }, slotTimes: { everyMs: 20, retryMs: 1000 } });
+  const wait = async done => { for (const until = performance.now() + 10_000; !done() && performance.now() < until;) await new Promise(resolve => setTimeout(resolve, 10)); };
+  await book({}, 'holder');
+  await book({}, 'missed');
+  setup.link.down = true;
+  await book({ action: 'release' }, 'holder');
+  await wait(() => setup.link.refused && !listBookings(setup.stateDir).some(b => b.claimed));
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + CHECK_IN_MS + 1000);
+  setup.link.down = false;
+  assert.equal((await book({}, 'third')).booking.state, 'active');
+  await wait(() => setup.notices.length);
+  assert.match(JSON.stringify(setup.notices), /its time passed/);
 });
 
 test('closing a Claude chat marks the messages it never took as uncertain in the sender\'s record', nativeOnly, async t => {

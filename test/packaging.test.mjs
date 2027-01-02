@@ -74,9 +74,9 @@ function unzipStored(buffer) {
 test('canonical Agent Plugins metadata generates the checked-in native adapters and exact runtime subtree', () => {
   const bundle = checkManifests(root);
   assert.equal(bundle.manifest.name, 'gotcontext-bridge');
-  assert.equal(bundle.manifest.version, '3.2.3');
+  assert.equal(bundle.manifest.version, '3.3.0');
   assert.equal(bundle.packageJson.name, 'gotcontext-bridge');
-  assert.equal(bundle.packageJson.version, '3.2.3');
+  assert.equal(bundle.packageJson.version, '3.3.0');
   assert.equal(bundle.manifest.$schema, PLUGIN_SCHEMA);
   assert.equal(bundle.mcp.$schema, MCP_SCHEMA);
   assert.equal(bundle.files['.codex-plugin/plugin.json'].name, bundle.manifest.name);
@@ -185,8 +185,8 @@ test('release ZIPs contain exactly the native or portable allowlist and reproduc
     assert.deepEqual(fs.readFileSync(first.archives[index]), fs.readFileSync(second.archives[index]));
   }
   const native = unzipStored(fs.readFileSync(first.archives[0]));
-  assert.equal(first.entries, 76);
-  assert.equal(NATIVE_RUNTIME_FILES.length, 76);
+  assert.equal(first.entries, 77);
+  assert.equal(NATIVE_RUNTIME_FILES.length, 77);
   assert.deepEqual([...native.keys()].sort(), [...NATIVE_RUNTIME_FILES].sort());
   for (const agFile of ['docs/REFERENCE.md', 'hooks/antigravity-caller.mjs', 'lib/child-env.mjs', 'lib/diagnostics.mjs', 'lib/node-debug.mjs',
     'lib/peer-framing.mjs', 'lib/provider-ids.mjs', 'lib/providers/index.mjs',
@@ -600,7 +600,7 @@ test('portable archive expands PLUGIN_ROOT to a cached Unicode installation and 
   const replies = result.trim().split('\n').map(line => JSON.parse(line));
   assert.equal(replies.find(reply => reply.id === 1).result.serverInfo.version, built.version);
   assert.deepEqual(replies.find(reply => reply.id === 2).result.tools.map(tool => tool.name).sort(),
-    ['bridge_doctor', 'bridge_panel', 'find_conversations', 'list_activity', 'list_conversations', 'list_deliveries', 'list_tasks', 'panel_history', 'panel_retry_notice', 'panel_send', 'send']);
+    ['book_resource', 'bridge_doctor', 'bridge_panel', 'find_conversations', 'list_activity', 'list_conversations', 'list_deliveries', 'list_resources', 'list_tasks', 'panel_history', 'panel_retry_notice', 'panel_send', 'send']);
   assert.equal(fs.existsSync(path.join(directory, '.local/share', 'gotcontext-bridge')), false, 'probe must not register a real app endpoint');
 });
 
