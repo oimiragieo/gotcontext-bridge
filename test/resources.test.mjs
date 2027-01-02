@@ -149,6 +149,16 @@ test('a chat that cannot be told keeps the time it was given', t => {
   assert.deepEqual(starts(T + 5 * MIN), { cat: 5, ben: 60 });
 });
 
+test('a chat that cannot be told gets an idle missed slot now, and a later loss of its route fixes its time', t => {
+  const { root, book, starts } = calendar(t);
+  book(ann, { minutes: 10 }); book(ben, { minutes: 480 });
+  assert.equal(book(cat, { fixed: true }, T + 30 * MIN).state, 'active');
+  releaseResource(root, cat, 'gpu:0', T + 30 * MIN);
+  book(ann, { minutes: 60 }, T + 30 * MIN); book(ben, {}, T + 30 * MIN); book(ben, { fixed: true }, T + 30 * MIN);
+  releaseResource(root, ann, 'gpu:0', T + 35 * MIN);
+  assert.deepEqual(starts(T + 35 * MIN), { ben: 90 });
+});
+
 test('a missed slot is not lost to a booking that could not use it', t => {
   const { book, starts } = calendar(t);
   book(ann, { minutes: 10 }); book(ben, { minutes: 60 }); book(cat, { start_in_minutes: 600 });
