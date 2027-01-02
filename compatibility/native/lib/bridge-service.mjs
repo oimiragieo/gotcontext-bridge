@@ -920,7 +920,8 @@ async function sendMessage(args, context, config, who) {
   const { lookup, prior, retryFailed } = lookupState;
   const read = ledgerReader(config, signal);
   // A retry is the same message, so it keeps the links of the first attempt that it does not repeat.
-  const { inReplyTo: in_reply_to, state: task_state, contextId: context_id, artifacts } = prior?.task ?? {};
+  const kept = args.in_reply_to === undefined || args.in_reply_to === prior?.task?.inReplyTo ? prior?.task : undefined;
+  const { inReplyTo: in_reply_to, state: task_state, contextId: context_id, artifacts } = kept ?? {};
   const task = await resolveTask({ in_reply_to, task_state, context_id, artifacts, ...args }, route, read);
   if (task) draft.task = task;
   // A copied ID can name the wrong conversation. Check the description that came with it, and ask for one

@@ -553,9 +553,13 @@ test('a retry that repeats only the ID, route and text keeps the task it answers
   recordMessage(ledger, { id: 'ask', direction: 'to_codex', message: 'Please check the build', route, task: { contextId: 'job' } });
   finishMessage(ledger, 'ask', { status: 'submitted', route });
   const artifacts = [{ name: 'log', uri: 'C:/log.txt' }];
+  recordMessage(ledger, { id: 'other', direction: 'to_codex', message: 'Another request', route });
+  finishMessage(ledger, 'other', { status: 'submitted', route });
   setup.writeRecord({ messagingSocketPath: missingSocket() });
-  await rejection(setup.send({ in_reply_to: 'ask', task_state: 'completed', artifacts, message_id: 'answer' }));
+  for (const message_id of ['moved', 'answer']) await rejection(setup.send({ in_reply_to: 'ask', task_state: 'completed', artifacts, message_id }));
   setup.writeRecord({ messagingSocketPath: live });
+  const moved = await setup.send({ in_reply_to: 'other', message_id: 'moved', retry_failed: true });
+  assert.deepEqual(moved.delivery.task, { task_id: 'other', in_reply_to: 'other' }, 'what was said about one task never moves to another');
   const sent = await setup.send({ message_id: 'answer', retry_failed: true });
   assert.deepEqual(sent.delivery.task, { task_id: 'ask', in_reply_to: 'ask', state: 'completed', context_id: 'job', artifacts });
 });

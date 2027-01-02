@@ -103,6 +103,16 @@ test('a hook that finishes after its conversation closed does not bring the reco
   say('claude', { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: path.join(cwd, 'a.js') } });
   assert.deepEqual(list().conversations, []);
   assert.deepEqual(fs.readdirSync(path.join(stateDir, 'activity')), []);
+  // The same when the conversation closes while the hook waits for the record.
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'two' });
+  const exists = fs.existsSync, close = t.mock.method(fs, 'existsSync', file => {
+    close.mock.restore();
+    const before = exists(file);
+    say('claude', { hook_event_name: 'SessionEnd' });
+    return before;
+  });
+  say('claude', { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: path.join(cwd, 'a.js') } });
+  assert.deepEqual(fs.readdirSync(path.join(stateDir, 'activity')), []);
 });
 
 test('a huge pasted request does not hold up the prompt', t => {
@@ -110,7 +120,9 @@ test('a huge pasted request does not hold up the prompt', t => {
   const started = performance.now();
   say('claude', { hook_event_name: 'UserPromptSubmit', prompt: `fix this ${'a-'.repeat(40_000)}` });
   assert.ok(performance.now() - started < 2000);
-  assert.match(one().task, /^fix this /);
+  assert.match(one().task, /^fix this/);
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: `fix${' '.repeat(4072)}https://bob:hunter2secretpw9@host/x` });
+  assert.equal(one().task, 'fix', 'a credential cut in half is dropped, not shown');
 });
 
 test('a damaged record is skipped and replaced', t => {

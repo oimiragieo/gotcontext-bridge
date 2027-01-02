@@ -276,7 +276,7 @@ async function resolveTerminalTarget(threadId, transport, config, signal, held) 
     const open = queueRoute && transport === 'auto' ? threadIsOpen(threadId, config) : undefined;
     const queueReaches = transport === 'terminal' || open === true;
     if (queueRoute && open === false) throw notOpen();
-    if (queueRoute && !queueReaches) throw failure(      'The selected Codex session is not loaded in the daemon, so the bridge cannot tell where it is open. Ask the user whether it is open in Codex Desktop (transport desktop) or Codex CLI (transport terminal); a listing’s source does not show this.', 'invalid_argument');
+    if (queueRoute && !queueReaches) throw failure('The selected Codex session is not loaded in the daemon, so the bridge cannot tell where it is open. Ask the user whether it is open in Codex Desktop (transport desktop) or Codex CLI (transport terminal); a listing’s source does not show this.', 'invalid_argument');
     return { queueRoute, allowQueue: queueReaches };
   } catch (error) {
     clearHeld();
@@ -861,6 +861,7 @@ export async function list(args, context, config) {
     issues.push({ source: 'desktop', reason: (!desktopHandlerStalled(desktop.reason) && desktop.reason.inconclusive) ? 'route_unverified' : transportReason(desktop.reason, signal) });
   }
   let found = [];
+  let complete = false;
   let diagWarnings = warnings.length;
   let diagIssues = issues.length;
   if (terminal.status === 'fulfilled') {
@@ -877,15 +878,17 @@ export async function list(args, context, config) {
   } else {
     if (terminal.reason.message === NOT_RUNNING_MESSAGE) {
       const known = new Set(chats.map(chat => chat.thread_id));
-      const open = openSessions(config).filter(chat => !known.has(chat.thread_id)).slice(0, limit);
+      const sessions = openSessions(config);
+      const open = sessions.filter(chat => !known.has(chat.thread_id)).slice(0, limit);
       const names = open.length ? savedNames(config) : undefined;
       found = open.map(chat => ({ ...chat, title: sanitizeSingleLine(names.get(chat.thread_id) ?? '', 200, ''), status: 'notLoaded', source: 'terminal' }));
       chats = [...chats, ...found];
+      complete = found.length > 0 && !sessions.unread;
     }
-    // The open sessions are all a daemon could add, so finding them leaves no gap to report.
-    const reportWarning = !found.length && shouldReportTerminalUnavailable(terminal.reason, desktop.status === 'fulfilled');
+    // The open sessions are all a daemon could add, so finding every one leaves no gap to report.
+    const reportWarning = !complete && shouldReportTerminalUnavailable(terminal.reason, desktop.status === 'fulfilled');
     if (reportWarning) warnings.push(`Codex terminal sessions unavailable: ${terminal.reason.message}`);
-    if (!found.length) issues.push({ source: 'terminal', reason: terminal.reason.inconclusive ? 'route_unverified' : transportReason(terminal.reason) });
+    if (!complete) issues.push({ source: 'terminal', reason: terminal.reason.inconclusive ? 'route_unverified' : transportReason(terminal.reason) });
     const expectedSkip = desktop.status === 'fulfilled' && isExpectedOptionalDaemonSkip(terminal.reason, config.env);
     if (!expectedSkip) {
       if (reportWarning) diagWarnings++;

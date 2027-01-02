@@ -12,6 +12,7 @@ import { performance } from 'node:perf_hooks';
 import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { CallDeadlineError, setCallPhase, startCall } from '../lib/call-time.mjs';
+import { recordActivity } from '../lib/activity.mjs';
 import { createClaudeModInbox } from '../lib/providers/claude/mod-inbox.mjs';
 import { canonicalClaudeSocket, resolveClaudeCaller } from '../lib/providers/claude/sessions.mjs';
 import { executeBridgeTool, shouldReportTerminalUnavailable } from '../lib/bridge-service.mjs';
@@ -733,6 +734,11 @@ test('with no daemon and no Desktop, an open session can be found, checked and m
   const newest = [setup.termId, 'Kestrel compiler', 'C:\\work\\heron-api', true];
   assert.deepEqual(await listed(), [newest, [older, 'Old osprey job', 'C:\\work\\heron-api', true]]);
   assert.deepEqual(await listed(1), [newest], 'a short list keeps the newest session');
+  // An open session whose record cannot be read may be the one that is meant.
+  recordActivity(setup.stateDir, { app: 'codex', id: unknown, cwd: 'C:\\work\\heron-api', event: 'UserPromptSubmit', prompt: 'kestrel' });
+  await assert.rejects(() => executeBridgeTool('send', { app: 'codex', target_hint: 'kestrel heron-api', message: 'hi' }, { ...context, confirmRecipient: true }), /Could not fully search: Codex/);
+  save(unknown, 'Kestrel helper', { source: 'exec' });
+  fs.rmSync(path.join(setup.stateDir, 'activity'), { recursive: true });
   const found = await executeBridgeTool('find_conversations', { app: 'codex', query: 'kestrel heron-api' }, context);
   assert.deepEqual([found.match, found.conversations[0].id, found.unavailable], ['one', setup.termId, []]);
   assert.doesNotMatch((await executeBridgeTool('list_conversations', { app: 'codex' }, context)).warnings.join(), /terminal sessions unavailable/, 'the missing daemon hides nothing');

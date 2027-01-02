@@ -889,6 +889,7 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
   assert.deepEqual(cappedCh1.conversations.map(c => c.id), ['ses_ch1_a', 'ses_shared_dup']);
   assert.equal(cappedCh1.warnings.length, 1);
   assert.match(cappedCh1.warnings[0], /additional OpenCode sessions/i);
+  assert.deepEqual(cappedCh1.issues, [{ source: 'opencode', reason: 'route_unverified' }], 'a service nobody asked may hide a match');
 
   // 4. Damaged sibling file (service-broken.json) + failing live sibling (service-error.json) warn cleanly without leaking secrets or paths!
   const failingServer = await new Promise((resolve, reject) => {
@@ -917,15 +918,22 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
   assert.deepEqual(degraded.conversations.map(c => c.id), ['ses_ch1_a', 'ses_ch2_b', 'ses_shared_dup', 'ses_ch2_c']);
   assert.ok(degraded.warnings.some(w => /registration files could not be verified/i.test(w)));
   assert.ok(degraded.warnings.some(w => /service channels could not be queried/i.test(w)));
-  // Either one may hide a better match, so a send by description alone must not settle on what is left.
-  for (const [hidden, file] of [['service-error.json', 'service-broken.json'], ['service-broken.json', 'service-error.json']]) {
-    fs.renameSync(path.join(ocDir, file), path.join(fixture.root, file));
+  // Any one of them may hide a better match, so a send by description alone must not settle on what is left.
+  const resetting = http.createServer((req, res) => res.destroy());
+  await new Promise(resolve => resetting.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => resetting.close(resolve)));
+  fs.writeFileSync(path.join(ocDir, 'service-reset.json'), JSON.stringify({ url: `http://127.0.0.1:${resetting.address().port}`, pid: process.pid, version: '2.5.0', password: 'FAILING_SECRET_PW' }));
+  const failing = ['service-error.json', 'service-broken.json', 'service-reset.json'];
+  for (const hidden of failing) {
+    const others = failing.filter(file => file !== hidden);
+    for (const file of others) fs.renameSync(path.join(ocDir, file), path.join(fixture.root, file));
     const found = await executeBridgeTool('find_conversations', { app: 'opencode', query: 'checkout' }, claudeContext);
     assert.deepEqual([found.match, found.unavailable], ['one', ['opencode']], hidden);
     await assert.rejects(executeBridgeTool('send', { app: 'opencode', target_hint: 'checkout', message: 'Hello' }, { ...claudeContext, confirmRecipient: true }),
       error => error.outcome?.reason === 'recipient_unconfirmed' && /Could not fully search: OpenCode/.test(error.message), hidden);
-    fs.renameSync(path.join(fixture.root, file), path.join(ocDir, file));
+    for (const file of others) fs.renameSync(path.join(fixture.root, file), path.join(ocDir, file));
   }
+  fs.unlinkSync(path.join(ocDir, 'service-reset.json'));
   // With no other service left, a running one that fails is still not the same as OpenCode being closed.
   const working = ['service.json', 'service-dev.json', 'service-broken.json'];
   for (const file of working) fs.renameSync(path.join(ocDir, file), path.join(fixture.root, file));

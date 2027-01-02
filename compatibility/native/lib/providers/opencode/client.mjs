@@ -380,12 +380,13 @@ async function collectAllChannelSessions({
   const channelFailures = [];
   let succeededChannels = 0;
   let hasMore = false;
+  let unasked = false;
 
   for (let index = 0; index < all.length; index++) {
     throwIfStopped(signal);
     const reg = all[index];
     if (conversations.length >= limit) {
-      if (isLive(all.slice(index))) hasMore = true;
+      if (isLive(all.slice(index))) hasMore = unasked = true;
       break;
     }
     if (!isLive([reg])) {
@@ -449,7 +450,7 @@ async function collectAllChannelSessions({
 
   annotateDiag({ counts: { returned: conversations.length } });
   // route_unavailable means closed, with no session to hide. A running service that failed may hide one.
-  const issues = [...(discovered.issues ?? []), ...channelFailures].map(error => (
+  const issues = [...(discovered.issues ?? []), ...channelFailures, ...(unasked ? [{}] : [])].map(error => (
     { source: 'opencode', reason: error?.liveServiceError ? 'route_unverified' : error?.reason ?? 'route_unverified' }));
   return { conversations, nextCursor: null, warnings: [...warnings], ...(issues.length ? { issues } : {}) };
 }
