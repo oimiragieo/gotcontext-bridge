@@ -34,6 +34,7 @@ async function callInbox($, run, args) {
 // Keep the same close intent and instance across a lost reply. A later binding gets a new instance.
 async function closeInbox($, run, args = { action: "discard" }) {
   if (!run?.server) return;
+  if (args.action === "discard" && run.unsubmittedId) args = { action: "discard", id: run.unsubmittedId };
   const binding = { server: run.server, sessionId: run.sessionId, instance: run.instance };
   run.closePending = args;
   run.server = null;
@@ -115,8 +116,7 @@ async function receive($, run, state) {
   const allowed = await permitsInbox($);
   // A chat can switch during the settings reads, before session.load reaches the mod.
   if (await $.session.id() !== run.sessionId || run.stopped) {
-    try { if (run.server) await callInbox($, run, { action: "settle", id: item.id, accepted: false }); }
-    finally { await closeInbox($, run); }
+    await closeInbox($, run);
     return RETRY_MS;
   }
   if (!allowed) {

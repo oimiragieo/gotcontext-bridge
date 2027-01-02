@@ -13,6 +13,8 @@ import { performance } from 'node:perf_hooks';
 import { executeBridgeTool } from '../lib/bridge-service.mjs';
 import { manualSend } from '../lib/manual-service.mjs';
 import { createClaudeModInbox } from '../lib/providers/claude/mod-inbox.mjs';
+import { claudeModReceiver } from '../lib/providers/claude/mod-receiver.mjs';
+import { withStateLockAsync } from '../lib/state-lock.mjs';
 import { canonicalClaudeSocket } from '../lib/providers/claude/sessions.mjs';
 import { deadlineOf, startCall } from '../lib/call-time.mjs';
 import { readHook, recordActivity } from '../lib/activity.mjs';
@@ -664,4 +666,93 @@ test('a slot whose chat cannot be told goes to the next one', nativeOnly, async 
   const until = performance.now() + 10_000;
   while (active()[0] !== 'third' && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 7));
   assert.deepEqual(active(), ['third'], 'the closed chat was never told');
+});
+
+test('closing a Claude chat marks the messages it never took as uncertain in the sender\'s record', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  setup.writeRecord({ entrypoint: 'cli' });
+  const open = async () => {
+    const mod = createClaudeModInbox(setup.stateDir, { pid: process.pid, sessionId: setup.record.sessionId, procStart: START, pidDomain: DOMAIN, token: 'a'.repeat(32) });
+    t.after(() => mod.close());
+    await mod.ready();
+    return mod;
+  };
+  const rows = () => Object.fromEntries(getMessages(getSession({ stateDir: setup.stateDir, threadId: setup.owner })).map(row => [row.id, [row.status, row.error ?? '']]));
+  let mod = await open();
+  for (const id of ['taken', 'waiting-1', 'waiting-2']) await setup.send({ message_id: id, message: id });
+  await mod.take();
+  await mod.close(); // As after /clear: nothing may be written to the chat that replaced this one.
+  let seen = rows();
+  assert.equal(seen.taken[0], 'submitted');
+  for (const id of ['waiting-1', 'waiting-2']) {
+    assert.equal(seen[id][0], 'uncertain');
+    assert.match(seen[id][1], /closed or was cleared/);
+  }
+
+  mod = await open();
+  for (const id of ['passed-on', 'refused']) await setup.send({ message_id: id, message: id });
+  await mod.close({ forward: async ({ text }) => { if (text.includes('refused')) throw new Error('The window is gone.'); } });
+  seen = rows();
+  assert.equal(seen['passed-on'][0], 'submitted');
+  assert.equal(seen.refused[0], 'uncertain');
+});
+
+test('a message that the mod claimed but never showed is reported lost when the chat changes', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  setup.writeRecord({ entrypoint: 'cli' });
+  const status = id => getMessages(getSession({ stateDir: setup.stateDir, threadId: setup.owner })).find(row => row.id === id).status;
+  const window = { pid: process.pid, sessionId: setup.record.sessionId, procStart: START, pidDomain: DOMAIN, token: 'a'.repeat(32), entrypoint: 'cli' };
+  const cleared = { ...window, sessionId: randomUUID() };
+  const run = async (id, during) => {
+    let current = window, inbox, checks = 0, sending;
+    // In the 'proof' case the chat is cleared between the claim and the second identity check.
+    const resolve = async () => { if (during === 'proof' && ++checks > 1) { await sending; return cleared; } return current; };
+    const receiver = claudeModReceiver({ resolve, open: endpoint => (inbox = createClaudeModInbox(setup.stateDir, endpoint)) });
+    t.after(() => receiver.close());
+    const call = (args, sessionId = window.sessionId) => receiver.call({ instance: '11111111-1111-4111-8111-111111111111', session_id: sessionId, ...args },
+      { callerSessionId: sessionId, metadata: { 'claudecode/toolUseId': 'toolu_plugin_x' } });
+    const first = call({ action: 'take' });
+    while (!inbox) await new Promise(resolve => setTimeout(resolve, 5));
+    await inbox.ready();
+    if (during === 'proof') {
+      sending = setup.send({ message_id: id, message: id });
+      await assert.rejects(first, { reason: 'caller_changed' });
+    } else {
+      await setup.send({ message_id: id, message: id });
+      const item = await first;
+      await during({ item, call, clear: () => { current = cleared; } });
+    }
+    await receiver.close();
+    return status(id);
+  };
+  assert.equal(await run('refused-after-clear', async ({ item, call, clear }) => {
+    clear();
+    await assert.rejects(call({ action: 'settle', id: item.id, accepted: false }), { reason: 'caller_changed' });
+  }), 'uncertain');
+  assert.equal(await run('mod-stopped', ({ item, call }) => call({ action: 'discard', id: item.id })), 'uncertain');
+  assert.equal(await run('shown', ({ call }) => call({ action: 'discard' })), 'submitted', 'Claude may have read it');
+  assert.equal(await run('cleared-during-proof', 'proof'), 'uncertain');
+});
+
+test('a locked record file does not freeze a closing chat', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  setup.writeRecord({ entrypoint: 'cli' });
+  const mod = createClaudeModInbox(setup.stateDir, { pid: process.pid, sessionId: setup.record.sessionId, procStart: START, pidDomain: DOMAIN, token: 'a'.repeat(32) });
+  t.after(() => mod.close());
+  await mod.ready();
+  for (const id of ['one', 'two', 'three']) await setup.send({ message_id: id, message: id });
+  await setup.send({ message_id: 'other', message: 'other' }, { metadata: { 'openai/threadId': 'other-sender' } });
+  const registration = path.join(setup.stateDir, 'claude-mod-inbox', `${process.pid}.json`);
+  const session = getSession({ stateDir: setup.stateDir, threadId: setup.owner });
+  let worst = 0, last = performance.now(), gone;
+  const ticks = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; gone ??= fs.existsSync(registration) ? undefined : now; }, 10);
+  await withStateLockAsync(session.dir, async () => {
+    const started = performance.now();
+    await mod.close();
+    assert.ok(performance.now() - started < 4500, 'closing is bounded');
+    assert.ok(gone - started < 2000, 'the address is removed first');
+    assert.equal(getMessages(getSession({ stateDir: setup.stateDir, threadId: 'other-sender' }))[0].status, 'uncertain', 'another sender is not held up');
+  });
+  clearInterval(ticks);
+  assert.ok(worst < 1000, `the server stopped answering for ${Math.round(worst)} ms`);
 });

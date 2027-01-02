@@ -130,9 +130,9 @@ test('a chat switch during the final settings read blocks submission before sess
   assert.equal(h.id, 'second');
   assert.deepEqual(h.prompts, []);
   assert.deepEqual(h.calls.map(c => [c.action, c.session_id]), [
-    ['take', 'first'], ['settle', 'first'], ['discard', 'first'],
+    ['take', 'first'], ['discard', 'first'],
   ]);
-  assert.equal(h.calls[1].accepted, false);
+  assert.equal(h.calls[1].id, 'old', 'the receiver learns that Claude never saw it');
 });
 
 test('a policy tightened during the poll hands the unseen claim and the queue to the native inbox', async () => {
