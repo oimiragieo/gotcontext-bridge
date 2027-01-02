@@ -42,7 +42,8 @@ function sessionMeta(threadId, options) {
   return undefined;
 }
 
-const forPeople = meta => meta.thread_source === 'user' && meta.source !== 'exec';
+// Codex before May 2026 wrote no thread_source; its subagents already had an object as their source.
+const forPeople = ({ thread_source = 'user', source }) => thread_source === 'user' && typeof source === 'string' && source !== 'exec';
 
 /** Whether Codex's own record says this thread is a subagent, a reviewer or a `codex exec` run. */
 export function isHelperThread(threadId, options) {
