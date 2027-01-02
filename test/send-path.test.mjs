@@ -651,6 +651,18 @@ test('the next chat in line is messaged when a resource is released', nativeOnly
   assert.equal(setup.notices.length, 1);
 });
 
+test('a claude -p chat is told when to call again, because Claude holds messages sent to it', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const book = context => executeBridgeTool('book_resource', { resource: 'gpu:0' }, { ...setup.context, ...context });
+  await book({});
+  for (const [entrypoint, summary] of [['sdk-cli', /cannot message this chat, so call book_resource again/], ['cli', /You get a message when it is yours/]]) {
+    setup.writeRecord({ entrypoint, sessionId: randomUUID() });
+    const queued = await book({ metadata: {}, env: { GOTCONTEXT_BRIDGE_DAEMON: 'off' }, parentPid: process.pid });
+    assert.equal(queued.booking.state, 'waiting');
+    assert.match(queued.summary, summary);
+  }
+});
+
 test('a slot whose chat cannot be told goes to the next one', nativeOnly, async t => {
   const setup = await codexToClaude(t);
   const book = (args, thread, context) => executeBridgeTool('book_resource', { resource: 'gpu:0', ...args },

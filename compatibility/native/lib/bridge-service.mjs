@@ -1170,6 +1170,7 @@ async function announceSlot({ booking_id: id, resource }, who, context, config, 
 /** Whether a message from the bridge can reach this chat at all. */
 async function canTell(who, context, config) {
   if (who.replyHint || (who.kind === 'codex' && config.platform === 'darwin')) return false;
+  if (who.kind === 'claude' && who.endpoint.entrypoint === 'sdk-cli') return false; // Claude holds messages to `claude -p`, and nobody is there to release them.
   if (who.kind !== 'antigravity') return true;
   try { await getProvider(who.kind).find(sender(who).id, context, config); return true; } catch { throwIfStopped(context.signal); return false; }
 }
