@@ -1138,21 +1138,26 @@ async function announceSlot({ booking_id: id, resource }, who, context, config, 
       return true;
     } catch (error) { return errorOutcome(error).delivered !== false; } finally { call.dispose(); }
   };
+  let untold = false;
   try {
     while (watching.has(id)) {
       let wait = everyMs;
       try {
-        const slot = claimSlot(config.stateDir, id);
-        if (slot) {
+        const slot = untold ? undefined : claimSlot(config.stateDir, id);
+        if (untold) {
+          unclaimSlot(config.stateDir, id);
+          untold = false;
+          wait = retryMs;
+        } else if (slot) {
           if (await tell(`Booking notice that you asked for with book_resource: ${slot.resource} is now yours until ${localTime(slot.end)}${slot.purpose ? `, for: ${slot.purpose}` : ''}. ` +
             `When you are done, call book_resource({resource: "${slot.resource}", action: "release"}) so the next agent is told.`)) return;
-          unclaimSlot(config.stateDir, id);
-          wait = retryMs;
+          untold = true;
+          wait = 0;
         } else {
           const found = listBookings(config.stateDir).find(b => b.booking_id === id);
           if (found?.state === 'active') return; // The chat or another process of it took the slot up.
           if (!found) {
-            if (watching.has(id)) await tell(`Booking notice: your booking of ${resource} lapsed before you could be told. Call book_resource again if you still need it.`);
+            if (watching.has(id)) await tell(`Booking notice: your booking of ${resource} is no longer on the calendar, because it was released or its time passed. Call book_resource again if you still need it.`);
             return;
           }
         }
@@ -1177,14 +1182,15 @@ async function useResource(args, context, config, who) {
     const released = releaseResource(config.stateDir, holder, resource) > 0;
     return { released, summary: released ? 'Released. If someone is waiting, they get a message.' : `You had no booking for ${resource}.` };
   }
-  const booking = (action === 'extend' ? extendBooking : bookResource)(config.stateDir, holder, args);
-  const waiting = booking.state === 'waiting', told = waiting && await canTell(who, context, config);
+  const reachable = await canTell(who, context, config);
+  const booking = action === 'extend' ? extendBooking(config.stateDir, holder, args) : bookResource(config.stateDir, holder, { ...args, fixed: !reachable });
+  const waiting = booking.state === 'waiting', told = waiting && reachable;
   if (told) void announceSlot(booking, who, context, config, context.slotTimes);
   const kept = known && action === 'book' ? 'You already had this booking, and it is unchanged; release it first to book differently. ' : '';
   return { booking, cpu_busy_percent: await cpuBusyPercent(), summary: kept + (!waiting
     ? `Yours until ${localTime(booking.end)}. Call action "release" as soon as you are done.`
     : told ? `Booked from ${localTime(booking.start)} at the latest. You get a message when it is yours. Do not poll; do other work or end your turn.`
-      : `Booked from ${localTime(booking.start)} at the latest. The bridge cannot message this chat, so call book_resource again at that time to take it up; it is kept for 5 minutes if others wait.`) };
+      : `Booked from ${localTime(booking.start)}. The bridge cannot message this chat, so call book_resource again at that time to take it up; it is kept for 5 minutes if others wait.`) };
 }
 
 async function runBridgeTool(name, args, context) {

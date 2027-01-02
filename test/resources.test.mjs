@@ -121,3 +121,75 @@ test('no change delays a waiting agent, and a clock set back does not free what 
   assert.equal(listBookings(root, T - 60 * MIN).find(b => b.holder.id === 'ann').state, 'active');
   assert.equal(listBookings(root, T - 60 * MIN).filter(b => b.state === 'active').length, 1);
 });
+
+test('a booking that takes over a missed slot is claimed, and keeps it while others wait', t => {
+  const { root, book } = calendar(t), dee = { app: 'claude', id: 'dee' };
+  book(ann, { minutes: 10 }); book(ben, { minutes: 60 });
+  assert.equal(book(cat, {}, T + 30 * MIN).state, 'active');
+  book(dee, {}, T + 31 * MIN);
+  assert.deepEqual(listBookings(root, T + 40 * MIN).filter(b => b.state === 'active').map(b => b.holder.id), ['cat']);
+});
+
+test('a failed notice does not undo what the chat itself took up', t => {
+  const { root, book } = calendar(t);
+  book(ann, {});
+  const { booking_id: id } = book(ben, {});
+  releaseResource(root, ann, 'gpu:0', T);
+  assert.equal(claimSlot(root, id, T).holder.id, 'ben');
+  assert.equal(book(ben, {}).state, 'active');
+  unclaimSlot(root, id, T);
+  book(cat, {});
+  assert.deepEqual(listBookings(root, T + 10 * MIN).filter(b => b.state === 'active').map(b => b.holder.id), ['ben']);
+});
+
+test('a chat that cannot be told keeps the time it was given', t => {
+  const { root, book, starts } = calendar(t);
+  book(ann, { minutes: 60 }); book(ben, { fixed: true }); book(cat, { minutes: 10 });
+  releaseResource(root, ann, 'gpu:0', T + 5 * MIN);
+  assert.deepEqual(starts(T + 5 * MIN), { cat: 5, ben: 60 });
+});
+
+test('a missed slot is not lost to a booking that could not use it', t => {
+  const { book, starts } = calendar(t);
+  book(ann, { minutes: 10 }); book(ben, { minutes: 60 }); book(cat, { start_in_minutes: 600 });
+  assert.deepEqual(starts(T + 20 * MIN), { ben: 10, cat: 600 });
+});
+
+test('a clock that is wrong for a moment does not shorten a running booking', t => {
+  const { root, book } = calendar(t);
+  book(ann, { minutes: 60 });
+  listBookings(root, T - 30 * MIN); book(ben, {}, T - 30 * MIN);
+  assert.equal(listBookings(root, T + 59 * MIN).find(b => b.state === 'active')?.holder.id, 'ann');
+});
+
+test('whatever happens, nobody who was told "yours" loses it early, and no resource passes 100 percent', t => {
+  const people = ['a', 'b', 'c', 'd'].map(id => ({ app: 'claude', id }));
+  for (let seed = 1; seed <= 8; seed++) {
+    const { root } = calendar(t), told = new Map();
+    let now = T, state = seed * 7919;
+    const pick = n => (state = (state * 48271) % 2147483647) % n;
+    for (let step = 0; step < 30; step++) {
+      const who = people[pick(4)], resource = pick(4) ? 'gpu:0' : 'gpu', action = pick(8);
+      const book = (holder, name) => {
+        const b = bookResource(root, holder, { resource: name, minutes: 10 + pick(50), share: pick(3) ? 100 : 50, fixed: pick(4) === 0 }, now);
+        if (b.state === 'active') told.set(b.booking_id, b);
+      };
+      if (action < 4) book(who, resource);
+      else if (action === 4) { for (const [id, b] of told) if (b.holder.id === who.id && b.resource === resource) told.delete(id); releaseResource(root, who, resource, now); }
+      else if (action === 5) for (const b of listBookings(root, now)) {
+        const slot = claimSlot(root, b.booking_id, now);
+        if (!slot) continue;
+        if (pick(2)) { told.set(slot.booking_id, slot); continue; }
+        if (pick(2)) book(slot.holder, slot.resource); // The chat looks for itself while its notice is failing.
+        unclaimSlot(root, slot.booking_id, now);
+      }
+      else now += (action === 6 ? 6 : 25) * MIN;
+      const active = listBookings(root, now).filter(b => b.state === 'active'), ids = active.map(b => b.booking_id);
+      for (const [id, b] of told) {
+        if (b.end <= now) told.delete(id);
+        else assert.ok(ids.includes(id), `seed ${seed}, step ${step}: ${b.holder.id} lost its slot`);
+      }
+      assert.ok(active.reduce((sum, b) => sum + b.share, 0) <= 100, `seed ${seed}, step ${step}: over 100 percent`);
+    }
+  }
+});

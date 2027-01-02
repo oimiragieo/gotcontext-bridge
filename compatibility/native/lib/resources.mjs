@@ -36,7 +36,8 @@ const meets = (a, b) => a === b || a.startsWith(`${b}:`) || b.startsWith(`${a}:`
 
 /** The first time from `from` at which the whole slot fits beside the others. */
 function firstFit(wanted, others, from) {
-  const length = wanted.end - wanted.start, near = others.filter(other => meets(other.resource, wanted.resource) && other.end > from);
+  const length = wanted.end - wanted.start, near = others.filter(other => meets(other.resource, wanted.resource) && other.end > from)
+    .map(other => other.claimed ? { ...other, start: -Infinity } : other); // In use now, even if the clock was set back.
   const fits = at => [at, ...near.map(other => other.start).filter(start => start > at && start < at + length)]
     .every(moment => near.filter(other => other.start <= moment && other.end > moment).reduce((sum, other) => sum + other.share, wanted.share) <= 100);
   return [from, ...near.map(other => other.end)].sort((a, b) => a - b).find(fits);
@@ -44,14 +45,15 @@ function firstFit(wanted, others, from) {
 
 const waits = (b, now) => !b.claimed && b.start > now;
 
-/** Drops what ended or was never taken up while someone else waits for it, then moves waiting bookings up.
+/** Drops what ended or was never taken up while someone else could use it, then moves waiting bookings up,
+ * except a fixed one: its chat cannot be told, so it comes back at the time it was given.
  * A booking only ever moves to an earlier time, so nobody waits longer than they were told. */
 function settle(bookings, now) {
   let live = bookings.filter(b => b.end > now);
-  live = live.filter(b => b.claimed || now < b.start + CHECK_IN_MS || !live.some(other => waits(other, now) && meets(other.resource, b.resource)));
-  // The clock was set back: what is in use stays in use.
-  for (const b of live) if (b.claimed && b.start > now) { b.end -= b.start - now; b.start = now; }
-  for (const waiting of live.filter(b => waits(b, now)).sort((a, b) => a.start - b.start)) {
+  const lapsed = b => !b.claimed && now >= b.start + CHECK_IN_MS, others = live.filter(b => !lapsed(b));
+  const next = others.filter(b => waits(b, now) && !b.fixed && b.from <= now && firstFit(b, others.filter(other => other !== b), now) === now);
+  live = live.filter(b => !lapsed(b) || !next.some(other => meets(other.resource, b.resource)));
+  for (const waiting of live.filter(b => waits(b, now) && !b.fixed).sort((a, b) => a.start - b.start)) {
     const start = firstFit(waiting, live.filter(b => b !== waiting), Math.max(now, waiting.from));
     if (!(start < waiting.start)) continue;
     waiting.end -= waiting.start - start;
@@ -75,7 +77,7 @@ const view = (b, now) => ({ booking_id: b.id, resource: b.resource, share: b.sha
 const owns = (holder, resource) => b => b.app === holder.app && b.owner === holder.id && b.resource === resource;
 
 /** Books the first free slot. Repeating the call returns the same booking and claims it once its time has come. */
-export function bookResource(stateDir, holder, { resource, minutes = 30, share = 100, purpose = '', start_in_minutes = 0 }, now = Date.now()) {
+export function bookResource(stateDir, holder, { resource, minutes = 30, share = 100, purpose = '', start_in_minutes = 0, fixed = false }, now = Date.now()) {
   const name = resource.toLowerCase(), mine = owns(holder, name), from = now + start_in_minutes * MINUTE;
   const all = update(stateDir, now, bookings => {
     const known = bookings.find(mine);
@@ -84,7 +86,10 @@ export function bookResource(stateDir, holder, { resource, minutes = 30, share =
     const wanted = { id: randomUUID(), resource: name, share, app: holder.app, owner: holder.id,
       purpose: sanitizeSingleLine(purpose, 160, ''), from, start: from, end: from + minutes * MINUTE };
     const start = firstFit(wanted, bookings, from);
-    bookings.push({ ...wanted, start, end: start + minutes * MINUTE, ...(start <= now ? { claimed: true } : {}) });
+    bookings.push({ ...wanted, start, end: start + minutes * MINUTE, ...(fixed ? { fixed } : {}) });
+    const live = settle(bookings, now), own = live.find(mine); // It may take over a slot that was missed.
+    if (own.start <= now) own.claimed = true;
+    return live;
   });
   return view(all.find(mine), now);
 }
@@ -127,15 +132,15 @@ export function claimSlot(stateDir, id, now = Date.now()) {
   if (listBookings(stateDir, now).some(b => b.booking_id === id && b.state === 'active')) {
     update(stateDir, now, bookings => {
       const found = bookings.find(b => b.id === id && !b.claimed && b.start <= now);
-      if (found) { found.claimed = true; mine = view(found, now); }
+      if (found) { found.claimed = 'notice'; mine = view(found, now); }
     });
   }
   return mine;
 }
 
-/** The chat could not be told, so its slot is open to the next one again. */
+/** The chat could not be told, so its slot is open to the next one again, unless the chat took it up itself. */
 export function unclaimSlot(stateDir, id, now = Date.now()) {
-  update(stateDir, now, bookings => { const found = bookings.find(b => b.id === id); if (found) delete found.claimed; });
+  update(stateDir, now, bookings => { const found = bookings.find(b => b.id === id); if (found?.claimed === 'notice') delete found.claimed; });
 }
 
 /** How busy the processor is right now, including work nobody booked. */
