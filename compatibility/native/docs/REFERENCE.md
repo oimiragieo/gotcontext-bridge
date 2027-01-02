@@ -122,7 +122,7 @@ Open a new terminal to load it. Do not use `agy server start` for this: it resum
 - **Troubleshooting:**
   - `protocol_incompatible`: upgrade from OpenCode 1.x (`opencode-ai`) to OpenCode v2 (`@opencode/cli` >= 2.0) and restart OpenCode.
   - `route_unavailable`: start OpenCode v2 without `--standalone`, or run `opencode service start`. `opencode service restart` also resumes unfinished background jobs, even old ones.
-  - `route_unverified`: restart the OpenCode service (`opencode service restart`) so `service.json` credentials and PID match the running server, or check explicit URL credentials.
+  - `route_unverified`: the service was slow, or its credentials do not match. Retry first. If it continues, check explicit URL credentials, or restart the service (`opencode service restart`) so `service.json` matches the running server; this also resumes unfinished background jobs.
   - `version_mismatch`: quit and reopen OpenCode and run `opencode service restart` so the MCP server loads the staged version.
 - **Uninstall:** see [Uninstall](#uninstall) above.
 

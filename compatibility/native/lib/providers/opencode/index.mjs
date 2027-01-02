@@ -393,7 +393,7 @@ export async function doctor(context, config, state = {}) {
     } else if (serviceReason === 'route_unverified') {
       diagnosis = {
         reason: 'route_unverified',
-        next_action: 'Check OpenCode service credentials or restart OpenCode so service.json matches the running service.',
+        next_action: 'OpenCode did not confirm the connection. Wait a moment and retry. If it continues, its saved credentials may not match the running service: ask the user before restarting it, because a restart also resumes unfinished background jobs.',
       };
     } else {
       diagnosis = {

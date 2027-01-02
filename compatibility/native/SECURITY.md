@@ -34,6 +34,8 @@ Turn the receiver off for Claude's native inbound decision on every message. The
 
 All routes trust software running as the same OS user and the plugins installed in the receiving chat. The Claude receiver verifies the Claude parent and conversation. Host call metadata distinguishes a plugin call from a model tool call but does not authenticate **which** plugin called. By contrast, the prompt's engine-stamped origin identifies the submitting plugin, not the peer sender.
 
+The Codex panel sends as the user: its `panel_*` tools skip the recipient check and the message limits. They are marked as visible to the app only, and the bridge relies on Codex to keep them from the model.
+
 Bridge delivery records contain plaintext. Keep their shared state directory private to the current OS user. On Windows, check inherited access as well as the root's own ACL; the bridge does not change it. See [local storage and Windows permissions](docs/PRIVACY.md#local-records).
 
 Installer settings and catalog backups can contain private data from other applications; protect them independently of the state directory. See [Installer backups](docs/PRIVACY.md#installer-backups).
