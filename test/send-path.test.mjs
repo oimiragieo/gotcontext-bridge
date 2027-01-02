@@ -47,8 +47,9 @@ function writeClaudeRecord(registryDir, record) {
 async function codexToClaude(t, { inbox: inboxOptions, listsThreads = false } = {}) {
   const fixture = await nativeFixture(t);
   const inbox = await mockPipe(t, inboxOptions);
-  const notices = [];
+  const notices = [], link = { down: false, refused: 0 };
   const codex = await mockPipe(t, { framed: true, onMessage(message, socket) {
+    if (link.down) { link.refused++; socket.destroy(); return; }
     if (message.method === 'tools/list') socket.write(encodeFrame({ jsonrpc: '2.0', id: message.id, result: { tools: listsThreads ? [messageTool, { name: 'list_threads', namespace: 'codex_app' }] : [messageTool] } }));
     else if (message.params?.tool === 'list_threads') {
       socket.write(encodeFrame({ jsonrpc: '2.0', id: message.id, result: { success: true, contentItems: [{ type: 'inputText', text: JSON.stringify({ threads: [] }) }] } }));
@@ -75,7 +76,7 @@ async function codexToClaude(t, { inbox: inboxOptions, listsThreads = false } = 
     { app: 'claude', target_id: record.sessionId, message: 'Send-path fixture text', ...args }, { ...context, ...extra });
   const userFrames = () => inbox.messages.filter(entry => entry.message.type === 'user');
   const ledgerFile = () => path.join(getSession({ stateDir: fixture.stateDir, threadId: owner }).dir, 'state.json');
-  return { ...fixture, inbox, notices, registryDir, record, writeRecord, probe, owner, context, send, userFrames, ledgerFile };
+  return { ...fixture, inbox, notices, link, registryDir, record, writeRecord, probe, owner, context, send, userFrames, ledgerFile };
 }
 
 test('a send that wrote nothing can be repeated with the same message_id once its cause is fixed (FB03)', nativeOnly, async t => {
@@ -695,6 +696,24 @@ test('a slot whose chat cannot be told goes to the next one', nativeOnly, async 
   const until = performance.now() + 10_000;
   while (active()[0] !== 'third' && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 7));
   assert.deepEqual(active(), ['third'], 'the closed chat was never told');
+});
+
+test('a chat that missed a slot that moved up is told once it can be reached again', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const book = (args, thread) => executeBridgeTool('book_resource', { resource: 'gpu:0', ...args },
+    { ...setup.context, metadata: { 'openai/threadId': thread }, slotTimes: { everyMs: 20, retryMs: 1000 } });
+  const wait = async done => { for (const until = performance.now() + 10_000; !done() && performance.now() < until;) await new Promise(resolve => setTimeout(resolve, 10)); };
+  await book({}, 'holder');
+  await book({}, 'missed');
+  setup.link.down = true;
+  await book({ action: 'release' }, 'holder');
+  await wait(() => setup.link.refused && !listBookings(setup.stateDir).some(b => b.claimed));
+  const now = Date.now;
+  t.mock.method(Date, 'now', () => now() + CHECK_IN_MS + 1000);
+  setup.link.down = false;
+  assert.equal((await book({}, 'third')).booking.state, 'active');
+  await wait(() => setup.notices.length);
+  assert.match(JSON.stringify(setup.notices), /its time passed/);
 });
 
 test('closing a Claude chat marks the messages it never took as uncertain in the sender\'s record', nativeOnly, async t => {
