@@ -381,10 +381,11 @@ claudeTest('listing returns terminal chats with a warning when Desktop is not re
   assert.match(result.warnings[0], /Codex Desktop unavailable/);
 });
 
-claudeTest('listing fails with both reasons when neither source is available', async t => {
+claudeTest('listing says what is missing when neither source is available', async t => {
   const setup = await claudeCallerSetup(t, { unreachable: true });
   await assert.rejects(() => executeBridgeTool('list_conversations', { app: 'codex' }, setup.context),
-    /Codex Desktop unavailable.*Codex terminal sessions unavailable/s);
+    // Only Windows shows whether a session is open without asking Codex.
+    process.platform === 'win32' ? /No open Codex chat was found\. Ask the user to open it/ : /Codex Desktop unavailable.*Codex terminal sessions unavailable/s);
 });
 
 claudeTest('listing with Desktop up and no daemon running returns Desktop chats without a terminal warning', async t => {
@@ -726,14 +727,26 @@ test('with no daemon and no Desktop, an open session can be found, checked and m
   save(reviewer, 'Kestrel review', { thread_source: 'guardian_review' });
   save(run, 'Kestrel run', { source: 'exec' });
   const send = (message_id, extra) => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id, ...extra }, { ...context, confirmRecipient: true });
-  await assert.rejects(() => send('closed', { target_hint: 'kestrel' }), error => error.outcome.reason === 'route_unavailable' && error.outcome.delivered === false);
+  await assert.rejects(() => send('closed', { target_hint: 'kestrel' }), error => error.outcome.reason === 'route_unavailable' && error.outcome.delivered === false && /No open Codex chat was found\. Ask the user to open it/.test(error.message));
   await hold();
   const listed = async limit => (await executeBridgeTool('list_conversations', { app: 'codex', limit }, context)).conversations.map(({ id, title, cwd, open }) => [id, title, cwd, open]);
   const newest = [setup.termId, 'Kestrel compiler', 'C:\\work\\heron-api', true];
   assert.deepEqual(await listed(), [newest, [older, 'Old osprey job', 'C:\\work\\heron-api', true]]);
   assert.deepEqual(await listed(1), [newest], 'a short list keeps the newest session');
   const found = await executeBridgeTool('find_conversations', { app: 'codex', query: 'kestrel heron-api' }, context);
-  assert.deepEqual([found.match, found.conversations[0].id], ['one', setup.termId]);
+  assert.deepEqual([found.match, found.conversations[0].id, found.unavailable], ['one', setup.termId, []]);
+  assert.doesNotMatch((await executeBridgeTool('list_conversations', { app: 'codex' }, context)).warnings.join(), /terminal sessions unavailable/, 'the missing daemon hides nothing');
+  const { checks, diagnosis } = await executeBridgeTool('bridge_doctor', {}, context);
+  const check = name => checks.find(entry => entry.name === name);
+  assert.deepEqual([check('codex_tools').status, check('codex_context').status], ['warning', 'warning']);
+  assert.match(check('codex_daemon').detail, /2 open Codex sessions take messages through their queue/);
+  assert.doesNotMatch(JSON.stringify(diagnosis ?? ''), /Codex Desktop/);
+  // A closed chat is named as closed, whether or not Codex knows its title.
+  const closed = threadIdAt(Date.now() - 5000), untitled = threadIdAt(Date.now() - 6000);
+  save(closed, 'Finished falcon job');
+  for (const id of [closed, untitled]) fs.writeFileSync(path.join(context.env.CODEX_HOME, 'thread-writer-locks', `${id}.lock`), 'x');
+  await assert.rejects(() => send('finished', { target_id: closed, target_hint: 'falcon' }), error => error.outcome.reason === 'target_unavailable' && /not open now\. Ask the user to open it/.test(error.message));
+  await assert.rejects(() => send('untitled', { target_id: untitled, target_hint: 'falcon' }), error => error.outcome.reason === 'recipient_unconfirmed' && /not open now\. Ask the user to open it/.test(error.message));
   await assert.rejects(() => send('wrong', { target_hint: 'osprey' }), /does not describe this recipient/);
   for (const target_id of [subagent, reviewer, run, unknown]) {
     await assert.rejects(() => executeBridgeTool('send', { app: 'codex', target_id, message: 'hi', message_id: `to-${target_id}` }, context), error => error.outcome.reason === 'route_unavailable' && error.outcome.delivered === false);
