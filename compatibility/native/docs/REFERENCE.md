@@ -283,5 +283,6 @@ A record holds the first 160 characters of the user's latest request with recogn
 
 ## Known issues
 
+- **Switching chats in an `agy` window:** messages reach the chat that started the window's bridge host. After you switch that window to another chat, sends to the new one are refused, because a send through the wrong window would run the chat twice. Close the window and reopen it with `agy --conversation <id>`, then start its host.
 - **Codex Desktop on Windows:** with Node 24, the bridge process that serves Codex Desktop sometimes crashes inside Node (exit code `0xC0000409`, no error text). It happened in about 1 of 10 runs of one integration scenario, and equally often in the project this one is forked from. Codex terminals were not affected in testing. If a send ends without a result, check the recipient or `list_deliveries` before sending again.
 - **Codex hooks:** Codex asks you to review new hooks before it runs them. Until you accept, messaging works, but the status board stays empty for Codex.
