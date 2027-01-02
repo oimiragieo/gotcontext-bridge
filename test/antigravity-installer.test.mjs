@@ -5208,8 +5208,9 @@ test('undoing the Antigravity stage leaves folders beside it alone', { skip: pro
     if (!planted && path.resolve(String(target)).startsWith(path.resolve(sidecars))) { planted = true; fs.symlinkSync(outside, sidecars, 'junction'); }
     return original(target, options);
   });
-  assert.throws(() => prepareInstallation({ sourceRoot: repoRoot, homeDir, env: {}, codex: false, claude: false, antigravity: true, log() {}, liveUpgrade: { enabled: false } }));
+  assert.throws(() => prepareInstallation({ sourceRoot: repoRoot, homeDir, env: {}, codex: false, claude: false, antigravity: true, log() {}, liveUpgrade: { enabled: false } }), /symbolic link/);
   unhook();
   assert.ok(planted);
+  assert.equal(fs.existsSync(path.join(homeDir, '.gemini', 'config', 'plugins', PLUGIN_NAME)), false, 'the stage was undone');
   assert.ok(fs.existsSync(other), 'an empty folder behind the link is not deleted');
 });
