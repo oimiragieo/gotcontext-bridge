@@ -504,7 +504,7 @@ export async function probeClaudeInbox({ socketPath, signal, timeoutMs = 1500 })
 /** Send to the selected window. An active mod acknowledges that it queued the message in memory.
  * The native inbox acknowledges only the transport write. */
 export async function sendToClaude({ socketPath, token, message, senderName = 'GotContext Bridge', sessionId, signal,
-  stateDir, probe, [RESOLVED_SESSION]: resolved }) {
+  stateDir, ref, probe, [RESOLVED_SESSION]: resolved }) {
   throwIfStopped(signal);
   checkEndpoint(socketPath);
   checkToken(token);
@@ -546,7 +546,7 @@ export async function sendToClaude({ socketPath, token, message, senderName = 'G
       ...(targetRef ? { target_ref: targetRef } : {}),
     }, async span => {
       try {
-        const modReceipt = await sendToClaudeMod({ stateDir, endpoint: resolved.endpoint, message, from: senderName, signal, verify: verifyTarget });
+        const modReceipt = await sendToClaudeMod({ stateDir, endpoint: resolved.endpoint, message, from: senderName, ref, signal, verify: verifyTarget });
         if (modReceipt) span.annotate({ wrote: true });
         else span.annotate({ wrote: false, detail: 'claude_mod_fallback' });
         return modReceipt;

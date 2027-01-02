@@ -159,7 +159,7 @@ On macOS, the manual panel sends to the selected peer and records the delivery, 
 
 ### Receive peer messages in Claude
 
-The Claude bridge mod receiver is on by default for incoming Codex, Antigravity, and OpenCode messages and confirms `accepted_into_queue: true` once queued in memory. A message still waiting there is lost if that chat is closed or cleared before Claude takes it, and the sender is not told. To use Claude's native inbox exclusively, open `/config` and turn off **Use bridge receiver for peer messages** (`receivePeerMessages`) for `gotcontext-bridge`.
+The Claude bridge mod receiver is on by default for incoming Codex, Antigravity, and OpenCode messages and confirms `accepted_into_queue: true` once queued in memory. A message still waiting there is lost if that chat is closed or cleared before Claude takes it. The sender's record then changes from `submitted` to `uncertain`, which `list_deliveries` shows. Nothing is pushed to the sender, and a killed or crashed chat reports nothing, so an unchanged record does not prove the message was read. To use Claude's native inbox exclusively, open `/config` and turn off **Use bridge receiver for peer messages** (`receivePeerMessages`) for `gotcontext-bridge`.
 
 If inbound policy (`crossSessionInbound`) switches to `hold` or `refuse`, or the mod stops responding for 30 seconds, the receiver attempts to forward pending messages in order to that window's native inbox. It retries at most twice, only when the target is busy or unverified and no write occurred. An uncertain write is never replayed. A persistent failure or shutdown can still lose an in-memory message. Check the receiving chat before resending. Print-mode (`claude -p`) and older installs use the native inbox directly.
 

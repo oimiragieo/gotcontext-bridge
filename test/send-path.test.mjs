@@ -623,3 +623,32 @@ test('a message queued in a Claude chat says that it is lost if the chat is clos
   assert.equal(sent.delivery.accepted_into_queue, true);
   assert.match(sent.summary, /lost if that chat is closed or cleared first/);
 });
+
+test('closing a Claude chat marks the messages it never took as uncertain in the sender\'s record', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  setup.writeRecord({ entrypoint: 'cli' });
+  const open = async () => {
+    const mod = createClaudeModInbox(setup.stateDir, { pid: process.pid, sessionId: setup.record.sessionId, procStart: START, pidDomain: DOMAIN, token: 'a'.repeat(32) });
+    t.after(() => mod.close());
+    await mod.ready();
+    return mod;
+  };
+  const rows = () => Object.fromEntries(getMessages(getSession({ stateDir: setup.stateDir, threadId: setup.owner })).map(row => [row.id, [row.status, row.error ?? '']]));
+  let mod = await open();
+  for (const id of ['taken', 'waiting-1', 'waiting-2']) await setup.send({ message_id: id, message: id });
+  await mod.take();
+  await mod.close(); // As after /clear: nothing may be written to the chat that replaced this one.
+  let seen = rows();
+  assert.equal(seen.taken[0], 'submitted');
+  for (const id of ['waiting-1', 'waiting-2']) {
+    assert.equal(seen[id][0], 'uncertain');
+    assert.match(seen[id][1], /closed or was cleared/);
+  }
+
+  mod = await open();
+  for (const id of ['passed-on', 'refused']) await setup.send({ message_id: id, message: id });
+  await mod.close({ forward: async ({ text }) => { if (text.includes('refused')) throw new Error('The window is gone.'); } });
+  seen = rows();
+  assert.equal(seen['passed-on'][0], 'submitted');
+  assert.equal(seen.refused[0], 'uncertain');
+});
