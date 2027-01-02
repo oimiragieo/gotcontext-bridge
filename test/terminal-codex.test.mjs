@@ -723,7 +723,7 @@ test('with no daemon and no Desktop, an open session can be found, checked and m
   save(setup.termId, 'Kestrel compiler'); // An older Codex wrote no thread_source. Filed under the day before, as after a change of time zone.
   save(older, 'Old osprey job', { thread_source: undefined }, -1);
   save(subagent, 'Kestrel tests', { thread_source: undefined, source: { subagent: {} } });
-  save(reviewer, 'Kestrel review', { thread_source: 'guardian_review', source: { subagent: {} } });
+  save(reviewer, 'Kestrel review', { thread_source: 'guardian_review' });
   save(run, 'Kestrel run', { source: 'exec' });
   const send = (message_id, extra) => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id, ...extra }, { ...context, confirmRecipient: true });
   await assert.rejects(() => send('closed', { target_hint: 'kestrel' }), error => error.outcome.reason === 'route_unavailable' && error.outcome.delivered === false);
