@@ -201,12 +201,15 @@ test('a stopping server hands its queue over within ten seconds', async t => {
 
 test('a session or credential switch during the long poll discards the old generation', async () => {
   let current = endpoint, closed = 0;
+  const released = [];
   const receiver = claudeModReceiver({ resolve: async () => current, open: () => ({
+    release(id) { assert.equal(closed, 0); released.push(id); },
     async take() { current = { ...endpoint, token: 'replaced' }; return { id: '1', text: 'peer text' }; },
     settle: () => assert.fail('Uncertain receipt cannot be settled'), close() { closed++; },
   }) });
   await assert.rejects(receiver.call(args, context), reason('caller_changed'));
   assert.equal(closed, 1);
+  assert.deepEqual(released, ['1'], 'never shown to Claude, so the inbox can report it lost');
   await receiver.close();
 });
 

@@ -116,8 +116,7 @@ async function receive($, run, state) {
   const allowed = await permitsInbox($);
   // A chat can switch during the settings reads, before session.load reaches the mod.
   if (await $.session.id() !== run.sessionId || run.stopped) {
-    try { if (run.server) await callInbox($, run, { action: "settle", id: item.id, accepted: false }); }
-    finally { await closeInbox($, run); }
+    await closeInbox($, run);
     return RETRY_MS;
   }
   if (!allowed) {

@@ -699,6 +699,7 @@ test('a locked record file does not freeze a closing chat', nativeOnly, async t 
   t.after(() => mod.close());
   await mod.ready();
   for (const id of ['one', 'two', 'three']) await setup.send({ message_id: id, message: id });
+  await setup.send({ message_id: 'other', message: 'other' }, { metadata: { 'openai/threadId': 'other-sender' } });
   const registration = path.join(setup.stateDir, 'claude-mod-inbox', `${process.pid}.json`);
   const session = getSession({ stateDir: setup.stateDir, threadId: setup.owner });
   let worst = 0, last = performance.now(), gone;
@@ -708,6 +709,7 @@ test('a locked record file does not freeze a closing chat', nativeOnly, async t 
     await mod.close();
     assert.ok(performance.now() - started < 4500, 'closing is bounded');
     assert.ok(gone - started < 2000, 'the address is removed first');
+    assert.equal(getMessages(getSession({ stateDir: setup.stateDir, threadId: 'other-sender' }))[0].status, 'uncertain', 'another sender is not held up');
   });
   clearInterval(ticks);
   assert.ok(worst < 1000, `the server stopped answering for ${Math.round(worst)} ms`);
