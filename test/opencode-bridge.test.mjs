@@ -825,7 +825,7 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
   ]);
   const devSessions = new Map([
     ['ses_shared_dup', { id: 'ses_shared_dup', title: 'Shared From Dev Duplicate', location: { directory: 'C:/work/shared' }, projectID: 'proj-s', time: { updated: 1765274200000 } }],
-    ['ses_ch2_b', { id: 'ses_ch2_b', title: 'Dev B', location: { directory: 'C:/work/dev' }, projectID: 'proj-2', time: { updated: 1765274100000 } }],
+    ['ses_ch2_b', { id: 'ses_ch2_b', title: 'Dev B', location: { directory: 'C:/work/checkout' }, projectID: 'proj-2', time: { updated: 1765274100000 } }],
     ['ses_ch2_c', { id: 'ses_ch2_c', title: 'Dev C', location: { directory: 'C:/work/dev2' }, projectID: 'proj-2', time: { updated: 1765274000000 } }],
   ]);
 
@@ -875,12 +875,14 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
     ],
   );
   assert.deepEqual(full.warnings, []);
+  assert.equal(full.issues, undefined, 'a closed service hides nothing');
 
   // 2. Limit stopping mid-channel (limit=3) warns cleanly that additional sessions may remain beyond limit.
   const cappedMid = await executeBridgeTool('list_conversations', { app: 'opencode', limit: 3 }, claudeContext);
   assert.deepEqual(cappedMid.conversations.map(c => c.id), ['ses_ch1_a', 'ses_ch2_b', 'ses_shared_dup']);
   assert.equal(cappedMid.warnings.length, 1);
   assert.match(cappedMid.warnings[0], /additional OpenCode sessions/i);
+  assert.equal(cappedMid.issues, undefined, 'a full page is not a failure');
 
   // 3. Limit filled exactly by channel 1 (limit=2) while live channel 2 remains unqueried also warns cleanly.
   const cappedCh1 = await executeBridgeTool('list_conversations', { app: 'opencode', limit: 2 }, claudeContext);
@@ -915,6 +917,20 @@ test('R5-P1-2: list_conversations({ app: "opencode" }) aggregates multi-channel 
   assert.deepEqual(degraded.conversations.map(c => c.id), ['ses_ch1_a', 'ses_ch2_b', 'ses_shared_dup', 'ses_ch2_c']);
   assert.ok(degraded.warnings.some(w => /registration files could not be verified/i.test(w)));
   assert.ok(degraded.warnings.some(w => /service channels could not be queried/i.test(w)));
+  // Either one may hide a better match, so a send by description alone must not settle on what is left.
+  for (const [hidden, file] of [['service-error.json', 'service-broken.json'], ['service-broken.json', 'service-error.json']]) {
+    fs.renameSync(path.join(ocDir, file), path.join(fixture.root, file));
+    const found = await executeBridgeTool('find_conversations', { app: 'opencode', query: 'checkout' }, claudeContext);
+    assert.deepEqual([found.match, found.unavailable], ['one', ['opencode']], hidden);
+    await assert.rejects(executeBridgeTool('send', { app: 'opencode', target_hint: 'checkout', message: 'Hello' }, { ...claudeContext, confirmRecipient: true }),
+      error => error.outcome?.reason === 'recipient_unconfirmed' && /Could not fully search: OpenCode/.test(error.message), hidden);
+    fs.renameSync(path.join(fixture.root, file), path.join(ocDir, file));
+  }
+  // With no other service left, a running one that fails is still not the same as OpenCode being closed.
+  const working = ['service.json', 'service-dev.json', 'service-broken.json'];
+  for (const file of working) fs.renameSync(path.join(ocDir, file), path.join(fixture.root, file));
+  await assert.rejects(executeBridgeTool('send', { app: 'opencode', target_hint: 'checkout', message: 'Hello' }, { ...claudeContext, confirmRecipient: true }), /Could not fully search: OpenCode/);
+  for (const file of working) fs.renameSync(path.join(fixture.root, file), path.join(ocDir, file));
   assert.doesNotMatch(JSON.stringify(degraded), /PRIMARY_SECRET_PW|DEV_SECRET_PW|FAILING_SECRET_PW|service-broken|127\.0\.0\.1/);
 
   // 5. Zero catalogPages cursor leakage: acquire a real bridge_panel cursor, run opencodeProvider.list 300 times (> MAX_CATALOG_PAGES = 256),

@@ -116,7 +116,7 @@ export async function list(args, context, config) {
     platform,
     fallbackToOsHome: config.env === process.env,
   });
-  return { app: 'opencode', conversations: (res.conversations ?? []).map(publicSession), warnings: res.warnings ?? [] };
+  return { app: 'opencode', conversations: (res.conversations ?? []).map(publicSession), warnings: res.warnings ?? [], ...(res.issues ? { issues: res.issues } : {}) };
 }
 
 /** One session by its exact ID, for a target the bounded listing did not reach. */

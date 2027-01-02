@@ -51,6 +51,10 @@ test('answering a request for input hands the task back to the recipient', async
   assert.deepEqual(states(await tasks(codex)), ['q1:input_required']);
   await send(codex, agy, 'q2', { in_reply_to: 'r1' });
   assert.deepEqual(states(await tasks(codex)), ['q1:submitted']);
+  await send(agy, codex, 'r2', { in_reply_to: 'q2' });
+  assert.deepEqual(states(await tasks(codex)), ['q1:answered'], 'a later reply without a state is still an answer');
+  await send(codex, agy, 'q3', { in_reply_to: 'r2' });
+  assert.deepEqual(states(await tasks(codex)), ['q1:submitted']);
 });
 
 test('a finished task stays finished', async () => {
