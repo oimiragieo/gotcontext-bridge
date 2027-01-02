@@ -385,8 +385,10 @@ claudeTest('listing returns terminal chats with a warning when Desktop is not re
 claudeTest('listing says what is missing when neither source is available', async t => {
   const setup = await claudeCallerSetup(t, { unreachable: true });
   await assert.rejects(() => executeBridgeTool('list_conversations', { app: 'codex' }, setup.context),
-    // Only Windows shows whether a session is open without asking Codex.
-    process.platform === 'win32' ? /No open Codex chat was found\. Ask the user to open it/ : /Codex Desktop unavailable.*Codex terminal sessions unavailable/s);
+    /No open Codex chat was found\. Ask the user to open it/);
+  // Only Windows shows whether a session is open without asking Codex.
+  await assert.rejects(() => executeBridgeTool('list_conversations', { app: 'codex' }, { ...setup.context, platform: 'linux' }),
+    /Codex Desktop unavailable.*Codex terminal sessions unavailable/s);
 });
 
 claudeTest('listing with Desktop up and no daemon running returns Desktop chats without a terminal warning', async t => {
