@@ -18,6 +18,7 @@ import { PANEL_CATALOG } from '../lib/panel.mjs';
 import { executeBridgeTool, hasCodexCallerMetadata, usesClaudeIdentity } from '../lib/bridge-service.mjs';
 import { ALL_DIRECTIONS, DEFAULT_PANEL_APP, ISSUE_SOURCES, PEER_DIRECTIONS, PEER_PROVIDER_IDS, PROVIDER_IDS, PROVIDERS } from '../lib/providers/index.mjs';
 import { ACTIVITY_STATES } from '../lib/activity.mjs';
+import { MAX_MINUTES, MAX_START_IN_MINUTES, RESOURCE_NAME } from '../lib/resources.mjs';
 import { REPORTED_STATES, TASK_STATES } from '../lib/tasks.mjs';
 import { publishCodexHost, getCodexHosts } from '../lib/providers/codex/host.mjs';
 import { hasAntigravityCallerMetadata } from '../lib/providers/antigravity/caller.mjs';
@@ -65,6 +66,10 @@ const contextId = idField('Groups the messages of one job across conversations. 
 const taskId = idField('The message_id that started the task.');
 const taskLink = schema({ task_id: outputText, in_reply_to: outputText, state: { type: 'string', enum: [...TASK_STATES] },
   context_id: outputText, artifacts: artifacts('Results named by the sender; not checked by the bridge.') });
+const booking = schema({ booking_id: outputText, resource: outputText, share: { type: 'integer' }, state: { type: 'string', enum: ['active', 'waiting'] },
+  holder: schema({ app: { type: 'string', enum: APPS }, id: outputText }, ['app', 'id']), purpose: outputText, start: { type: 'integer' }, end: { type: 'integer' } },
+['booking_id', 'resource', 'share', 'state', 'holder', 'purpose', 'start', 'end']);
+const cpuBusy = { type: 'integer', description: 'Processor load now, including work nobody booked.' };
 const activityFile = { path: outputText, at: { type: 'integer' } };
 const delivery = schema({
   message_id: outputText, from: endpoint, to: endpoint, message: outputText, manual: { type: 'boolean' },
@@ -234,6 +239,27 @@ export const TOOLS = [
     ['conversations', 'overlaps']),
   },
   {
+    name: 'book_resource',
+    title: 'Book a shared resource',
+    description: 'Before a heavy job, book what it uses, like a meeting room: "cpu", "gpu:0", "docker", or another name the agents here share. You get it now or the next free slot, and a message when your slot starts. Call action "release" as soon as you are done, so the next agent is told. Agents cooperate; nothing is blocked by force.',
+    inputSchema: schema({
+      resource: { type: 'string', pattern: RESOURCE_NAME, description: 'What you need. "gpu" means every card, "gpu:0" one. Check list_resources for names in use.' },
+      action: { type: 'string', enum: ['book', 'extend', 'release'], description: 'Default book. extend adds minutes, unless someone is booked next.' },
+      minutes: { type: 'integer', minimum: 1, maximum: MAX_MINUTES, description: 'How long you need it, or how much longer (default 30).' },
+      share: { type: 'integer', minimum: 1, maximum: 100, description: 'Percent you will use (default 100). Bookings overlap up to 100 in total, so small jobs can run side by side.' },
+      purpose: textProperty('What for, in a few words; other agents see it.', 160),
+      start_in_minutes: { type: 'integer', minimum: 0, maximum: MAX_START_IN_MINUTES, description: 'Book a later slot instead of the first free one.' },
+    }, ['resource']),
+    outputSchema: schema({ booking, released: { type: 'boolean' }, cpu_busy_percent: cpuBusy, summary: outputText }, ['summary']),
+  },
+  {
+    name: 'list_resources',
+    title: 'See the resource calendar',
+    description: 'Read who has booked which shared resource and until when, and how busy the processor is. Do not poll while waiting for your slot; you get a message.',
+    inputSchema: schema(),
+    outputSchema: schema({ bookings: { type: 'array', items: booking }, cpu_busy_percent: cpuBusy }, ['bookings', 'cpu_busy_percent']),
+  },
+  {
     name: 'bridge_doctor',
     title: 'Check bridge readiness',
     description: 'Check unexplained setup, caller or transport failures once. No sends. From a verified Codex Desktop task, also refresh its registration.',
@@ -325,8 +351,8 @@ const PEER_TOOLS = TOOLS.filter(({ name }) => !name.includes('panel'));
 const SENDING = ['send', 'panel_send', 'panel_retry_notice'];
 for (const tool of TOOLS) {
   const sending = SENDING.includes(tool.name);
-  tool.annotations = { readOnlyHint: !sending && tool.name !== 'bridge_doctor', destructiveHint: sending,
-    openWorldHint: false, idempotentHint: !sending };
+  tool.annotations = { readOnlyHint: !sending && !['bridge_doctor', 'book_resource'].includes(tool.name), destructiveHint: sending,
+    openWorldHint: false, idempotentHint: !sending && tool.name !== 'book_resource' };
 }
 
 function validateValue(value, specification, name) {
@@ -768,7 +794,7 @@ export async function runMcpServer({ input = process.stdin, output = process.std
       env,
       comp: 'mcp',
       op: tool.name,
-      quietSuccess: ['claude_mod_inbox', 'bridge_doctor', 'list_deliveries', 'list_tasks', 'list_activity'].includes(tool.name),
+      quietSuccess: ['claude_mod_inbox', 'bridge_doctor', 'list_deliveries', 'list_tasks', 'list_activity', 'list_resources'].includes(tool.name),
       ...(tool.name === 'claude_mod_inbox' ? { slowCallMs: Infinity } : {}),
       ...(tool.name === 'bridge_doctor' ? { slowCallMs: 15_000, slowPhaseMs: 10_000 } : {}),
     }, async () => {

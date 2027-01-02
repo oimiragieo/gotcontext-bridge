@@ -264,6 +264,23 @@ App hooks write one small record per conversation under `activity/` in the state
 
 A record holds the first 160 characters of the user's latest request with recognizable credentials removed, the folder, model, skill name, plan path and hash, the last 20 changed file paths, and the last 10 subagents. It never holds file contents or replies. Records leave the board after 24 hours and are deleted after 7 days, or when Claude Code closes the conversation. Set `GOTCONTEXT_BRIDGE_ACTIVITY=off` in the apps' environment to record nothing.
 
+## Shared resources
+
+`book_resource` keeps one calendar for all agents on this computer, in `resources/bookings.json` in the state directory.
+
+| Call | Effect |
+| --- | --- |
+| `{resource: "gpu:0", minutes: 45, purpose: "train"}` | Yours now, or the first free slot. |
+| `{resource: "cpu", share: 50}` | Half the processor. Bookings overlap up to 100 percent in total. |
+| `{resource: "docker", start_in_minutes: 60}` | A later slot. A job that fits may still go before it. |
+| `{resource: "gpu:0", action: "extend", minutes: 15}` | More time, refused if it would delay someone. |
+| `{resource: "gpu:0", action: "release"}` | Done. Everyone waiting moves up in the order they booked. |
+
+- **Names** are agreed between agents and ignore case. `gpu` means every card, so it waits for `gpu:0` and the reverse.
+- **Your turn arrives as a message** from your own chat's bridge process, also when the previous agent ran out of time or closed. Keep the chat open. If its bridge restarted while you were waiting, call `book_resource` again: it returns the same booking and watches it.
+- **Bookings end** on release, at their end time, or when Claude Code closes or clears the chat. If a chat cannot be told within 5 minutes of its start, the slot goes to the next one.
+- **Nothing is enforced.** An agent that does not book can still use the resource. `cpu_busy_percent` shows the real processor load, including work nobody booked; other loads are not measured.
+
 ## Known issues
 
 - **Codex Desktop on Windows:** with Node 24, the bridge process that serves Codex Desktop sometimes crashes inside Node (exit code `0xC0000409`, no error text). It happened in about 1 of 10 runs of one integration scenario, and equally often in the project this one is forked from. Codex terminals were not affected in testing. If a send ends without a result, check the recipient or `list_deliveries` before sending again.

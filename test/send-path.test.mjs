@@ -16,6 +16,7 @@ import { createClaudeModInbox } from '../lib/providers/claude/mod-inbox.mjs';
 import { canonicalClaudeSocket } from '../lib/providers/claude/sessions.mjs';
 import { deadlineOf, startCall } from '../lib/call-time.mjs';
 import { readHook, recordActivity } from '../lib/activity.mjs';
+import { CHECK_IN_MS, listBookings } from '../lib/resources.mjs';
 import { createSession, finishMessage, getMessages, getSession, ledgerAt, recordMessage } from '../lib/store.mjs';
 import { ledgerIdOf, listTasks, SEND_LIMITS } from '../lib/tasks.mjs';
 import { nativeFixture, mockPipe, encodeFrame, messageTool } from './native-helpers.mjs';
@@ -622,4 +623,39 @@ test('a message queued in a Claude chat says that it is lost if the chat is clos
   const sent = await setup.send({ message_id: 'held-in-memory' });
   assert.equal(sent.delivery.accepted_into_queue, true);
   assert.match(sent.summary, /lost if that chat is closed or cleared first/);
+});
+
+test('the next chat in line is messaged when a resource is released', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const book = (args, context) => executeBridgeTool('book_resource', { resource: 'gpu:0', ...args }, { ...setup.context, slotTimes: { everyMs: 20 }, ...context });
+  const waitingChat = { metadata: { 'openai/threadId': 'waiting-thread' } };
+  assert.equal((await book({ purpose: 'train' })).booking.state, 'active');
+  const queued = await book({ purpose: 'score the model' }, waitingChat);
+  assert.equal(queued.booking.state, 'waiting');
+  assert.match(queued.summary, /You get a message when it is yours/);
+  assert.equal(setup.notices.length, 0);
+  assert.equal((await book({ action: 'release' })).released, true);
+  const until = performance.now() + 10_000;
+  while (!setup.notices.length && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(setup.notices.length, 1);
+  const text = JSON.stringify(setup.notices[0]);
+  assert.match(text, /waiting-thread/);
+  assert.match(text, /gpu:0 is now yours/);
+  assert.match(text, /score the model/);
+  const { bookings } = await executeBridgeTool('list_resources', {}, setup.context);
+  assert.deepEqual(bookings.map(b => [b.holder.id, b.state]), [['waiting-thread', 'active']]);
+  assert.equal((await book({ action: 'release' })).released, false, 'only the holder can release');
+});
+
+test('a slot whose chat cannot be told goes to the next one', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const book = (args, thread, context) => executeBridgeTool('book_resource', { resource: 'gpu:0', ...args },
+    { ...setup.context, metadata: { 'openai/threadId': thread }, slotTimes: { everyMs: 20, retryMs: 20 }, ...context });
+  await book({}, 'holder');
+  await book({}, 'closed-chat', { env: { ...setup.context.env, CODEX_APP_TOOLS_PIPE_PATH: missingSocket() } });
+  await book({ action: 'release' }, 'holder');
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(setup.notices.length, 0);
+  const later = listBookings(setup.stateDir, Date.now() + CHECK_IN_MS + 1000);
+  assert.deepEqual(later, [], 'nobody was told, so the slot is free again');
 });

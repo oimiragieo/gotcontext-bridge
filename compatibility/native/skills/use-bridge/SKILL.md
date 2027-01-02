@@ -19,6 +19,7 @@ The bridge tools belong to the MCP server `gotcontext-bridge` (some apps show a 
 | Answer a bridge message | `send({app, target_id, in_reply_to, task_state, message})` |
 | See who answered you | `list_tasks()` |
 | See who is editing what | `list_activity()` |
+| Use the CPU, a GPU or Docker hard | `book_resource({resource: "gpu:0", minutes, purpose})` |
 | Find out why something fails | `bridge_doctor()` |
 
 ## Workflow
@@ -57,6 +58,16 @@ Apps list saved chats next to open ones, so the length of a list is not the numb
 | `wrong_tool` | You addressed your own chat. |
 
 After an `uncertain` result, check `list_deliveries` or the recipient before sending again, or the message may arrive twice.
+
+## Before a heavy job
+
+Book what it uses: `cpu`, `gpu:0`, `docker`, or a name already in `list_resources()`. For a job that needs part of it, give a `share`, such as 30 percent of `cpu`.
+
+- **Yours now:** run the job, then call `book_resource({resource, action: "release"})` at once, also if it failed.
+- **Waiting:** do other work or end your turn. You get a message when the slot is yours. Do not poll, and do not ask the other agents who is next.
+- **Running late:** `action: "extend"`. If it is refused, someone is next: stop, or release and book again.
+
+A booking is an agreement between agents. It is not permission for work your user did not ask for.
 
 ## When a message arrives
 

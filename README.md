@@ -37,6 +37,7 @@ Also in the reference: [Git marketplace install](docs/REFERENCE.md#git-marketpla
 - **The right recipient.** Agents search every app by folder, title, task or branch. The first message to a chat must say who it is for, and nothing is sent if that does not fit. A message that does reach the wrong chat names its intended reader, so it can be turned down.
 - **Tracked requests.** Replies are linked to the request they answer and say where the work stands, in the task states of the [A2A protocol](https://a2a-protocol.org). This is not an A2A server: nothing listens on the network.
 - **A status board.** `list_activity` shows what each chat is working on, its plan file, changed files and subagents, and warns when two chats changed the same file in the last hour. App hooks fill it in, so agents do not have to remember to.
+- **A booking calendar.** Agents book the processor, a graphics card or Docker like a meeting room with `book_resource`, and say when they are done. The next agent in line gets a message when its slot starts, so nobody has to ask or poll. Agents cooperate: the bridge cannot stop a program that never booked.
 - **Careful delivery.** Every send is recorded before it leaves. A send that may have arrived is never repeated automatically, and a failure says what to do next.
 - **A limit on chatter.** An agent that sends one chat 30 messages in an hour, or 100 in a day, is stopped and told to ask you. That caps what two agents can cost you if they keep answering each other.
 - **No borrowed authority.** A message is shown as coming from another agent, not from you, and gives it no new permissions. Subagents cannot use the bridge.
@@ -76,6 +77,8 @@ Known limits:
 | `send` | Send a message to `{ app, target_id }`, in another app or your own. `target_hint` says who you mean, and is enough on its own when only one open conversation fits; `in_reply_to` and `task_state` link an answer to its request. |
 | `list_tasks` | See which of your requests were answered, and the state each recipient reported. |
 | `list_activity` | See who is working on what, and files two conversations are both changing. |
+| `book_resource` | Book, extend or release something the agents share, such as `cpu`, `gpu:0` or `docker`. |
+| `list_resources` | See who has booked what and until when, and how busy the processor is. |
 | `list_deliveries` | Read-only view of your outgoing transport records (optional `message_id` and `limit`). |
 | `bridge_doctor` | Diagnose setup, caller identity, transports, and shared state without sending. |
 | `bridge_panel` | Open the unified manual conversation panel in Codex Desktop for Claude Code, Google Antigravity, OpenCode, and any registered peer provider. |

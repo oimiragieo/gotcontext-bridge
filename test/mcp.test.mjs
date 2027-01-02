@@ -264,6 +264,8 @@ test('MCP structured results match advertised schemas and expose identical text 
       created_at: 1, updated_at: 2, last_reply_id: 'answer', artifacts: [{ name: 'log', uri: 'C:/log.txt' }] }] },
     list_activity: { conversations: [{ app: 'codex', id: 'source', cwd: 'C:/project', state: 'working', updated_at: 2,
       files: [{ path: 'C:/project/a.js', at: 2 }], subagents: [{ id: 'sub', type: 'Explore', state: 'done', at: 2 }] }], overlaps: [] },
+    book_resource: { booking: { booking_id: 'b', resource: 'gpu:0', share: 100, state: 'active', holder: { app: 'codex', id: 'source' }, purpose: 'tests', start: 1, end: 2 }, cpu_busy_percent: 5, summary: 'Yours.' },
+    list_resources: { bookings: [], cpu_busy_percent: 5 },
     bridge_doctor: { application: 'unknown', ready: false, checks: [{ name: 'caller', status: 'fail', detail: 'No verified sender.' }], plugin_version: 'test' },
     bridge_panel: { owner_thread_id: 'source', application: 'codex', sessions: [
       ...['claude-desktop', 'cli', 'sdk-cli', 'claude-vscode'].map((entrypoint, index) => ({ session_id: `recipient-${index}`, entrypoint,
@@ -287,6 +289,7 @@ test('MCP structured results match advertised schemas and expose identical text 
         ? [['claude', 'recipient'], ['codex', 'source'], ['antigravity', 'ag-1'], ['opencode', 'ses_oc1']].map(([app, target_id]) => [{ app, target_id, message: 'Text.' }, sendByApp[app]])
         : [[tool.name === 'panel_send' ? { expected_owner_thread_id: 'source', session_id: 'recipient', message: 'Text.', message_id: 'manual-one' }
           : tool.name === 'panel_retry_notice' ? { expected_owner_thread_id: 'source', session_id: 'recipient', message_id: 'manual-one' }
+          : tool.name === 'book_resource' ? { resource: 'gpu:0' }
           : tool.name === 'panel_history' ? { expected_owner_thread_id: 'source', session_id: 'recipient' } : {}, values[tool.name]]];
     for (const [args, expected] of cases) {
       const response = await callTool(client, tool.name, args);
@@ -585,17 +588,17 @@ test('MCP advertises direct, addressed messages without pair-management tools or
   assert.equal(initialized.result.serverInfo.icons[0].mimeType, 'image/svg+xml');
   const listed = await client.rpc('tools/list');
   assert.deepEqual(listed.result.tools.map(tool => tool.name).sort(), [
-    'bridge_doctor', 'bridge_panel', 'find_conversations', 'list_activity', 'list_conversations', 'list_deliveries', 'list_tasks', 'panel_history', 'panel_retry_notice', 'panel_send', 'send',
+    'book_resource', 'bridge_doctor', 'bridge_panel', 'find_conversations', 'list_activity', 'list_conversations', 'list_deliveries', 'list_resources', 'list_tasks', 'panel_history', 'panel_retry_notice', 'panel_send', 'send',
   ]);
   for (const tool of listed.result.tools) {
     assert.ok(tool.title.trim());
     assert.equal(tool.outputSchema.type, 'object');
     assert.equal(tool.outputSchema.additionalProperties, false);
     const sending = ['send', 'panel_send', 'panel_retry_notice'].includes(tool.name);
-    assert.equal(tool.annotations.readOnlyHint, !sending && tool.name !== 'bridge_doctor');
+    assert.equal(tool.annotations.readOnlyHint, !sending && !['bridge_doctor', 'book_resource'].includes(tool.name));
     assert.equal(tool.annotations.destructiveHint, sending);
     assert.equal(tool.annotations.openWorldHint, false);
-    assert.equal(tool.annotations.idempotentHint, !sending);
+    assert.equal(tool.annotations.idempotentHint, !sending && tool.name !== 'book_resource');
   }
   const panelTool = listed.result.tools.find(tool => tool.name === 'bridge_panel');
   assert.equal(panelTool.title, 'GotContext Bridge');
