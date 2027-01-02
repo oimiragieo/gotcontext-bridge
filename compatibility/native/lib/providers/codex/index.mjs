@@ -15,7 +15,7 @@ import {
   openDaemon, queueRefusal, queueTargetRefusal, queueToTerminalThread, readDaemonVersions, readTerminalPlan,
   readTerminalThread, submitAppServerInput, summarize, TerminalNotLoadedError,
 } from './daemon.mjs';
-import { codexHome, openSessionFolder, openSessions, threadIsOpen } from './settings.mjs';
+import { codexHome, isHelperThread, openSessionFolder, openSessions, threadIsOpen } from './settings.mjs';
 import { desktopCompatible, listCodexChats, listCodexTools, MAX_CODEX_CHAT_LIMIT, sendToCodex } from './desktop.mjs';
 import { getCodexHosts } from './host.mjs';
 import { validateSshHostAlias } from './ssh.mjs';
@@ -915,6 +915,7 @@ export async function find(threadId, context, config) {
     throwIfStopped(context.signal);
     if (error.reason !== 'route_unavailable' && error.code !== 'DAEMON_TIMEOUT') throw error;
     // Without an answer from the daemon, Codex's own index of chat names still says what this one is.
+    if (isHelperThread(threadId, config)) throw failure('That ID belongs to a Codex subagent, reviewer or exec run, which takes no messages. Use find_conversations to get the session that started it.', 'recipient_unconfirmed');
     const title = savedNames(config).get(threadId);
     if (title) return publicThread({ thread_id: threadId, title: sanitizeSingleLine(title, 200, ''), status: 'notLoaded', source: 'desktop', open: threadIsOpen(threadId, config) });
     if (error.reason !== 'route_unavailable') throw error;

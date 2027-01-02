@@ -686,8 +686,8 @@ function codexLocks(t, setup, ids) {
   for (const lock of locks) fs.writeFileSync(lock, 'x');
   return {
     /** Save a thread the way Codex does: its name in the index and its kind in the first line of its session file. */
-    save(id, thread_name, meta) {
-      const day = new Date(parseInt(id.replace('-', '').slice(0, 12), 16)), two = value => String(value).padStart(2, '0');
+    save(id, thread_name, meta, shiftDays = 0) {
+      const day = new Date(parseInt(id.replace('-', '').slice(0, 12), 16) + shiftDays * 86_400_000), two = value => String(value).padStart(2, '0');
       const folder = path.join(codexHome, 'sessions', String(day.getFullYear()), two(day.getMonth() + 1), two(day.getDate()));
       fs.mkdirSync(folder, { recursive: true });
       fs.writeFileSync(path.join(folder, `rollout-x-${id}.jsonl`), `${JSON.stringify({ type: 'session_meta', payload: { id, cwd: 'C:\\work\\heron-api', source: 'cli', thread_source: 'user', ...meta } })}\n{}\n`);
@@ -720,7 +720,7 @@ test('with no daemon and no Desktop, an open session can be found, checked and m
   const setup = await queueSetup(t, 'ok', { unreachable: true });
   const older = threadIdAt(Date.now() - 86_400_000), subagent = threadIdAt(Date.now() + 1), reviewer = threadIdAt(Date.now() + 2), run = threadIdAt(Date.now() + 3), unknown = threadIdAt(Date.now() + 4);
   const { context, hold, save } = codexLocks(t, setup, [setup.termId, older, subagent, reviewer, run, unknown]);
-  save(setup.termId, 'Kestrel compiler'); save(older, 'Old osprey job');
+  save(setup.termId, 'Kestrel compiler'); save(older, 'Old osprey job', {}, -1); // filed under the day before, as after a change of time zone
   save(subagent, 'Kestrel tests', { thread_source: 'subagent', source: { subagent: {} } });
   save(reviewer, 'Kestrel review', { thread_source: 'guardian_review', source: { subagent: {} } });
   save(run, 'Kestrel run', { source: 'exec' });
@@ -737,6 +737,12 @@ test('with no daemon and no Desktop, an open session can be found, checked and m
   for (const target_id of [subagent, reviewer, run, unknown]) {
     await assert.rejects(() => executeBridgeTool('send', { app: 'codex', target_id, message: 'hi', message_id: `to-${target_id}` }, context), error => error.outcome.reason === 'route_unavailable' && error.outcome.delivered === false);
   }
+  for (const [target_id, target_hint] of [[subagent, 'kestrel tests'], [reviewer, 'kestrel review'], [run, 'kestrel run']]) {
+    await assert.rejects(() => send(`exact-${target_id}`, { target_id, target_hint, transport: 'terminal' }), /takes no messages/);
+  }
+  // Only a daemon that is not running opens the queue: one that cannot be used for another reason does not.
+  const unusable = { ...context, daemon: { ...context.daemon, command: path.join(setup.root, 'missing.exe') } };
+  await assert.rejects(() => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id: 'unusable' }, unusable), error => error.outcome.delivered === false);
   // The injected fixtures skip the kill switch, so take the real path to it.
   const off = { ...context, daemon: undefined, queue: undefined, env: { ...context.env, GOTCONTEXT_BRIDGE_DAEMON: 'off' } };
   await assert.rejects(() => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id: 'off' }, off), error => error.outcome.reason === 'route_unavailable' && error.outcome.delivered === false);
@@ -748,14 +754,17 @@ test('with no daemon and no Desktop, an open session can be found, checked and m
 
 test('with no daemon, a running Desktop is never bypassed for the queue, even when it drops the connection', { skip: process.platform !== 'win32' }, async t => {
   const setup = await queueSetup(t, 'ok', { unreachable: true });
-  const { context, hold, save } = codexLocks(t, setup, [setup.termId]);
-  save(setup.termId, 'Kestrel compiler');
+  const older = threadIdAt(Date.now() - 1000);
+  const { context, hold, save } = codexLocks(t, setup, [setup.termId, older]);
+  save(setup.termId, 'Kestrel compiler'); save(older, 'Older terminal');
   await hold();
   const send = message_id => executeBridgeTool('send', { app: 'codex', target_id: setup.termId, message: 'hi', message_id }, context);
   const broken = await mockPipe(t, { framed: true, onMessage: (_message, socket) => socket.destroy() });
   publishCodexHost({ stateDir: setup.stateDir, pipePath: broken.pipePath, threadId: 'desktop-context' });
   await assert.rejects(() => send('dropped'), error => error.outcome.delivered === false);
   const desktop = await desktopApp(t, setup, [{ id: setup.termId, title: 'In Desktop' }]);
+  const { conversations } = await executeBridgeTool('list_conversations', { app: 'codex', limit: 1 }, context);
+  assert.deepEqual(conversations.map(({ id, title }) => [id, title]), [[setup.termId, 'In Desktop'], [older, 'Older terminal']], 'Desktop’s chat is listed once and does not hide another');
   await send('desk');
   assert.equal(desktop.sent().length, 1);
   assert.deepEqual(setup.queueCalls(), []);
