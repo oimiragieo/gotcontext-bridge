@@ -18,11 +18,44 @@ export function threadIsOpen(threadId, { platform = process.platform, ...options
   finally { if (handle !== undefined) fs.closeSync(handle); }
 }
 
-/** IDs of the threads some Codex process has open now, subagents included; empty where the lock cannot be read. */
-export function openThreadIds(options) {
-  let names = [];
-  try { names = fs.readdirSync(path.join(codexHome(options), 'thread-writer-locks')); } catch { /* no Codex session has run here */ }
-  return names.filter(name => name.endsWith('.lock')).map(name => name.slice(0, -5)).filter(id => threadIsOpen(id, options) === true);
+const list = folder => { try { return fs.readdirSync(folder); } catch { return []; } };
+
+/** The first record of a thread's saved session: what it is and where it runs. Undefined when there is none to read. */
+function sessionMeta(threadId, options) {
+  const created = parseInt(threadId.replaceAll('-', '').slice(0, 12), 16); // thread IDs are UUIDv7, and sessions are filed by local day
+  if (!(created < 8e15)) return undefined;
+  for (const shift of [0, -1, 1]) { // the clock's zone may have changed since
+    const day = new Date(created);
+    day.setDate(day.getDate() + shift);
+    const folder = path.join(codexHome(options), 'sessions', String(day.getFullYear()), ...[day.getMonth() + 1, day.getDate()].map(part => String(part).padStart(2, '0')));
+    const name = list(folder).find(entry => entry.endsWith(`-${threadId}.jsonl`));
+    if (!name) continue;
+    let handle;
+    try {
+      handle = fs.openSync(path.join(folder, name), 'r');
+      const buffer = Buffer.alloc(1024 * 1024), [line] = buffer.toString('utf8', 0, fs.readSync(handle, buffer, 0, buffer.length, 0)).split('\n', 1);
+      const { type, payload } = JSON.parse(line);
+      return type === 'session_meta' && payload?.id === threadId ? payload : undefined;
+    } catch { return undefined; }
+    finally { if (handle !== undefined) fs.closeSync(handle); }
+  }
+  return undefined;
+}
+
+/**
+ * The folder of a session a person has open in a Codex window, or undefined. Subagents, reviewers and
+ * `codex exec` runs hold the same lock, so only Codex's own record tells them apart; without it the answer is no.
+ */
+export function openSessionFolder(threadId, options) {
+  if (threadIsOpen(threadId, options) !== true) return undefined;
+  const meta = sessionMeta(threadId, options);
+  return meta?.thread_source === 'user' && meta.source !== 'exec' ? String(meta.cwd ?? '') : undefined;
+}
+
+/** Every such session, newest first. */
+export function openSessions(options) {
+  return list(path.join(codexHome(options), 'thread-writer-locks')).filter(name => name.endsWith('.lock')).map(name => name.slice(0, -5)).sort().reverse()
+    .map(threadId => ({ thread_id: threadId, cwd: openSessionFolder(threadId, options) })).filter(({ cwd }) => cwd !== undefined);
 }
 
 export function codexHome({ env = process.env, homeDir = os.homedir(), platform = process.platform } = {}) {

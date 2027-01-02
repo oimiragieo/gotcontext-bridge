@@ -2,7 +2,6 @@
 // Wraps Codex transports and task identity behind the standard provider contract.
 
 import path from 'node:path';
-import { listActivity } from '../../activity.mjs';
 import { beforeWrite, deadlineOf, INQUIRY_ATTEMPT_MS, inquire, isCancelledError, monotonicNow, remainingMs, setCallPhase, stopError, throwIfStopped, WRITE_RESERVE_MS } from '../../call-time.mjs';
 import { annotateDiag } from '../../diagnostics.mjs';
 import { canonicalLocalSocket, localSocketPresence } from '../../local-socket.mjs';
@@ -16,7 +15,7 @@ import {
   openDaemon, queueRefusal, queueTargetRefusal, queueToTerminalThread, readDaemonVersions, readTerminalPlan,
   readTerminalThread, submitAppServerInput, summarize, TerminalNotLoadedError,
 } from './daemon.mjs';
-import { codexHome, openThreadIds, threadIsOpen } from './settings.mjs';
+import { codexHome, openSessionFolder, openSessions, threadIsOpen } from './settings.mjs';
 import { desktopCompatible, listCodexChats, listCodexTools, MAX_CODEX_CHAT_LIMIT, sendToCodex } from './desktop.mjs';
 import { getCodexHosts } from './host.mjs';
 import { validateSshHostAlias } from './ssh.mjs';
@@ -767,10 +766,10 @@ async function desktopRoute(who, config, signal, options) {
     if (error.code === 'HOST_CHANGED') throw failure('Saved Codex endpoint records changed during discovery. Retry the same call.', 'route_unverified');
     throw failure('Saved Codex Desktop endpoint records are malformed or unreadable.', 'state_unavailable');
   }
-  if (hosts.length === 0) throw failure('No Codex Desktop registration is in this bridge’s state directory. Open a Codex Desktop task with the bridge enabled, then retry.', 'route_unavailable');
+  if (hosts.length === 0) throw failure('No Codex Desktop registration is in this bridge’s state directory. Open a Codex Desktop task with the bridge enabled, then retry.', 'route_unavailable', { noDesktop: true });
   const selected = await selectDesktopHost(hosts, config, signal, options);
   throwIfStopped(signal);
-  if (!selected.host) throw failure(desktopFailure(selected.report), desktopReason(selected.report));
+  if (!selected.host) throw failure(desktopFailure(selected.report), desktopReason(selected.report), { noDesktop: selected.report.livePipeCount === 0 });
   return selected;
 }
 
@@ -879,7 +878,9 @@ export async function list(args, context, config) {
   } else {
     if (terminal.reason.message === NOT_RUNNING_MESSAGE) {
       const known = new Set(chats.map(chat => chat.thread_id));
-      found = openWithoutDaemon(config, limit).filter(chat => !known.has(chat.thread_id));
+      const open = openSessions(config).filter(chat => !known.has(chat.thread_id)).slice(0, limit);
+      const names = open.length ? savedNames(config) : undefined;
+      found = open.map(chat => ({ ...chat, title: sanitizeSingleLine(names.get(chat.thread_id) ?? '', 200, ''), status: 'notLoaded', source: 'terminal' }));
       chats = [...chats, ...found];
     }
     const reportWarning = shouldReportTerminalUnavailable(terminal.reason, desktop.status === 'fulfilled');
@@ -900,15 +901,7 @@ export async function list(args, context, config) {
   return result;
 }
 
-/** Open sessions when no daemon can list them. Codex's name index or the status board tells them from subagent threads. */
-function openWithoutDaemon(config, limit) {
-  const ids = openThreadIds(config);
-  if (!ids.length) return [];
-  const names = readSavedIndex(path.join(codexHome({ env: config.env }), 'session_index.jsonl'), 'id', 'thread_name');
-  const board = new Set(listActivity(config.stateDir, { app: 'codex', limit: Infinity }).conversations.map(entry => entry.id));
-  return ids.filter(threadId => names.has(threadId) || board.has(threadId)).slice(0, limit)
-    .map(threadId => ({ thread_id: threadId, title: sanitizeSingleLine(names.get(threadId) ?? '', 200, ''), status: 'notLoaded', source: 'terminal' }));
-}
+const savedNames = config => readSavedIndex(path.join(codexHome({ env: config.env }), 'session_index.jsonl'), 'id', 'thread_name');
 
 const FIND_BUDGET_MS = 10_000;
 /** One conversation by its exact ID, for a target the bounded listing did not reach. */
@@ -922,7 +915,7 @@ export async function find(threadId, context, config) {
     throwIfStopped(context.signal);
     if (error.reason !== 'route_unavailable' && error.code !== 'DAEMON_TIMEOUT') throw error;
     // Without an answer from the daemon, Codex's own index of chat names still says what this one is.
-    const title = readSavedIndex(path.join(codexHome({ env: config.env }), 'session_index.jsonl'), 'id', 'thread_name').get(threadId);
+    const title = savedNames(config).get(threadId);
     if (title) return publicThread({ thread_id: threadId, title: sanitizeSingleLine(title, 200, ''), status: 'notLoaded', source: 'desktop', open: threadIsOpen(threadId, config) });
     if (error.reason !== 'route_unavailable') throw error;
     throw failure(`Codex Desktop lists only its newest ${MAX_CODEX_CHAT_LIMIT} chats, and this one is not among those it returned. ${error.terminalUnavailable
@@ -967,7 +960,7 @@ export async function deliver({ target, route, messageId, message, note, who, co
       try { desktop = await desktopRoute(who, config, signal, { targetId: route.to.id, limit: MAX_CODEX_CHAT_LIMIT }); }
       catch (error) {
         // No daemon and no Desktop: a session that is open still takes messages from its queue.
-        if (!held.noDaemon || error.reason !== 'route_unavailable' || threadIsOpen(route.to.id, config) !== true) throw error;
+        if (!held.noDaemon || !error.noDesktop || openSessionFolder(route.to.id, config) === undefined) throw error;
         terminalTarget = QUEUE_ONLY;
       }
     }
