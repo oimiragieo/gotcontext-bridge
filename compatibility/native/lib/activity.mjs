@@ -20,7 +20,10 @@ export const activityOff = env => /^(off|0|false)$/i.test(env.GOTCONTEXT_BRIDGE_
 
 const PLAN = /(?:^|\/)(?:\.wayfinder\/.+|docs\/superpowers\/(?:plans|specs)\/.+|\.build\/[^/]+\/.+|\.claude\/plans\/.+|plans?\/[^/]+|PLAN|implementation_plan)\.md$/i;
 const SECRET = /\b(?:sk|pk|rk|ghp|gho|ghs|github_pat|glpat|xox[a-z]|hf|AKIA|AIza)[-_A-Za-z0-9]{10,}|\beyJ[\w-]+\.[\w-]+(?:\.[\w-]+)?|\bBearer\s+\S+|\bBasic\s+[\w+/.=~-]{8,}\S*|(?<=:\/\/)\S+@|\b(?=[A-Za-z0-9+/_-]*\d)(?=[A-Za-z0-9+/_-]*[A-Za-z])[A-Za-z0-9+/_-]{40,}={0,2}|((?:password|passwd|pwd|secret|token|api[_-]?key)["']?\s*[:=]\s*)(?:(?:"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?)\S*|\S+)/gi;
-const oneLine = (value, max) => sanitizeSingleLine(String(value ?? '').replace(SECRET, (_, label) => `${label ?? ''}[redacted]`), max, '');
+// Only the start is kept, and the pattern is slow on long unbroken text, so the rest is dropped first.
+// The word at the cut goes too: half a credential no longer looks like one.
+const start = text => (text.length > 4096 ? text.slice(0, 4096).replace(/\S+$/, '') : text);
+const oneLine = (value, max) => sanitizeSingleLine(start(String(value ?? '')).replace(SECRET, (_, label) => `${label ?? ''}[redacted]`), max, '');
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const slashes = file => file.replace(/\\/g, '/');
 /** Opening a network or device path can send the user's Windows credentials to another machine. */
@@ -91,6 +94,7 @@ export function readHook(app, payload) {
   };
 }
 
+const OPENING_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'PreInvocation']);
 const CHILD_EVENTS = { SessionStart: 'SubagentStart', PreInvocation: 'SubagentStart', Stop: 'SubagentStop' };
 
 function putSubagent(record, id, fields) {
@@ -109,7 +113,7 @@ function apply(record, hook, now) {
     if (agentId) return;
     record.state = 'working';
     // Injected notices and bridge messages open with a tag or header; they are not the user's request.
-    if (typeof hook.prompt === 'string' && hook.prompt.trim() && !/^\s*(?:<|\[From )/.test(hook.prompt)) record.task = oneLine(hook.prompt, 160);
+    if (typeof hook.prompt === 'string' && hook.prompt.trim() && !/^\s*(?:<|\[(?:From|User sent from) )/.test(hook.prompt)) record.task = oneLine(hook.prompt, 160);
   } else if (event === 'Stop' && !agentId) record.state = 'idle';
   else if (event === 'Notification') record.state = 'waiting';
   else if (event === 'SubagentStart' || event === 'SubagentStop') {
@@ -137,6 +141,8 @@ function apply(record, hook, now) {
   }
 }
 
+/** The conversation may have been resumed meanwhile, and then the folder holds its new record. */
+const removeIfEmpty = folder => { try { fs.rmdirSync(folder); } catch { /* in use, or already gone */ } };
 function removeFolder(folder) { fs.rmSync(folder, { recursive: true, force: true }); }
 
 function folders(stateDir) {
@@ -145,22 +151,34 @@ function folders(stateDir) {
 }
 
 export function recordActivity(stateDir, hook, now = Date.now()) {
-  const folder = folderOf(stateDir, hook.app, hook.id);
-  if (hook.event === 'SessionEnd') { removeFolder(folder); return; }
+  const folder = folderOf(stateDir, hook.app, hook.id), file = path.join(folder, 'state.json');
+  const locked = callback => withStateLock(folder, callback, { probe: () => null }); // no process start time: reading it costs every hook a quarter second
+  if (hook.event === 'SessionEnd') {
+    if (!fs.existsSync(folder)) return;
+    // Under the lock, so a hook that is still writing cannot put the record back.
+    try { locked(() => fs.rmSync(file, { force: true })); } catch { removeFolder(folder); }
+    removeIfEmpty(folder);
+    return;
+  }
   if (hook.event === 'SessionStart') {
     for (const old of folders(stateDir)) {
       try { if (fs.statSync(path.join(old, 'state.json')).mtimeMs < now - KEEP_MS) removeFolder(old); } catch { /* another hook is using it */ }
     }
   }
   if (hook.tool === 'Read' && !toolPaths(hook.input, hook.cwd).some(file => PLAN.test(slashes(file)))) return;
+  // A slow hook can finish after its conversation closed, and must not bring the record back.
+  const closed = () => !OPENING_EVENTS.has(hook.event) && !fs.existsSync(file);
+  if (closed()) return;
   ensureStateDirectory(folder);
-  withStateLock(folder, () => {
+  if (locked(() => {
+    if (closed()) return true;
     let record;
     try { record = load(folder); } catch { record = { app: hook.app, id: hook.id, cwd: '', state: 'idle', files: [], subagents: [] }; }
     apply(record, hook, now);
     record.updated_at = now;
-    replaceTextSync(path.join(folder, 'state.json'), JSON.stringify(record));
-  }, { probe: () => null }); // no process start time: reading it costs every hook a quarter second
+    replaceTextSync(file, JSON.stringify(record));
+    return false;
+  })) removeIfEmpty(folder);
 }
 
 /** Read the checked-out branch without running git. A worktree's .git is a file naming its real folder. */

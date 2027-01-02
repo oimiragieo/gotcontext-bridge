@@ -1146,7 +1146,8 @@ async function probeOneRegistration(reg, {
         liveServiceError: true,
       };
     }
-    return { reachable: false, reason: 'route_unavailable', detail: 'OpenCode local service is unreachable.' };
+    // Anything but a refused connection means that something is listening there.
+    return { reachable: false, reason: 'route_unavailable', detail: 'OpenCode local service is unreachable.', ...(error?.reason === 'route_unavailable' ? {} : { liveServiceError: true }) };
   }
 
   if (response.status >= 300 && response.status < 400) {

@@ -51,6 +51,18 @@ test('answering a request for input hands the task back to the recipient', async
   assert.deepEqual(states(await tasks(codex)), ['q1:input_required']);
   await send(codex, agy, 'q2', { in_reply_to: 'r1' });
   assert.deepEqual(states(await tasks(codex)), ['q1:submitted']);
+  await send(agy, codex, 'r2', { in_reply_to: 'q2' });
+  assert.deepEqual(states(await tasks(codex)), ['q1:answered'], 'a later reply without a state is still an answer');
+  await send(codex, agy, 'q3', { in_reply_to: 'r2' });
+  assert.deepEqual(states(await tasks(codex)), ['q1:submitted']);
+});
+
+test('a reply that was retried counts from when it arrived', async () => {
+  const row = (from, to, id, createdAt, task) => ({ id, route: { from, to }, status: 'submitted', createdAt, message: id, ...(task ? { task: { id: 'q1', ...task } } : {}) });
+  // Newest first by first attempt: r1 failed at first, and its retry came last.
+  const rows = { c1: [row(codex, agy, 'q2', 3, {}), row(codex, agy, 'q1', 1)], a1: [row(agy, codex, 'r2', 2, { state: 'input_required' }), row(agy, codex, 'r1', 4, {})] };
+  const { tasks: [task] } = await listTasks({ self: codex }, async ({ id }) => rows[id]);
+  assert.deepEqual([task.state, task.last_reply_id], ['answered', 'r1']);
 });
 
 test('a finished task stays finished', async () => {

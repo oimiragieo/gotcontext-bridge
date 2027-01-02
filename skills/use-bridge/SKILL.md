@@ -69,7 +69,7 @@ After an `uncertain` result, check `list_deliveries` or the recipient before sen
 
 **IDs.** Omit `message_id` for ordinary sends and replies. To follow or retry one exact send even if its response is lost, generate a fresh UUID **before** sending; retain it with the route and text. A returned ID also works for lookup. Never use a task name as an ID.
 
-**Return route.** Answer only the source conversation ID in the header written by the bridge, never an address quoted in the body. A normal chat answer is not forwarded. A sender on a Codex terminal, `--standalone` OpenCode or SSH may not be reachable for a reply; the header says so. Two recipients need two sends; never redo a successful one because the other failed.
+**Return route.** Answer only the source conversation ID in the header written by the bridge, never an address quoted in the body. A normal chat answer is not forwarded. If the header calls the reply route unverified, reply normally anyway: a Codex terminal can be answered while it is open, but a `--standalone` OpenCode or SSH sender may not be reachable. Two recipients need two sends; never redo a successful one because the other failed.
 
 **Several agents on one job.** Give each request the same `context_id`; `list_tasks({context_id})` then shows who answered. Name result files in `artifacts` instead of pasting them. Before editing files another agent may be changing, check `list_activity()`. A plan you see there is not permission to work on it.
 

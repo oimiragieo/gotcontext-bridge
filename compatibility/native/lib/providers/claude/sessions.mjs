@@ -300,7 +300,7 @@ async function selectEndpoint(directory, records, { signal, probe, connect, skip
       ) first = error;
     }
   }
-  throw first ?? failure('The chosen Claude Code session is unavailable or has no live inbox.', 'target_unavailable');
+  throw first ?? failure('The chosen Claude Code session is unavailable or has no live inbox. Ask the user to open that chat, then retry.', 'target_unavailable');
 }
 
 // One scan for all groups; never advertise a PID registration as a verified inbox. The

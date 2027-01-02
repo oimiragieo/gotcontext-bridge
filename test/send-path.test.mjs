@@ -546,6 +546,24 @@ test('a reply is linked to the request it answers, and the requester can list it
   assert.deepEqual([task.task_id, task.state, task.last_reply_id], ['ask', 'completed', 'answer']);
 });
 
+test('a retry that repeats only the ID, route and text keeps the task it answers', nativeOnly, async t => {
+  const setup = await codexToClaude(t);
+  const live = setup.record.messagingSocketPath, route = { from: { kind: 'claude', id: setup.record.sessionId }, to: { kind: 'codex', id: setup.owner } };
+  const ledger = createSession({ stateDir: setup.stateDir, threadId: `claude:${setup.record.sessionId}`, cwd: setup.cwd });
+  recordMessage(ledger, { id: 'ask', direction: 'to_codex', message: 'Please check the build', route, task: { contextId: 'job' } });
+  finishMessage(ledger, 'ask', { status: 'submitted', route });
+  const artifacts = [{ name: 'log', uri: 'C:/log.txt' }];
+  recordMessage(ledger, { id: 'other', direction: 'to_codex', message: 'Another request', route });
+  finishMessage(ledger, 'other', { status: 'submitted', route });
+  setup.writeRecord({ messagingSocketPath: missingSocket() });
+  for (const message_id of ['moved', 'answer']) await rejection(setup.send({ in_reply_to: 'ask', task_state: 'completed', artifacts, message_id }));
+  setup.writeRecord({ messagingSocketPath: live });
+  const moved = await setup.send({ in_reply_to: 'other', message_id: 'moved', retry_failed: true });
+  assert.deepEqual(moved.delivery.task, { task_id: 'other', in_reply_to: 'other' }, 'what was said about one task never moves to another');
+  const sent = await setup.send({ message_id: 'answer', retry_failed: true });
+  assert.deepEqual(sent.delivery.task, { task_id: 'ask', in_reply_to: 'ask', state: 'completed', context_id: 'job', artifacts });
+});
+
 test('send finds the one open conversation a hint describes, and refuses to guess', nativeOnly, async t => {
   const setup = await codexToClaude(t, { listsThreads: true });
   const named = args => executeBridgeTool('send', { app: 'claude', message: 'Hello', ...args }, { ...setup.context, confirmRecipient: true });

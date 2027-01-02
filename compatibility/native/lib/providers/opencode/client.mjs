@@ -377,20 +377,15 @@ async function collectAllChannelSessions({
   const seenIds = new Set();
   const failures = [...(discovered.issues ?? [])];
   const warnings = new Set();
+  const channelFailures = [];
   let succeededChannels = 0;
-  let channelFailed = false;
   let hasMore = false;
 
-  for (let index = 0; index < all.length; index++) {
+  for (const reg of all) {
     throwIfStopped(signal);
-    const reg = all[index];
-    if (conversations.length >= limit) {
-      if (isLive(all.slice(index))) hasMore = true;
-      break;
-    }
     if (!isLive([reg])) {
       failures.push(failure(
-        'OpenCode local service registration refers to a process that is no longer running.',
+        'OpenCode is not running. Start OpenCode v2 (without --standalone), then retry.',
         'route_unavailable',
         { deliveryUnknown: false },
       ));
@@ -413,20 +408,15 @@ async function collectAllChannelSessions({
       for (const entry of page.rawItems) {
         if (isHiddenOrInvalidSession(entry)) continue;
         if (seenIds.has(entry.id)) continue;
-        if (conversations.length < limit) {
-          seenIds.add(entry.id);
-          conversations.push(normalizeSessionEntry(entry, page.activeMap));
-        } else {
-          hasMore = true;
-          break;
-        }
+        seenIds.add(entry.id);
+        conversations.push(normalizeSessionEntry(entry, page.activeMap));
       }
     } catch (error) {
       throwIfStopped(signal);
       if (isStopError(error)) throw error;
       if (error?.reason === 'access_denied') throw error;
       failures.push(error);
-      channelFailed = true;
+      channelFailures.push(error);
     }
   }
 
@@ -437,10 +427,14 @@ async function collectAllChannelSessions({
     );
   }
 
+  // Each service lists its own newest sessions first; the limit keeps the newest of all.
+  if (succeededChannels > 1) conversations.sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0));
+  if (conversations.splice(limit).length) hasMore = true;
+
   if ((discovered.issues?.length ?? 0) > 0) {
     warnings.add(OPENCODE_REGISTRATION_ISSUES_WARNING);
   }
-  if (channelFailed) {
+  if (channelFailures.length) {
     warnings.add('Some OpenCode service channels could not be queried; results may be incomplete.');
   }
   if (hasMore) {
@@ -448,7 +442,10 @@ async function collectAllChannelSessions({
   }
 
   annotateDiag({ counts: { returned: conversations.length } });
-  return { conversations, nextCursor: null, warnings: [...warnings] };
+  // route_unavailable means closed, with no session to hide. A running service that failed may hide one.
+  const issues = [...(discovered.issues ?? []), ...channelFailures].map(error => (
+    { source: 'opencode', reason: error?.liveServiceError ? 'route_unverified' : error?.reason ?? 'route_unverified' }));
+  return { conversations, nextCursor: null, warnings: [...warnings], ...(issues.length ? { issues } : {}) };
 }
 
 /**
