@@ -707,7 +707,8 @@ test('a chat that missed a slot that moved up is told once it can be reached aga
   await book({}, 'missed');
   setup.link.down = true;
   await book({ action: 'release' }, 'holder');
-  await wait(() => setup.link.refused && !listBookings(setup.stateDir).some(b => b.claimed));
+  // The chat holds the slot while it is being told; only the saved booking shows when that is over.
+  await wait(() => setup.link.refused && !fs.readFileSync(path.join(setup.stateDir, 'resources', 'bookings.json'), 'utf8').includes('"claimed"'));
   const now = Date.now;
   t.mock.method(Date, 'now', () => now() + CHECK_IN_MS + 1000);
   setup.link.down = false;
