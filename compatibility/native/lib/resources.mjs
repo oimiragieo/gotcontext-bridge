@@ -76,35 +76,41 @@ const view = (b, now) => ({ booking_id: b.id, resource: b.resource, share: b.sha
   holder: { app: b.app, id: b.owner }, purpose: b.purpose, start: b.start, end: b.end });
 const owns = (holder, resource) => b => b.app === holder.app && b.owner === holder.id && b.resource === resource;
 
+/** Ends a call by this chat: it can hear its new time now, so its booking may move up, and it holds the slot if that has started.
+ * While it still waits, its time is fixed if it cannot be told later. */
+function answer(bookings, mine, fixed, now) {
+  const before = bookings.find(mine);
+  if (waits(before, now)) before.fixed = false; else before.claimed = true;
+  const live = settle(bookings, now), own = live.find(mine);
+  if (waits(own, now)) own.fixed = fixed; else own.claimed = true;
+  return live;
+}
+
 /** Books the first free slot. Repeating the call returns the same booking and claims it once its time has come. */
 export function bookResource(stateDir, holder, { resource, minutes = 30, share = 100, purpose = '', start_in_minutes = 0, fixed = false }, now = Date.now()) {
   const name = resource.toLowerCase(), mine = owns(holder, name), from = now + start_in_minutes * MINUTE;
   const all = update(stateDir, now, bookings => {
-    const known = bookings.find(mine);
-    if (known) { if (known.start <= now) known.claimed = true; else known.fixed = fixed; return; }
+    if (bookings.some(mine)) return answer(bookings, mine, fixed, now);
     if (bookings.length >= MAX_BOOKINGS) throw failure('The resource calendar is full. Release bookings you no longer need.', 'server_busy');
     const wanted = { id: randomUUID(), resource: name, share, app: holder.app, owner: holder.id,
       purpose: sanitizeSingleLine(purpose, 160, ''), from, start: from, end: from + minutes * MINUTE };
     const start = firstFit(wanted, bookings, from);
-    bookings.push({ ...wanted, start, end: start + minutes * MINUTE });
-    const live = settle(bookings, now), own = live.find(mine); // It may take over a slot that was missed.
-    if (own.start <= now) own.claimed = true; else own.fixed = fixed;
-    return live;
+    return answer([...bookings, { ...wanted, start, end: start + minutes * MINUTE }], mine, fixed, now);
   });
   return view(all.find(mine), now);
 }
 
 /** More time, unless that makes someone wait longer. */
-export function extendBooking(stateDir, holder, { resource, minutes = 30 }, now = Date.now()) {
+export function extendBooking(stateDir, holder, { resource, minutes = 30, fixed = false }, now = Date.now()) {
   const mine = owns(holder, resource.toLowerCase());
   return view(update(stateDir, now, bookings => {
     const known = bookings.find(mine);
     if (!known) throw failure(`You have no booking for ${resource}. Book it again.`, 'invalid_argument');
     known.end += minutes * MINUTE;
-    if (!waits(known, now)) known.claimed = true;
     if (firstFit(known, bookings.filter(b => b !== known), known.start) !== known.start) {
       throw failure('Not extended: another agent has it booked next. Finish on time, or release and book again.', 'target_busy');
     }
+    return answer(bookings, mine, fixed, now);
   }).find(mine), now);
 }
 

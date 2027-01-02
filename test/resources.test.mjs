@@ -159,6 +159,25 @@ test('a chat that cannot be told gets an idle missed slot now, and a later loss 
   assert.deepEqual(starts(T + 35 * MIN), { ben: 90 });
 });
 
+for (const [action, again] of [['book', bookResource], ['extend', extendBooking]]) {
+  test(`${action}: a chat that can be told again moves up and holds the slot it is told is its own`, t => {
+    const { root, book } = calendar(t);
+    book(ann, { minutes: 60 }); book(ben, { minutes: 60, fixed: true });
+    releaseResource(root, ann, 'gpu:0', T + 5 * MIN);
+    assert.equal(again(root, ben, { resource: 'gpu:0', minutes: 15 }, T + 10 * MIN).state, 'active');
+    book(cat, {}, T + 11 * MIN);
+    assert.deepEqual(listBookings(root, T + 20 * MIN).filter(b => b.state === 'active').map(b => b.holder.id), ['ben']);
+  });
+
+  test(`${action}: a chat that can no longer be told keeps the time it is given`, t => {
+    const { root, book, starts } = calendar(t);
+    book(ann, { minutes: 60 }); book(ben, { minutes: 30 });
+    again(root, ben, { resource: 'gpu:0', minutes: 15, fixed: true }, T + 1 * MIN);
+    releaseResource(root, ann, 'gpu:0', T + 5 * MIN);
+    assert.deepEqual(starts(T + 5 * MIN), { ben: 60 });
+  });
+}
+
 test('a missed slot is not lost to a booking that could not use it', t => {
   const { book, starts } = calendar(t);
   book(ann, { minutes: 10 }); book(ben, { minutes: 60 }); book(cat, { start_in_minutes: 600 });
@@ -174,12 +193,12 @@ test('a clock that is wrong for a moment does not shorten a running booking', t 
 
 test('whatever happens, nobody who was told "yours" loses it early, and no resource passes 100 percent', t => {
   const people = ['a', 'b', 'c', 'd'].map(id => ({ app: 'claude', id }));
-  for (let seed = 1; seed <= 8; seed++) {
+  for (let seed = 1; seed <= 16; seed++) {
     const { root } = calendar(t), told = new Map();
     let now = T, state = seed * 7919;
     const pick = n => (state = (state * 48271) % 2147483647) % n;
     for (let step = 0; step < 30; step++) {
-      const who = people[pick(4)], resource = pick(4) ? 'gpu:0' : 'gpu', action = pick(8);
+      const who = people[pick(4)], resource = pick(4) ? 'gpu:0' : 'gpu', action = pick(9);
       const book = (holder, name) => {
         const b = bookResource(root, holder, { resource: name, minutes: 10 + pick(50), share: pick(3) ? 100 : 50, fixed: pick(4) === 0 }, now);
         if (b.state === 'active') told.set(b.booking_id, b);
@@ -192,6 +211,10 @@ test('whatever happens, nobody who was told "yours" loses it early, and no resou
         if (pick(2)) { told.set(slot.booking_id, slot); continue; }
         if (pick(2)) book(slot.holder, slot.resource); // The chat looks for itself while its notice is failing.
         unclaimSlot(root, slot.booking_id, now);
+      }
+      else if (action === 8) {
+        try { const b = extendBooking(root, who, { resource, minutes: 5, fixed: pick(4) === 0 }, now); if (b.state === 'active') told.set(b.booking_id, b); }
+        catch (error) { assert.match(error.message, /^(You have no booking|Not extended)/); }
       }
       else now += (action === 6 ? 6 : 25) * MIN;
       const active = listBookings(root, now).filter(b => b.state === 'active'), ids = active.map(b => b.booking_id);
