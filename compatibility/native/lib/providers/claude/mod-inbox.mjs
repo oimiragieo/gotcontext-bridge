@@ -9,7 +9,8 @@ import { ensureStateDirectory, resolveStateDirectory } from '../../state-directo
 import { readJsonWithRetry, replaceTextSync, waitForSharingRetry } from '../../state-files.mjs';
 import { processAlive, withStateLockAsync } from '../../state-lock.mjs';
 import { errorOutcome, failure } from '../../outcome.mjs';
-import { finishMessage, ledgerAt } from '../../store.mjs';
+import { finishMessage } from '../../call-store.mjs';
+import { ledgerAt } from '../../store.mjs';
 import { ledgerIdOf } from '../../tasks.mjs';
 
 // The registration is an address only. The native window's existing private inbox token
@@ -25,6 +26,9 @@ const POLL_MS = 8_000;
 // The 30-second watchdog normally hands off first, but a pending caller proof can defer it.
 const LEASE_MS = 40_000;
 const HANDOFF_RETRY_MS = [250, 1_000];
+const REPORT_MS = 3_000;
+const CLOSED = 'The Claude chat closed or was cleared before it confirmed taking this message, so it was probably not read.';
+const NOT_PASSED_ON = 'The Claude chat stopped taking bridge messages, and passing this one to its own inbox failed or was not confirmed. Check the chat before sending again.';
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const badState = () => failure('The Claude mod inbox registration could not be verified.', 'state_unavailable');
 const uncertain = () => failure('The Claude receiver did not confirm the handoff. Inspect the receiving chat before sending again.',
@@ -201,14 +205,19 @@ export function createClaudeModInbox(stateDir, endpoint) {
     return true;
   }
 
-  // Best effort: a killed server reports nothing. The route names this chat, so no other chat's record can match.
-  function reportLost() {
-    for (const { ref } of lost) {
+  // Best effort and bounded: a killed server reports nothing, and a busy record keeps its handoff.
+  // The route names this chat, so no other chat's record can match.
+  async function reportLost() {
+    const until = performance.now() + REPORT_MS, busy = new Set();
+    for (const { ref, error } of lost) {
+      if (performance.now() >= until) return;
       try {
-        finishMessage(ledgerAt({ stateDir, threadId: ledgerIdOf(ref.from) }), ref.id, { status: 'uncertain',
-          route: { from: ref.from, to: { kind: 'claude', id: endpoint.sessionId } },
-          error: 'The Claude chat closed or was cleared before it confirmed taking this message, so it was probably not read.' });
-      } catch { /* An older sender names no record, and a missing or locked one keeps its handoff. */ }
+        const ledger = ledgerAt({ stateDir, threadId: ledgerIdOf(ref.from) });
+        if (busy.has(ledger.stateFile) || !fs.existsSync(ledger.stateFile)) continue;
+        await finishMessage(ledger, ref.id, { status: 'uncertain', error,
+          route: { from: ref.from, to: { kind: 'claude', id: endpoint.sessionId } } })
+          .catch(failed => { if (failed.reason === 'state_busy') busy.add(ledger.stateFile); });
+      } catch { /* An older sender names no record. */ }
     }
   }
 
@@ -236,7 +245,7 @@ export function createClaudeModInbox(stateDir, endpoint) {
             catch { return; } // Shutdown interrupted the backoff.
           }
         }
-        if (!handed) lost.push(slot);
+        if (!handed) lost.push({ ref: slot.ref, error: NOT_PASSED_ON });
         remove(slot);
       }
     }
@@ -416,16 +425,15 @@ export function createClaudeModInbox(stateDir, endpoint) {
           await drain(forward, signal, exposedId);
         }
         closed = true;
-        lost.push(...[...queue].filter(slot => !slot.taken && slot.text !== undefined));
+        lost.push(...[...queue].filter(slot => !slot.taken && slot.text !== undefined).map(({ ref }) => ({ ref, error: CLOSED })));
         queue.clear();
         queueBytes = 0;
-        reportLost();
         if (!startup) return;
         try { await startup; } catch { return; }
         server.close();
         for (const socket of sockets) socket.destroy();
-        if (!published || signal?.aborted) return;
         try {
+          if (!published || signal?.aborted) return;
           await withStateLockAsync(dir, () => {
             if (registration(dir, endpoint.pid, { signal })?.generation === generation) {
               const file = path.join(dir, `${endpoint.pid}.json`);
@@ -442,6 +450,8 @@ export function createClaudeModInbox(stateDir, endpoint) {
         } catch (error) {
           if (signal?.aborted) return;
           throw error;
+        } finally {
+          if (lost.length) await Promise.race([reportLost(), timers.setTimeout(REPORT_MS)]);
         }
       })();
     },

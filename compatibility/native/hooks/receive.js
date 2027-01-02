@@ -34,6 +34,7 @@ async function callInbox($, run, args) {
 // Keep the same close intent and instance across a lost reply. A later binding gets a new instance.
 async function closeInbox($, run, args = { action: "discard" }) {
   if (!run?.server) return;
+  if (args.action === "discard" && run.unsubmittedId) args = { action: "discard", id: run.unsubmittedId };
   const binding = { server: run.server, sessionId: run.sessionId, instance: run.instance };
   run.closePending = args;
   run.server = null;
