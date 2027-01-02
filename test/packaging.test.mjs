@@ -74,9 +74,9 @@ function unzipStored(buffer) {
 test('canonical Agent Plugins metadata generates the checked-in native adapters and exact runtime subtree', () => {
   const bundle = checkManifests(root);
   assert.equal(bundle.manifest.name, 'gotcontext-bridge');
-  assert.equal(bundle.manifest.version, '3.2.0');
+  assert.equal(bundle.manifest.version, '3.2.1');
   assert.equal(bundle.packageJson.name, 'gotcontext-bridge');
-  assert.equal(bundle.packageJson.version, '3.2.0');
+  assert.equal(bundle.packageJson.version, '3.2.1');
   assert.equal(bundle.manifest.$schema, PLUGIN_SCHEMA);
   assert.equal(bundle.mcp.$schema, MCP_SCHEMA);
   assert.equal(bundle.files['.codex-plugin/plugin.json'].name, bundle.manifest.name);

@@ -139,11 +139,11 @@ Apps list their saved conversations as well as the ones on screen. Every listed 
 
 `send` without `target_id` delivers only to a conversation with `open: true`.
 
-`list_conversations({ app: "codex" })` merges Desktop and daemon discovery (`source` is discovery origin, not current client). `send({ app: "codex", transport })` selects:
+`list_conversations({ app: "codex" })` merges Desktop and daemon discovery (`source` is discovery origin, not current client). On Windows with no daemon running, it lists the open sessions that have a name or are on the status board. `send({ app: "codex", transport })` selects:
 
-- `auto` *(default)*: sends to a loaded daemon thread, uses the Codex queue for a thread open in another Codex process (Windows), or falls back to Desktop if the thread is absent from the daemon. Refuses a thread that is not open.
+- `auto` *(default)*: sends to a loaded daemon thread, uses the Codex queue for a thread open in another Codex process (Windows), or falls back to Desktop if the thread is absent from the daemon. With no daemon and no Desktop, it uses the queue of a session that is open (Windows). Refuses a thread that is not open.
 - `desktop`: local Codex Desktop app-tools pipe only.
-- `terminal`: daemon or `codex queue` (a first message needs the daemon or Desktop to check the recipient; the queue requires an exact UUID target, no NUL bytes, and at most 16,000 UTF-16 units including the bridge wrapper).
+- `terminal`: daemon or `codex queue` (a first message needs the daemon, Desktop or, on Windows, an open session to check the recipient; the queue requires an exact UUID target, no NUL bytes, and at most 16,000 UTF-16 units including the bridge wrapper).
 
 Set `GOTCONTEXT_BRIDGE_DAEMON=off` to disable daemon/queue routes, or set `GOTCONTEXT_BRIDGE_CODEX_BIN` to the local path of `codex.exe`.
 
