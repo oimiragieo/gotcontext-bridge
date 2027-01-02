@@ -8,7 +8,7 @@ import { Worker } from 'node:worker_threads';
 import test from 'node:test';
 import {
   defaultStateDir, createSession, getSession, loadSession, readSession, updateSession,
-  recordMessage, finishMessage, getMessages, withStateLock, withStateLockAsync, allocateOrder, retryableFailure,
+  recordMessage, finishMessage, getMessages, withStateLock, allocateOrder, retryableFailure,
 } from '../lib/store.mjs';
 import * as calls from '../lib/call-store.mjs';
 import { CallDeadlineError, startCall } from '../lib/call-time.mjs';

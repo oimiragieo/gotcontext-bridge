@@ -16,7 +16,7 @@ import { createClaudeModInbox } from '../lib/providers/claude/mod-inbox.mjs';
 import { canonicalClaudeSocket, resolveClaudeCaller } from '../lib/providers/claude/sessions.mjs';
 import { executeBridgeTool, shouldReportTerminalUnavailable } from '../lib/bridge-service.mjs';
 import { currentTraceId, readDiagnosticEvents, runWithDiagContext } from '../lib/diagnostics.mjs';
-import { ABNORMAL_CLOSE, DaemonUnavailableError, NOT_RUNNING_MESSAGE, openDaemon, queueToTerminalThread, readDaemonVersions, TerminalNotLoadedError } from '../lib/providers/codex/daemon.mjs';
+import { DaemonUnavailableError, NOT_RUNNING_MESSAGE, openDaemon, queueToTerminalThread, readDaemonVersions, TerminalNotLoadedError } from '../lib/providers/codex/daemon.mjs';
 import { publishCodexHost } from '../lib/providers/codex/host.mjs';
 import { codexProvider } from '../lib/providers/codex/index.mjs';
 import { FrameDecoder } from '../lib/providers/codex/ws-jsonrpc.mjs';

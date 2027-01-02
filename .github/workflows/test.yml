@@ -1,11 +1,11 @@
 name: Native bridge tests
+# Not on push to main: a release checks that main's tree is the one its pull request tested.
 on:
-  push:
-    branches: [main, dev]
   pull_request:
+  workflow_dispatch:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

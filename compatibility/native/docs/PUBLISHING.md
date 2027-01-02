@@ -10,15 +10,16 @@ Agent Plugins 1.0 cannot express native `env_vars`. The separate portable archiv
 
 ## Validate the candidate
 
-The Git marketplaces install the generated runtime from `main`, so a commit there is already a release. Prepare the release as a candidate commit on `dev`: the version bump, the synchronized generated runtime and the release notes. Pushing `dev` runs CI, which tests and packages on Windows and macOS across Node.js 20, 24 and 26; a candidate with failing CI is not published. Nothing reaches `main` or a tag until every gate below passes on that exact commit.
+The Git marketplaces install the generated runtime from `main`, so a commit there is already a release. Prepare the release as a pull request whose branch contains the current `main`: the change, the version bump and the synchronized generated runtime. Its CI tests and packages on Windows and macOS across Node.js 20, 24 and 26; a candidate with failing CI is not published. CI does not run again on `main`. Nothing reaches `main` or a tag until every gate below passes on that exact commit.
 
 Run the gates in a fresh, clean checkout of the candidate so the tested tree and the uploaded assets cannot come from different revisions. On Windows PowerShell, for example:
 
 ```powershell
 $version = 'X.Y.Z' # Replace with the version being released.
 $tag = "v$version"
-git fetch --no-tags origin refs/heads/dev
-if ($LASTEXITCODE -ne 0) { throw 'Could not fetch dev from origin' }
+$pr = 0 # Replace with the pull request number.
+git fetch --no-tags origin "refs/pull/$pr/head"
+if ($LASTEXITCODE -ne 0) { throw 'Could not fetch the pull request from origin' }
 $candidate = git rev-parse --verify 'FETCH_HEAD^{commit}'
 if ($LASTEXITCODE -ne 0) { throw 'Could not resolve the candidate' }
 $checkout = "../bridge-release-$version"
@@ -52,7 +53,7 @@ The archives include runtime code, documentation, and the MIT license. They excl
 
 ## Publish the validated commit
 
-Only after every gate passes, move `main` to the candidate, then tag it. If `main` cannot fast-forward to the candidate, stop: a merge commit is a commit the gates did not test. An existing tag is never reused: if `$tag` exists locally or on `origin`, stop and inspect it.
+Only after every gate passes, merge the pull request, then tag the merge commit. Its files must be identical to the candidate's. If they differ, `main` moved after the tests: stop, run the workflow on `main` by hand (`gh workflow run test.yml --ref main`) and repeat the gates there. An existing tag is never reused: if `$tag` exists locally or on `origin`, stop and inspect it.
 
 ```powershell
 $localTag = git tag --list $tag
@@ -64,21 +65,27 @@ switch ($LASTEXITCODE) {
   2 { } # Successful query, no matching ref.
   default { throw 'Could not inspect tags on origin' }
 }
-git push origin "$($candidate):refs/heads/main"
-if ($LASTEXITCODE -ne 0) { throw 'main did not fast-forward to the candidate' }
-git tag -a $tag $candidate -m $tag
+gh pr merge $pr --merge --match-head-commit $candidate
+if ($LASTEXITCODE -ne 0) { throw 'Could not merge the tested candidate' }
+git fetch --no-tags origin refs/heads/main
+if ($LASTEXITCODE -ne 0) { throw 'Could not fetch main from origin' }
+$release = git rev-parse --verify 'FETCH_HEAD^{commit}'
+if ($LASTEXITCODE -ne 0) { throw 'Could not resolve main' }
+git diff --quiet $candidate $release
+if ($LASTEXITCODE -ne 0) { throw 'main differs from the tested candidate' }
+git tag -a $tag $release -m $tag
 if ($LASTEXITCODE -ne 0) { throw 'Could not create the tag' }
 git push origin "refs/tags/$tag"
 if ($LASTEXITCODE -ne 0) { throw 'Could not push the tag' }
 $remoteTag = git ls-remote --exit-code origin "refs/tags/$tag^{}"
 if ($LASTEXITCODE -ne 0) { throw 'Could not verify the published tag on origin' }
-if (($remoteTag -split "`t")[0] -ne $candidate) { throw 'The remote tag does not point to the candidate' }
+if (($remoteTag -split "`t")[0] -ne $release) { throw 'The remote tag does not point to the release commit' }
 ```
 
-From the same verified checkout, upload the three ZIPs and checksum file from the build the gates checked. Start the release notes with `# GotContext Bridge X.Y.Z`, using the version without the leading `v`. Give the GitHub release a separate title in the form `vX.Y.Z — User-visible change`.
+From the same verified checkout, upload the three ZIPs and checksum file from the build the gates checked. Write the release notes in a file outside the repository and start them with `# GotContext Bridge X.Y.Z`, using the version without the leading `v`. Give the GitHub release a separate title in the form `vX.Y.Z — User-visible change`.
 
 ```powershell
-$notesFile = "docs/releases/$tag.md"
+$notesFile = '<path to the release notes>'
 $releaseTitle = "$tag — <short description of this release’s main change>" # Replace the text in angle brackets.
 gh release create $tag `
   "dist/gotcontext-bridge-$version.zip" `

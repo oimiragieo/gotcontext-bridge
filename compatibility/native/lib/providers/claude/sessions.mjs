@@ -2,7 +2,6 @@ import { connect } from 'node:net';
 import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import fs from 'node:fs';
-import { performance } from 'node:perf_hooks';
 import { JSON_RETRY_MS, readJsonWithRetry } from '../../state-files.mjs';
 import { processAlive } from '../../state-lock.mjs';
 import { homedir } from 'node:os';
