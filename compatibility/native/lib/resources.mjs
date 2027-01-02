@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { failure } from './outcome.mjs';
 import { sanitizeSingleLine } from './peer-framing.mjs';
 import { ensureStateDirectory } from './state-directory.mjs';
-import { readBoundedJson, replaceTextSync } from './state-files.mjs';
+import { readJsonWithRetry, replaceTextSync } from './state-files.mjs';
 import { withStateLock } from './state-lock.mjs';
 
 const MINUTE = 60_000, MAX_BYTES = 256 * 1024, MAX_BOOKINGS = 200;
@@ -20,14 +20,14 @@ export const RESOURCE_NAME = '^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$';
 
 const folderOf = stateDir => path.join(stateDir, 'resources');
 const fileOf = stateDir => path.join(folderOf(stateDir), 'bookings.json');
-const unreadable = () => failure('The resource calendar could not be read. Delete resources/bookings.json in the bridge state directory to start an empty one.', 'state_unavailable');
+const unreadable = () => failure('The resource calendar could not be read. Retry once. If it stays unreadable, tell the user: resources/bookings.json in the bridge state directory is damaged, and deleting it clears every booking.', 'state_unavailable');
 const validate = value => {
   if (!Array.isArray(value) || !value.every(b => b && ['id', 'resource', 'app', 'owner', 'purpose'].every(key => typeof b[key] === 'string') &&
       ['share', 'start', 'end', 'from'].every(key => Number.isSafeInteger(b[key])))) throw unreadable();
   return value;
 };
 function load(stateDir) {
-  try { return readBoundedJson(fileOf(stateDir), MAX_BYTES, { invalid: unreadable, validate }); }
+  try { return readJsonWithRetry(fileOf(stateDir), MAX_BYTES, { invalid: unreadable, validate }); }
   catch (error) { if (error.code === 'ENOENT') return []; throw error; }
 }
 
@@ -42,15 +42,20 @@ function firstFit(wanted, others, from) {
   return [from, ...near.map(other => other.end)].sort((a, b) => a - b).find(fits);
 }
 
-/** Drops what ended or was never claimed, then moves the waiting ones up in the order they booked. */
+const waits = (b, now) => !b.claimed && b.start > now;
+
+/** Drops what ended or was never taken up while someone else waits for it, then moves waiting bookings up.
+ * A booking only ever moves to an earlier time, so nobody waits longer than they were told. */
 function settle(bookings, now) {
-  const live = bookings.filter(b => b.end > now && (b.claimed || now < b.start + CHECK_IN_MS));
-  const placed = live.filter(b => b.start <= now);
-  for (const waiting of live.filter(b => b.start > now)) {
-    const start = firstFit(waiting, placed, Math.max(now, waiting.from));
-    waiting.end += start - waiting.start;
+  let live = bookings.filter(b => b.end > now);
+  live = live.filter(b => b.claimed || now < b.start + CHECK_IN_MS || !live.some(other => waits(other, now) && meets(other.resource, b.resource)));
+  // The clock was set back: what is in use stays in use.
+  for (const b of live) if (b.claimed && b.start > now) { b.end -= b.start - now; b.start = now; }
+  for (const waiting of live.filter(b => waits(b, now)).sort((a, b) => a.start - b.start)) {
+    const start = firstFit(waiting, live.filter(b => b !== waiting), Math.max(now, waiting.from));
+    if (!(start < waiting.start)) continue;
+    waiting.end -= waiting.start - start;
     waiting.start = start;
-    placed.push(waiting);
   }
   return live;
 }
@@ -59,14 +64,13 @@ function update(stateDir, now, change) {
   const folder = folderOf(stateDir);
   ensureStateDirectory(folder);
   return withStateLock(folder, () => {
-    const bookings = settle(load(stateDir), now), next = change(bookings) ?? bookings;
-    settle(next, now);
+    const bookings = settle(load(stateDir), now), next = settle(change(bookings) ?? bookings, now);
     replaceTextSync(fileOf(stateDir), JSON.stringify(next));
     return next;
   }, { probe: () => null });
 }
 
-const view = (b, now) => ({ booking_id: b.id, resource: b.resource, share: b.share, state: b.start <= now ? 'active' : 'waiting',
+const view = (b, now) => ({ booking_id: b.id, resource: b.resource, share: b.share, state: waits(b, now) ? 'waiting' : 'active',
   holder: { app: b.app, id: b.owner }, purpose: b.purpose, start: b.start, end: b.end });
 const owns = (holder, resource) => b => b.app === holder.app && b.owner === holder.id && b.resource === resource;
 
@@ -91,12 +95,11 @@ export function extendBooking(stateDir, holder, { resource, minutes = 30 }, now 
   return view(update(stateDir, now, bookings => {
     const known = bookings.find(mine);
     if (!known) throw failure(`You have no booking for ${resource}. Book it again.`, 'invalid_argument');
-    const before = new Map(bookings.map(b => [b.id, b.start]));
     known.end += minutes * MINUTE;
-    if (known.start <= now) known.claimed = true;
-    settle(bookings, now);
-    const delayed = bookings.find(b => b.start > before.get(b.id));
-    if (delayed) throw failure(`Not extended: ${delayed.app} has ${delayed.resource} booked next (${delayed.purpose || 'no purpose given'}). Finish on time, or release and book again.`, 'target_busy');
+    if (!waits(known, now)) known.claimed = true;
+    if (firstFit(known, bookings.filter(b => b !== known), known.start) !== known.start) {
+      throw failure('Not extended: another agent has it booked next. Finish on time, or release and book again.', 'target_busy');
+    }
   }).find(mine), now);
 }
 
@@ -110,15 +113,29 @@ export function releaseResource(stateDir, holder, resource, now = Date.now()) {
   return released;
 }
 
-export const listBookings = (stateDir, now = Date.now()) => settle(load(stateDir), now).sort((a, b) => a.start - b.start).map(b => view(b, now));
+export function listBookings(stateDir, now = Date.now()) {
+  const saved = load(stateDir), starts = new Map(saved.map(b => [b.id, b.start]));
+  let current = settle(saved, now);
+  // A slot that starts early must be saved, or its time to be taken up would never begin.
+  if (current.some(b => b.start < starts.get(b.id))) current = update(stateDir, now, () => {});
+  return current.sort((a, b) => a.start - b.start).map(b => view(b, now));
+}
 
-/** Resolves when the slot has started, or to undefined when the booking is gone. */
-export async function slotStarted(stateDir, id, { everyMs = 2000 } = {}) {
-  for (;;) {
-    const found = listBookings(stateDir).find(b => b.booking_id === id);
-    if (!found || found.state === 'active') return found;
-    await sleep(everyMs, undefined, { ref: false });
+/** Takes up a slot that has started. Only one caller ever gets it, so its chat is told once. */
+export function claimSlot(stateDir, id, now = Date.now()) {
+  let mine;
+  if (listBookings(stateDir, now).some(b => b.booking_id === id && b.state === 'active')) {
+    update(stateDir, now, bookings => {
+      const found = bookings.find(b => b.id === id && !b.claimed && b.start <= now);
+      if (found) { found.claimed = true; mine = view(found, now); }
+    });
   }
+  return mine;
+}
+
+/** The chat could not be told, so its slot is open to the next one again. */
+export function unclaimSlot(stateDir, id, now = Date.now()) {
+  update(stateDir, now, bookings => { const found = bookings.find(b => b.id === id); if (found) delete found.claimed; });
 }
 
 /** How busy the processor is right now, including work nobody booked. */

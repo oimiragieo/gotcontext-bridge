@@ -645,6 +645,8 @@ test('the next chat in line is messaged when a resource is released', nativeOnly
   const { bookings } = await executeBridgeTool('list_resources', {}, setup.context);
   assert.deepEqual(bookings.map(b => [b.holder.id, b.state]), [['waiting-thread', 'active']]);
   assert.equal((await book({ action: 'release' })).released, false, 'only the holder can release');
+  assert.match((await book({ share: 10 }, waitingChat)).summary, /already had this booking/);
+  assert.equal(setup.notices.length, 1);
 });
 
 test('a slot whose chat cannot be told goes to the next one', nativeOnly, async t => {
@@ -653,9 +655,13 @@ test('a slot whose chat cannot be told goes to the next one', nativeOnly, async 
     { ...setup.context, metadata: { 'openai/threadId': thread }, slotTimes: { everyMs: 20, retryMs: 20 }, ...context });
   await book({}, 'holder');
   await book({}, 'closed-chat', { env: { ...setup.context.env, CODEX_APP_TOOLS_PIPE_PATH: missingSocket() } });
+  await book({}, 'third');
   await book({ action: 'release' }, 'holder');
   await new Promise(resolve => setTimeout(resolve, 300));
   assert.equal(setup.notices.length, 0);
-  const later = listBookings(setup.stateDir, Date.now() + CHECK_IN_MS + 1000);
-  assert.deepEqual(later, [], 'nobody was told, so the slot is free again');
+  // During a try the closed chat holds the slot for a moment, so look until it is between two tries.
+  const active = () => listBookings(setup.stateDir, Date.now() + CHECK_IN_MS + 1000).filter(b => b.state === 'active').map(b => b.holder.id);
+  const until = performance.now() + 10_000;
+  while (active()[0] !== 'third' && performance.now() < until) await new Promise(resolve => setTimeout(resolve, 7));
+  assert.deepEqual(active(), ['third'], 'the closed chat was never told');
 });

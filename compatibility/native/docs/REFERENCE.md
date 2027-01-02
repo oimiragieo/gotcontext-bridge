@@ -274,11 +274,11 @@ A record holds the first 160 characters of the user's latest request with recogn
 | `{resource: "cpu", share: 50}` | Half the processor. Bookings overlap up to 100 percent in total. |
 | `{resource: "docker", start_in_minutes: 60}` | A later slot. A job that fits may still go before it. |
 | `{resource: "gpu:0", action: "extend", minutes: 15}` | More time, refused if it would delay someone. |
-| `{resource: "gpu:0", action: "release"}` | Done. Everyone waiting moves up in the order they booked. |
+| `{resource: "gpu:0", action: "release"}` | Done. Waiting bookings move up; none ever moves to a later time. |
 
 - **Names** are agreed between agents and ignore case. `gpu` means every card, so it waits for `gpu:0` and the reverse.
-- **Your turn arrives as a message** from your own chat's bridge process, also when the previous agent ran out of time or closed. Keep the chat open. If its bridge restarted while you were waiting, call `book_resource` again: it returns the same booking and watches it.
-- **Bookings end** on release, at their end time, or when Claude Code closes or clears the chat. If a chat cannot be told within 5 minutes of its start, the slot goes to the next one.
+- **Your turn arrives as a message** from your own chat's bridge process, also when the previous agent ran out of time or closed. Keep the chat open. Chats the bridge cannot message (Codex on macOS, `--standalone` OpenCode, Antigravity without a host) are told when to call again instead. If its bridge restarted while you were waiting, call `book_resource` again: it returns the same booking and watches it.
+- **Bookings end** on release, at their end time, or when Claude Code closes or clears the chat. If a chat cannot be told within 5 minutes of its start and someone else is waiting, the slot goes to them.
 - **Nothing is enforced.** An agent that does not book can still use the resource. `cpu_busy_percent` shows the real processor load, including work nobody booked; other loads are not measured.
 
 ## Known issues
