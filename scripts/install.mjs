@@ -2767,9 +2767,7 @@ function prepareAntigravityStage({ root, bundle, homeDir, stateDir, baseEnv, bui
     if (predecessor) throw new InstallerError(`An earlier Antigravity update did not finish cleanly: the stage installed before it remains in ${path.basename(predecessor)}. Move ${antigravityStageLabel} aside and restore ${path.basename(predecessor)} before retrying.`);
     if (!antigravityStageKind(agDestination) && !isVacantDirectory(agDestination)) throw new InstallerError('The Antigravity staging destination belongs to another directory or is not a verified installer stage. Preserve it elsewhere before installing.');
   } else if (predecessor) throw new InstallerError(`The installed Antigravity stage is missing, but its backup ${path.basename(predecessor)} remains. Inspect the backups and move the intended predecessor back to ${antigravityStageLabel} before retrying.`);
-  const cleanupEmptyAgDirs = () => {
-    if (!sidecarDirExisted) { try { fs.rmdirSync(sidecarDir); } catch {} }
-    if (!sidecarsDirExisted) { try { fs.rmdirSync(sidecarsDir); } catch {} }
+  const removeNewAgDirs = () => {
     if (!agPluginsDirExisted) { try { fs.rmdirSync(agPluginsDir); } catch {} }
     if (!configDirExisted) { try { fs.rmdirSync(configDir); } catch {} }
     if (!geminiDirExisted) { try { fs.rmdirSync(geminiDir); } catch {} }
@@ -2793,14 +2791,14 @@ function prepareAntigravityStage({ root, bundle, homeDir, stateDir, baseEnv, bui
   // Stage and back up as siblings under ~/.gemini/config/ rather than inside watched ~/.gemini/config/plugins/.
   const agTemporary = path.join(configDir, `.${PLUGIN_NAME}.stage-${build}-${randomUUID()}`);
   if (!contained(configDir, agTemporary)) {
-    cleanupEmptyAgDirs();
+    removeNewAgDirs();
     throw new InstallerError('Invalid Antigravity staging path.');
   }
   const checkStageParent = () => verifyAncestorsNoLinks(geminiDir, path.relative(geminiDir, agDestination));
   const stage = installAppStage({
     app: 'Antigravity', stageLabel: antigravityStageLabel, quitAdvice: ANTIGRAVITY_QUIT_ADVICE, lockError: wrapAntigravityLockError,
     stageKind: antigravityStageKind, runtimeFiles: antigravityRuntimeFiles, configDir, destination: agDestination, temporary: agTemporary,
-    build, sources, files: agFiles, checkParent: checkStageParent, removeNewDirs: cleanupEmptyAgDirs, fileRetryOptions, liveUpgradeOptions,
+    build, sources, files: agFiles, checkParent: checkStageParent, removeNewDirs: removeNewAgDirs, fileRetryOptions, liveUpgradeOptions,
   });
   let sidecarBackup = null, sidecarPublished = false, sidecarStarted = false, sidecarMarkerCreated = false, sidecarText = null;
   const checkSidecarParent = () => verifyAncestorsNoLinks(geminiDir, path.relative(geminiDir, sidecarPath), { allowMissing: true });
