@@ -5165,3 +5165,51 @@ test('R14 C10 P2-3: Antigravity removeObsoleteDirs and removeStageInPlace catch 
     assert.equal(readdirAfterBusy, 0, `removeStageInPlace catch (${kind}) must not call directoryHasOnlyEmptySubdirs through a link`);
   }
 });
+
+test('a locked final rename says to quit Antigravity, and keeps the previous stage recoverable', { skip: process.platform !== 'win32' }, t => {
+  for (const restoreLocked of [false, true]) {
+    const { homeDir } = installerFixture(t);
+    const configDir = path.join(homeDir, '.gemini', 'config'), destination = path.join(configDir, 'plugins', PLUGIN_NAME);
+    const install = () => prepareInstallation({ sourceRoot: repoRoot, homeDir, env: {}, codex: false, claude: false, antigravity: true, log() {}, liveUpgrade: { enabled: false } });
+    install();
+    const marker = fs.readFileSync(path.join(destination, 'package.json'), 'utf8');
+    const unhook = hookFs(t, 'renameSync', original => (from, to) => {
+      const name = path.basename(String(from));
+      if (path.resolve(String(to)) === path.resolve(destination) && (name.startsWith(`.${PLUGIN_NAME}.stage-`) || (restoreLocked && name.startsWith(`.${PLUGIN_NAME}.backup-`)))) {
+        throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+      }
+      return original(from, to);
+    });
+    let message;
+    assert.throws(install, error => { message = error.message; return true; });
+    unhook();
+    assert.match(message, /because it is in use \(EBUSY\)\. Fully quit Antigravity/);
+    const left = fs.readdirSync(configDir).filter(name => /\.(stage|backup)-/.test(name));
+    if (!restoreLocked) {
+      assert.equal(fs.readFileSync(path.join(destination, 'package.json'), 'utf8'), marker, 'the previous stage is back');
+      assert.deepEqual(left, []);
+    } else {
+      const backup = left.find(name => name.includes('.backup-'));
+      assert.ok(message.includes(`its preserved predecessor ${backup}`), message);
+      assert.equal(fs.readFileSync(path.join(configDir, backup, 'package.json'), 'utf8'), marker);
+      assert.ok(left.some(name => name.includes('.stage-')), 'the new stage is kept for inspection');
+    }
+  }
+});
+
+test('undoing the Antigravity stage leaves folders beside it alone', { skip: process.platform !== 'win32' }, t => {
+  const { homeDir } = installerFixture(t);
+  const sidecars = path.join(homeDir, '.gemini', 'config', 'sidecars'), outside = path.join(homeDir, 'outside');
+  const other = path.join(outside, 'gotcontext-bridge-host');
+  fs.mkdirSync(other, { recursive: true });
+  let planted = false;
+  const unhook = hookFs(t, 'mkdirSync', original => (target, options) => {
+    // Another program swaps the sidecar folder for a link just before the installer uses it.
+    if (!planted && path.resolve(String(target)).startsWith(path.resolve(sidecars))) { planted = true; fs.symlinkSync(outside, sidecars, 'junction'); }
+    return original(target, options);
+  });
+  assert.throws(() => prepareInstallation({ sourceRoot: repoRoot, homeDir, env: {}, codex: false, claude: false, antigravity: true, log() {}, liveUpgrade: { enabled: false } }));
+  unhook();
+  assert.ok(planted);
+  assert.ok(fs.existsSync(other), 'an empty folder behind the link is not deleted');
+});

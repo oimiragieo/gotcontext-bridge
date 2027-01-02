@@ -1395,7 +1395,7 @@ test('Wave 2 pending_cursor_apps: Claude-only next_cursor immediately demotes cl
   // When an OpenCode session closes and poll runs, closed OpenCode session IMMEDIATELY demotes to live: false ("Not open")!
   {
     const h = harness();
-    assert.equal(h.outgoing[0].message.params.appInfo.version, '3.2.2');
+    assert.equal(h.outgoing[0].message.params.appInfo.version, '3.2.3');
     h.emit({ jsonrpc: '2.0', id: h.outgoing[0].message.id, result: { protocolVersion: '2026-01-26', hostContext: { theme: 'dark' } } });
     await flush();
 
