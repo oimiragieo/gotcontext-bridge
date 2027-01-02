@@ -56,6 +56,8 @@ test('a subagent’s own prompt and stop do not change its parent', t => {
 
 test('a Codex patch and an Antigravity write report the files they name', t => {
   const { cwd, say, list } = board(t);
+  say('codex', { hook_event_name: 'SessionStart' });
+  recordActivity(path.join(path.dirname(cwd), 'state'), { ...readHook('antigravity', { conversationId: 'g1' }), event: 'PreInvocation' });
   say('codex', { hook_event_name: 'PostToolUse', tool_name: 'apply_patch',
     tool_input: { command: '*** Begin Patch\n*** Update File: src/a.js\n@@\n*** Add File: src/b.js\n+x\n*** End Patch' } });
   recordActivity(path.join(path.dirname(cwd), 'state'), { ...readHook('antigravity',
@@ -70,6 +72,7 @@ test('overlaps expire, stale work reads as unknown, and old conversations leave 
   const now = Date.now(), edit = { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: path.join(cwd, 'a.js') } };
   say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'x' }, now);
   say('claude', edit, now);
+  say('codex', { hook_event_name: 'SessionStart', session_id: 's2' }, now);
   say('codex', { ...edit, session_id: 's2' }, now);
   assert.equal(list({ now }).overlaps.length, 1);
   assert.equal(list({ now, app: 'codex' }).conversations.length, 1);
@@ -85,11 +88,29 @@ test('requests are cut to one line without credentials, and injected text is not
   assert.match(one().task, /^use \[redacted\] and \[redacted\] password: \[redacted\] \[redacted\]$/);
   say('claude', { hook_event_name: 'UserPromptSubmit', prompt: '<task-notification>done</task-notification>' });
   say('claude', { hook_event_name: 'UserPromptSubmit', prompt: '[From Codex conversation "x"] hi' });
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: '[User sent from Codex Desktop task "x"] hi' });
   assert.match(one().task, /^use /);
   say('claude', { hook_event_name: 'PostToolUse', tool_name: 'Write', tool_input: { file_path: 'n.txt', content: 'BODY-TEXT' } });
   const stored = fs.readdirSync(path.join(stateDir, 'activity'), { recursive: true }).filter(name => name.endsWith('state.json'))
     .map(name => fs.readFileSync(path.join(stateDir, 'activity', name), 'utf8')).join('');
   for (const text of [...secrets, 'BODY-TEXT']) assert.doesNotMatch(stored, new RegExp(text));
+});
+
+test('a hook that finishes after its conversation closed does not bring the record back', t => {
+  const { stateDir, cwd, say, list } = board(t);
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: 'one' });
+  say('claude', { hook_event_name: 'SessionEnd' });
+  say('claude', { hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: path.join(cwd, 'a.js') } });
+  assert.deepEqual(list().conversations, []);
+  assert.deepEqual(fs.readdirSync(path.join(stateDir, 'activity')), []);
+});
+
+test('a huge pasted request does not hold up the prompt', t => {
+  const { say, one } = board(t);
+  const started = performance.now();
+  say('claude', { hook_event_name: 'UserPromptSubmit', prompt: `fix this ${'a-'.repeat(40_000)}` });
+  assert.ok(performance.now() - started < 2000);
+  assert.match(one().task, /^fix this /);
 });
 
 test('a damaged record is skipped and replaced', t => {
@@ -116,6 +137,7 @@ test('the hook records from stdin, honors the off switch, and never fails or blo
   assert.equal(run(['claude'], prompt), '{}\n');
   assert.equal(list().conversations[0].task, 'hello');
   assert.equal(run(['claude'], 'not json'), '{}\n');
+  run(['--event=SessionStart', 'antigravity'], JSON.stringify({ conversationId: 'g1' }));
   // Antigravity treats PreToolUse output as a permission decision, so the board must stay silent there.
   assert.equal(run(['--event=PreToolUse', 'antigravity'], JSON.stringify({ conversationId: 'g1', toolCall: { name: 'write_file', args: { file_path: path.join(cwd, 'z.js') } } })), '');
   assert.equal(run(['--event=PreToolUse', 'antigravity'], 'not json'), '');
